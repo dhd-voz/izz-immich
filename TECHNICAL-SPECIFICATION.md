@@ -1,0 +1,620 @@
+# izz-immich v3.3.6 — Technical Specification
+
+[English](TECHNICAL-SPECIFICATION.md) | [Tiếng Việt](TECHNICAL-SPECIFICATION.vi.md)  
+[User README](README.md) | [README tiếng Việt](README.vi.md)
+
+> **Document version:** 3.3.6  
+> **Applies to:** izz-immich v3.3.6  
+> **Last updated:** 2026-09-25  
+> **Implementation:** single Bash program, root execution, interactive TUI
+
+## 1. Purpose and scope
+
+`izz-immich` is a host-level lifecycle and safety controller for an Immich deployment. It is not only an installer. It coordinates operating-system packages, Docker/Compose, storage discovery, hardware acceleration, media import, backup, restore, network security, repair, migration, diagnostics, and generated systemd jobs.
+
+The primary design goal is to make destructive host-level operations **observable and reversible where practical**, and to **fail closed** when the tool cannot prove that a dangerous assumption is true.
+
+This document describes the behavior implemented by v3.3.6. It intentionally records constraints and non-goals in addition to features.
+
+## 2. Supported platform policy
+
+### 2.1 Full-mutation platform
+
+Ubuntu 24.04 LTS is the only platform on which v3.3.6 allows package/repository/driver mutation automatically.
+
+On this platform, the tool may:
+
+- install/remove Debian packages;
+- configure Docker CE repositories;
+- install GPU drivers/tooling;
+- install UFW and unattended upgrades;
+- install filesystem/storage tooling required by a workflow.
+
+### 2.2 Safe Mode
+
+If `apt-get`, `dpkg`, and `dpkg-query` exist but the OS is not Ubuntu 24.04, `PLATFORM_CAN_MUTATE=false`.
+
+In Safe Mode:
+
+- package/repository/driver mutation is denied;
+- workflows may continue when their dependencies already exist;
+- a workflow that requires a missing dependency must stop rather than silently modifying the unsupported host.
+
+Systems without the apt/dpkg toolchain are refused.
+
+## 3. Privilege, process, and filesystem model
+
+### 3.1 Root requirement
+
+The entry point refuses to run unless `EUID=0`. Root is required because the tool performs operations such as:
+
+- package management;
+- firewall changes;
+- Docker daemon/container management;
+- block-device read-only toggling;
+- mount/RAID/LVM operations;
+- systemd unit creation;
+- writes below `/var/lib`, `/var/log`, `/usr/local/bin`, and `/etc`.
+
+### 3.2 Default umask
+
+The process sets:
+
+```text
+umask 077
+```
+
+State, temporary data, generated reports/configuration, and files that can contain secrets therefore default to private permissions unless explicitly relaxed.
+
+### 3.3 Main paths
+
+| Object | Default location |
+|---|---|
+| Immich application directory | `/opt/immich-app` |
+| State directory | `/var/lib/izz-immich` |
+| State file | `/var/lib/izz-immich/state` |
+| State lock | `/var/lib/izz-immich/state.lock` |
+| Saved API key | `/var/lib/izz-immich/api-key` |
+| Main log | `/var/log/izz-immich.log` |
+| Global instance lock | `/run/izz-immich.lock` |
+| Cross-workflow operation lock | `/run/izz-immich-op.lock` |
+| Backup mount | `/mnt/immich-backup` |
+| Import mount prefix | `/mnt/izz-src` |
+| Local homepage | `/opt/izz-immich/home.html` |
+| Generated backup script | `/usr/local/bin/izz-immich-backup.sh` |
+| Firewall rollback helper | `/usr/local/bin/izz-firewall-rollback.sh` |
+| Firewall subnet sync helper | `/usr/local/bin/izz-immich-firewall-sync.sh` |
+
+## 4. State model and atomicity
+
+Persistent state uses KEY=VALUE records.
+
+`state_write_pairs()` provides the principal write primitive:
+
+1. acquire an exclusive `flock` on the state lock;
+2. build changes in temporary files located in the same directory;
+3. validate state keys and reject newline-containing values;
+4. preserve the previous state until the complete new state is ready;
+5. commit using atomic rename.
+
+The intent is that ENOSPC, EIO, an interrupted write, or a validation failure does not replace a known-good state file with a partial file.
+
+Multi-key workflow transitions are written as one state transaction where the implementation needs consistency.
+
+## 5. Concurrency model
+
+Two lock classes exist.
+
+### 5.1 Global lock
+
+`/run/izz-immich.lock` prevents multiple interactive instances of the control center from manipulating the host concurrently.
+
+### 5.2 Operation lock
+
+`/run/izz-immich-op.lock` is shared by operations that may mutate Immich data/configuration, including the generated backup job.
+
+This is specifically intended to prevent races such as:
+
+- Backup starting while Restore swaps PostgreSQL data;
+- Repair recreating containers while another workflow changes Compose;
+- a scheduled backup overlapping a migration-sensitive operation.
+
+The scheduled backup uses a non-blocking lock. If another managed operation is active, the run exits with the dedicated “skipped/busy” result instead of changing the previous backup health status.
+
+## 6. Workflow persistence across reboot
+
+Setup, Repair, and Migration can require a reboot, notably after NVIDIA driver changes.
+
+Pending workflow state records the workflow name and context such as:
+
+- application directory;
+- port;
+- mode;
+- stage.
+
+Resume logic validates the saved context. Missing or invalid context is treated as unsafe; the implementation does not silently substitute default values that could turn a reinstall into a fresh install or operate on the wrong directory.
+
+## 7. Docker and Compose model
+
+The tool expects Docker Engine with the Compose plugin.
+
+Container lookup prefers Compose service identity and falls back to known historic container names where necessary. This avoids relying solely on a single hard-coded container name.
+
+For Compose mutations, the design distinguishes:
+
+- **base Compose** — user/upstream configuration that should be preserved where possible;
+- **izz-immich-managed override** — e.g. `izz-hwaccel.yml`, which may be regenerated completely by the tool.
+
+`COMPOSE_FILE` is modified only for the entry owned by izz-immich; unrelated user entries are preserved.
+
+Resolved Compose output is used as an authority in workflows where textual YAML parsing would be unsafe, including PostgreSQL bind-source discovery.
+
+## 8. Initial Setup
+
+### 8.1 Preflight
+
+Fresh setup verifies required basic commands, minimum root filesystem free space, and Internet reachability needed for installation.
+
+### 8.2 Fresh-install safety
+
+A fresh install is allowed only into a validated dedicated path.
+
+If the directory is non-empty:
+
+- `.env` + `docker-compose.yml` together may be treated as an interrupted/existing Immich installation and offered for adoption;
+- arbitrary or incomplete existing content is refused.
+
+The tool does not intentionally overwrite an arbitrary non-empty directory during fresh setup.
+
+### 8.3 Generated configuration
+
+Fresh setup:
+
+- downloads Immich's Compose and example environment files;
+- sets absolute `UPLOAD_LOCATION` and `DB_DATA_LOCATION`;
+- generates a random database password;
+- optionally rewrites the published port;
+- stores `.env` and Compose with restrictive permissions;
+- applies optional hardware acceleration;
+- pulls images and starts Compose;
+- verifies service state and Immich HTTP/API availability before recording installation state.
+
+### 8.4 Reinstall semantics
+
+If an installation already exists, Repair is recommended.
+
+A forced reinstall:
+
+- keeps the current `.env`;
+- keeps the current base Compose graph;
+- keeps data paths and port;
+- attempts to preserve the exact running Immich version;
+- snapshots configuration before recreation;
+- uses a temporary environment override for the version when necessary;
+- commits a persistent exact version pin only after the recreated deployment verifies successfully.
+
+A reinstall is therefore intentionally distinct from an upgrade.
+
+## 9. Hardware acceleration
+
+Hardware detection identifies NVIDIA, Intel, AMD, or no supported GPU.
+
+### 9.1 NVIDIA
+
+The workflow can install the NVIDIA driver and container toolkit on the fully supported platform. A reboot boundary is persisted and resumable.
+
+The Compose override requests NVIDIA GPU resources and uses the CUDA machine-learning image.
+
+### 9.2 Intel
+
+The override passes `/dev/dri`, enables Quick Sync support for server transcoding, and selects the OpenVINO machine-learning image.
+
+### 9.3 AMD
+
+The override passes `/dev/dri` for VAAPI-capable server workloads.
+
+### 9.4 Verification
+
+After generating/changing the override, the tool runs Compose configuration resolution and inspects the resolved service blocks. If the expected GPU devices/images are not present, the change is rolled back.
+
+The base Compose file is not treated as disposable solely because hardware acceleration is being configured.
+
+## 10. Media Import architecture
+
+### 10.1 Session ownership
+
+An Import session mounts sources once and can perform multiple imports. Cleanup releases only resources recorded as created by that session.
+
+Pre-existing MD arrays, LVM volume groups, or mounts are not intentionally stopped by session cleanup.
+
+### 10.2 Source discovery
+
+The workflow can handle:
+
+- APFS;
+- NTFS/NTFS3;
+- exFAT;
+- ext4;
+- btrfs;
+- supported RAID/LVM device stacks used by Synology-style disks.
+
+Automatic mounting is scoped toward external/removable sources. Protected system/data disks are excluded from unsafe automatic behavior.
+
+### 10.3 Read-only protection
+
+Protection is layered:
+
+1. filesystem mount options request read-only behavior;
+2. where possible, the underlying block device is marked read-only using `blockdev --setro`;
+3. cleanup only returns a device to read-write if the session itself changed it and it is safe to do so.
+
+This protects against filesystems that may otherwise attempt journal/log recovery despite a nominal read-only workflow.
+
+### 10.4 API key handling
+
+The API key can optionally be saved under the private state directory with mode 600.
+
+It is passed to the `immich-cli` container by environment rather than embedded in a persistent command file.
+
+### 10.5 Import verification
+
+The upload workflow parses the CLI result and can run a second upload pass as an integrity heuristic: a zero-new-upload result indicates that no additional source files were accepted on the second pass.
+
+This is an application-level verification heuristic, not a cryptographic media archive proof.
+
+## 11. immich-cli supply-chain identity
+
+The CLI image is hard-pinned by OCI digest.
+
+Local reuse follows an identity-first rule:
+
+1. use the exact `repo@digest` reference when locally inspectable;
+2. otherwise scan local image IDs and accept an image only when its `RepoDigests` contains the pinned digest;
+3. otherwise pull the exact pinned digest;
+4. if identity cannot be proven and pull is unavailable, fail rather than execute an unverifiable local image.
+
+Classic `docker save`/`docker load` is not assumed to preserve `RepoDigests`. For fully air-gapped operation, an internal registry/mirror or image store that preserves manifest identity is the recommended mechanism.
+
+Diagnostic text from this value-producing function is written to stderr so command substitution does not hide the actionable error.
+
+## 12. Backup architecture
+
+### 12.1 Layout and scheduling
+
+Default mount: `/mnt/immich-backup`.
+
+The generated systemd timer runs at:
+
+```text
+03:17
+```
+
+The schedule is intentionally separated from Immich's commonly used internal database-backup time around 02:00.
+
+### 12.2 Backup set contents
+
+Each timestamped set contains:
+
+- `immich-db.sql.gz`;
+- configuration snapshot;
+- manifest.
+
+The library is maintained in a shared backup-library tree rather than duplicated into every timestamped set.
+
+### 12.3 Database backup
+
+The generated job resolves the PostgreSQL service/container and runs:
+
+- `pg_dumpall --clean --if-exists`;
+- compression through gzip;
+- exit-status checks for every relevant pipeline stage;
+- `gzip -t`;
+- header validation for PostgreSQL cluster-dump format.
+
+### 12.4 Library backup
+
+`rsync -a` synchronizes the upload library without `--delete`.
+
+Immich's internal `UPLOAD_LOCATION/backups/` database-backup folder is excluded so the external backup job does not recursively preserve redundant internal dumps.
+
+### 12.5 Configuration backup
+
+The same set captures:
+
+- `.env`;
+- `docker-compose.yml`;
+- existing active files referenced through `COMPOSE_FILE`.
+
+Copies are verified with `cmp`.
+
+### 12.6 Status model
+
+Possible run outcomes include:
+
+- `ok`;
+- `partial` — database succeeded but library/configuration was incomplete;
+- `failed`;
+- busy/skip when the operation lock is held.
+
+The last-status file is itself written atomically and consumed by the dashboard.
+
+### 12.7 Retention
+
+Old timestamped sets can be removed by age, but the newest configured minimum number of fully valid sets are retained regardless of age. A long sequence of failed backups therefore should not delete the last known-good sets.
+
+The shared library is intentionally not pruned by this retention mechanism.
+
+### 12.8 Consistency limitation
+
+The database is dumped first and the media library is synchronized afterwards.
+
+Therefore the backup is **not a transactional point-in-time snapshot**. Concurrent uploads/deletions can produce a small mismatch between database state and copied files. The restore UI explicitly presents this limitation.
+
+## 13. Restore and Disaster Recovery
+
+### 13.1 Preflight philosophy
+
+Restore attempts to prove critical assumptions before destructive work begins.
+
+Checks include:
+
+- backup dump readability and format;
+- matching configuration availability;
+- current/target data-path validation;
+- expected mount presence;
+- PostgreSQL bind source from Docker/Compose;
+- target free space;
+- filesystem identity for combined database/library capacity checks.
+
+### 13.2 Mount safety
+
+`fstab_mount_ancestor()` uses `findmnt --fstab`/libmount-derived target information instead of manually interpreting `/etc/fstab`.
+
+For a destination below a configured mount point, the deepest applicable fstab ancestor is identified and `findmnt -M` is used to prove that the expected mount point is actually mounted.
+
+This protects against a common disaster-recovery failure mode where `/data` is supposed to be a separate disk but is currently unmounted, causing writes to fall through to the root filesystem.
+
+Mount expectations are checked again at the last practical moment before destructive restore steps.
+
+### 13.3 Capacity checks
+
+Database and library requirements are checked separately.
+
+The target filesystem identity is resolved with `findmnt -T` using `MAJ:MIN`. When both destinations resolve to the same filesystem, the tool verifies combined required capacity rather than allowing two individually-passing checks to oversubscribe the same disk.
+
+If filesystem identity required for this safety decision cannot be resolved, the workflow fails closed instead of silently skipping the combined check.
+
+### 13.4 PostgreSQL bind verification
+
+The intended `DB_DATA_LOCATION` must resolve to the PostgreSQL bind source derived from the running container or canonical `docker compose config --format json`.
+
+After the backup's Compose configuration is restored, the bind is resolved again before PostgreSQL is allowed to operate. This detects a backup whose Compose graph would redirect the database to a different location.
+
+### 13.5 Existing-database restore
+
+When a current database exists:
+
+1. stop Compose;
+2. prove PostgreSQL is not still running;
+3. move the existing database directory to a timestamped rollback location;
+4. create the replacement directory using the old directory's ownership/mode reference;
+5. restore configuration/database;
+6. start and verify;
+7. keep the rollback database until the user elects to delete it.
+
+### 13.6 Disaster-recovery restore
+
+When the target is new/empty, the tool can create a fresh PostgreSQL destination and restore into it.
+
+Before this mode is allowed, runtime checks reject ownership models that izz-immich cannot safely infer, including unsupported explicit non-root PostgreSQL service users and Docker rootless/user-namespace mappings.
+
+The implementation deliberately does **not** hard-code a host UID such as `999:999`.
+
+### 13.7 Rollback behavior
+
+Restore rollback is ordered. Services are not intentionally restarted unless the original database can be returned to its validated location.
+
+If rollback itself cannot be completed safely, the workflow stops and prints manual-recovery instructions rather than starting PostgreSQL against an empty/incorrect directory.
+
+## 14. Network security transaction
+
+### 14.1 Tailscale-only mode
+
+The mode is treated as a transaction:
+
+1. detect conditions that make automatic rollback unsafe;
+2. snapshot the pre-change UFW/Compose/Tailscale state;
+3. generate rollback helper;
+4. arm the dead-man timer and prove it is active;
+5. apply UFW policy;
+6. install verified/pinned `ufw-docker`;
+7. bind Immich to loopback;
+8. recreate Compose;
+9. verify the actual listening socket;
+10. configure/validate Tailscale Serve;
+11. verify Immich through HTTPS;
+12. require user confirmation from another tailnet device;
+13. only then disarm the dead-man timer and persist managed mode.
+
+A failed step triggers immediate rollback.
+
+### 14.2 Foreign firewall stacks
+
+Because the transaction may reset UFW and the rollback snapshot only understands the managed stack, detected foreign firewall/network chains are treated conservatively.
+
+The tool does not offer a simple “force anyway” path for an environment it cannot restore semantically.
+
+### 14.3 Docker subnet synchronization
+
+`ufw-docker` is installed with actual Docker subnet information.
+
+A generated synchronization service/timer fingerprints the Docker subnet set. Known Compose-changing workflows also trigger an immediate refresh; the timer serves as a safety net for changes outside the immediate workflow.
+
+### 14.4 Tailnet policy limitation
+
+Tailscale itself accepts traffic on `tailscale0` according to Tailscale policy. Host UFW is not presented as a per-tailnet-device authorization mechanism.
+
+Use Tailscale ACLs/grants for restrictions inside the tailnet.
+
+## 15. Dependency and supply-chain policy
+
+Maintainer-selected immutable references are embedded in the source for privileged external dependencies.
+
+v3.3.6 pins:
+
+- `apfs-fuse` by Git commit;
+- `immich-cli` by OCI digest;
+- the NVIDIA verification image by digest;
+- `ufw-docker` by Git commit.
+
+Downloaded `ufw-docker` is syntax-checked, installed with restrictive permissions, checksummed, and can be reused offline only when the recorded commit/checksum matches.
+
+A new dependency version is intended to be an explicit source/release change, not trust-on-first-use at each user's first run.
+
+## 16. Repair
+
+Repair is the preferred response when an existing installation is detected.
+
+The module can inspect/repair relevant Docker, GPU, Compose, image, and Immich service conditions while attempting to preserve the user's current data/configuration.
+
+The design treats a “clean upstream reset” of configuration as a separate explicit action from routine container recreation; custom Compose is not assumed disposable.
+
+## 17. Migration
+
+### 17.1 Preparation
+
+The source-machine profile records items including:
+
+- CPU/GPU class;
+- boot mode;
+- application directory;
+- Immich port;
+- root filesystem UUID;
+- ESP UUID;
+- Immich version.
+
+Migration can snapshot the base Compose file and capture each container's exact restart policy.
+
+### 17.2 Auto-start suppression
+
+Where selected, restart policies are temporarily changed so containers do not automatically start on the destination before the operator has verified storage, boot, and hardware state.
+
+The original policies are stored and later restored individually.
+
+### 17.3 Destination recovery
+
+On the new machine the workflow can:
+
+- compare old/new GPU and boot mode;
+- inspect or repair `/boot/efi`/fstab association in UEFI mode;
+- install/resume NVIDIA driver work when required;
+- restore and verify original restart policies;
+- regenerate hardware acceleration if hardware changed;
+- start Compose and verify Immich.
+
+Automatic startup is refused if the original restart-policy state cannot be fully restored and verified.
+
+## 18. Dashboard and Diagnostics
+
+`health_snapshot()` provides a common health view for the dashboard and related decisions.
+
+It evaluates, among other things:
+
+- Docker daemon availability;
+- Immich service state;
+- free space across filesystems that hold Immich data;
+- backup timer/status/age;
+- Tailscale availability;
+- managed firewall state.
+
+The dashboard converts these into user-facing action items such as low disk space, missing/stale/partial backups, and partially running Immich services.
+
+Diagnostics can:
+
+- run a full system check;
+- display tool logs;
+- export a support report.
+
+The export path applies redaction rules for common password/token/API-key patterns and Tailscale IP addresses, but users are still instructed to review the report before sharing.
+
+## 19. Generated scripts and units
+
+The tool generates several privileged helpers, notably backup and firewall synchronization/rollback scripts.
+
+Where implemented, generated scripts are:
+
+1. rendered to a private temporary path;
+2. syntax-checked with `bash -n`;
+3. installed to a temporary destination;
+4. atomically renamed into the operational location.
+
+Older generated jobs can be regenerated when the main izz-immich version changes.
+
+## 20. Error handling and cleanup
+
+Signal handling covers `INT`, `TERM`, and `HUP`.
+
+Global cleanup is responsible for private temporary data, tracked import resources, pull processes, and active transaction cleanup.
+
+Special behavior exists for Import: an interrupt during an upload cancels that upload without necessarily tearing down the entire import session, allowing the mounted sources to be reused for a retry.
+
+Network transactions are treated specially: failure to roll back a partially-applied security transaction is surfaced prominently and the snapshot is kept for manual recovery.
+
+## 21. User interface and language model
+
+The TUI uses `whiptail` after the initial language/consent stage.
+
+Language selection is available in Vietnamese and English. Menus are structured into:
+
+- Simple mode — routine use;
+- Advanced mode — administration, backup/restore, security, setup/repair, migration.
+
+Advanced mode contains operations with larger blast radius and is intentionally separated from common daily tasks.
+
+## 22. Explicit limitations and non-goals
+
+### 22.1 Backup is not a filesystem snapshot
+
+Database and media are captured sequentially, not from a filesystem/database-wide snapshot transaction.
+
+### 22.2 Rootless/userns Disaster Recovery is not automatically mapped
+
+The tool refuses unsupported ownership-mapping cases instead of assuming a host UID.
+
+### 22.3 Foreign firewall/network stacks are not automatically merged
+
+A host running K3s, Calico, custom iptables/nftables orchestration, or another complex network stack may be rejected by the managed Tailscale-only transaction.
+
+### 22.4 Tailscale-only is not a tailnet ACL engine
+
+It protects exposure from LAN/Internet and publishes Immich through Tailscale, but does not replace Tailscale ACLs/grants.
+
+### 22.5 Air-gapped CLI identity must remain verifiable
+
+A local image that merely has the expected tag is not considered trusted. Classic `docker save/load` is not assumed to preserve RepoDigests.
+
+### 22.6 Full package mutation is limited to Ubuntu 24.04
+
+Other apt/dpkg hosts are intentionally conservative until explicitly validated by the project.
+
+## 23. Operational security assumptions
+
+The design assumes:
+
+- the administrator intentionally grants root;
+- the host's kernel, Docker daemon, and package manager are part of the trusted computing base;
+- local root can read izz-immich state and any saved API key;
+- the user verifies backups independently before relying on them as the only copy;
+- important data exists on storage that the OS reports truthfully;
+- external upstream services may be unavailable, therefore immutable local reuse is preferred where identity can be proven.
+
+## 24. Versioning and documentation discipline
+
+This specification is tied to **v3.3.6**.
+
+Future functional or safety changes should update:
+
+- the script version;
+- both language variants of the README;
+- both language variants of this Technical Specification;
+- dependency pins when intentionally changed.
