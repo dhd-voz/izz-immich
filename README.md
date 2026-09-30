@@ -1,17 +1,17 @@
 # izz-immich
 
-**Immich Server Control Center — v3.3.6**
+**Immich Server Control Center — v3.4.0**
 
 [English](README.md) | [Tiếng Việt](README.vi.md)  
 [Technical Specification](TECHNICAL-SPECIFICATION.md) | [Đặc tả kỹ thuật](TECHNICAL-SPECIFICATION.vi.md)
 
-`izz-immich` is an interactive Bash-based control center for installing, operating, protecting, backing up, restoring, repairing, and migrating an Immich server.
+`izz-immich` is an interactive Bash-based control center for installing, updating, operating, protecting, backing up, restoring, repairing, and migrating an Immich server.
 
 It is designed for people who want the convenience of a guided terminal interface while keeping the important safety checks visible. The tool runs with root privileges, so its design favors **verification, rollback, and fail-closed behavior** over silently guessing when the system state is unclear.
 
-> **Document version:** 3.3.6  
-> **Applies to:** izz-immich v3.3.6  
-> **Last updated:** 2026-09-25
+> **Document version:** 3.4.0  
+> **Applies to:** izz-immich v3.4.0  
+> **Last updated:** 2026-09-30
 
 ## What it can do
 
@@ -92,19 +92,41 @@ The tool also keeps UFW/Docker subnet rules synchronized when Docker networks ch
 
 **Important:** Tailscale devices inside the same tailnet are controlled by Tailscale's own policy. Use Tailscale ACLs when per-device/per-service restrictions inside the tailnet are required.
 
-### 8. Repair and safe reinstall
+### 8. Controlled Immich update
 
-Repair can validate Docker, containers, Compose configuration, GPU runtime, and Immich availability.
+Advanced Mode now includes a dedicated **Update Immich** workflow. Update is kept separate from Repair/Reinstall so a maintenance action cannot silently become a database upgrade.
 
-A reinstall preserves the existing `.env`, data paths, port, custom Compose graph, and—when it can be resolved—the currently installed Immich version. The persistent version pin is committed only after the recreated system has been verified.
+Before starting a newer Immich release, the workflow:
 
-### 9. Server migration
+- determines the exact currently running version;
+- resolves the latest stable upstream release;
+- requires Immich to be healthy before upgrade;
+- creates a fresh backup and requires `db=ok`, `library=ok`, and `config=ok`;
+- verifies that the backup set belongs to the current Immich version;
+- pulls the exact target release before changing `.env`;
+- writes a persistent recovery marker;
+- pins the target version before the first start that may run database migrations;
+- verifies the resulting Immich service and actual running version.
+
+If verification fails after the target has started, izz-immich deliberately **does not auto-downgrade**. The target remains pinned and the pre-upgrade recovery point is retained for Repair or Backup & Restore.
+
+**Known issue in v3.4.0:** the menu option for manually entering an exact target version has an input-variable defect. Use the **Latest stable** option until this is corrected.
+
+### 9. Repair and safe reinstall
+
+Repair validates Docker, containers, Compose configuration, GPU runtime, and Immich availability while preserving the exact installed version.
+
+Repair no longer permits a moving tag such as `release` to be pulled when an exact installed version cannot be proven. It either pins/reuses the exact existing version or stops. If an Update is incomplete, Repair keeps the Update target pinned and never attempts an automatic downgrade.
+
+A reinstall preserves the existing `.env`, data paths, port, custom Compose graph, and—when it can be resolved—the currently installed Immich version. If the version cannot be resolved, reinstall still warns explicitly before any user-authorized use of the latest release.
+
+### 10. Server migration
 
 The migration workflow records the source machine's hardware/boot profile and the current container restart policies before moving the installation to another machine.
 
 On the destination it can re-check UEFI/BIOS details, reconcile the EFI System Partition where applicable, reconfigure GPU acceleration for changed hardware, restore restart policies, and verify Immich after startup.
 
-### 10. Dashboard and diagnostics
+### 11. Dashboard and diagnostics
 
 The terminal dashboard summarizes:
 
@@ -115,17 +137,17 @@ The terminal dashboard summarizes:
 - backup status and age
 - Tailscale status
 - network-security state
-- pending actions that need attention
+- pending actions that need attention, including an unverified Immich Update
 
 Diagnostics can perform a full system check and export a support report with additional redaction of common secret/token patterns.
 
-### 11. Safer long-running operations
+### 12. Safer long-running operations
 
 Operations that can change database or data configuration share a common operation lock. This prevents, for example, an automated backup from starting while Restore or Repair is changing the system.
 
 Persistent state is written under a file lock using temporary files and atomic rename. A failed write, full disk, or I/O error should not intentionally replace a known-good state file with a partial update.
 
-### 12. Supply-chain pinning
+### 13. Supply-chain pinning
 
 Root-level external components are pinned to maintainer-selected immutable references, including:
 
@@ -180,17 +202,19 @@ Always review the script before running it as root.
 The tool provides two terminal-menu levels:
 
 - **Simple mode** for common tasks.
-- **Advanced mode** for backup/restore, network-security changes, repair, migration, and other operations that can materially change the host.
+- **Advanced mode** for backup/restore, controlled Immich updates, network-security changes, repair, migration, and other operations that can materially change the host.
 
 The interface supports both English and Vietnamese.
 
 ## Important safety notes
 
 - izz-immich runs as **root**.
-- It can change firewall rules, packages, drivers, Docker configuration, mounts, and data directories.
+- It can change firewall rules, packages, drivers, Docker configuration, mounts, data directories, and the Immich database schema during an explicit Update.
 - Backup/restore is **not a true point-in-time filesystem snapshot**. The database is dumped before the media library is synchronized, so concurrent uploads/deletions can create a small consistency window.
 - Disaster Recovery intentionally refuses configurations whose PostgreSQL ownership mapping cannot be handled safely, such as unsupported explicit non-root database users or Docker rootless/user-namespace cases.
 - Network-security rollback requires a valid snapshot. The tool refuses to invent an “original state” when it cannot prove one.
+- Immich Update requires a fresh complete pre-upgrade backup. Once the target version has started, database migrations may make downgrade unsafe; izz-immich therefore does not auto-downgrade.
+- **Known v3.4.0 issue:** manual entry of an exact Update target version is currently defective; use **Latest stable** until fixed.
 - Back up important data before performing destructive operations.
 
 For the full architecture, safety model, assumptions, and failure behavior, read [TECHNICAL-SPECIFICATION.md](TECHNICAL-SPECIFICATION.md).

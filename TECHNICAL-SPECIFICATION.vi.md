@@ -1,11 +1,11 @@
-﻿# izz-immich v3.3.6 — Đặc tả Kỹ thuật
+﻿# izz-immich v3.4.0 — Đặc tả Kỹ thuật
 
 [English](TECHNICAL-SPECIFICATION.md) | [Tiếng Việt](TECHNICAL-SPECIFICATION.vi.md)  
 [README English](README.md) | [README tiếng Việt](README.vi.md)
 
-> **Phiên bản tài liệu:** 3.3.6  
-> **Áp dụng cho:** izz-immich v3.3.6  
-> **Cập nhật:** 2026-09-25  
+> **Phiên bản tài liệu:** 3.4.0  
+> **Áp dụng cho:** izz-immich v3.4.0  
+> **Cập nhật:** 2026-09-30  
 > **Triển khai:** một chương trình Bash, chạy quyền root, giao diện TUI tương tác
 
 ## 1. Mục tiêu và phạm vi
@@ -14,13 +14,13 @@
 
 Mục tiêu thiết kế chính là làm cho các thao tác phá hủy ở cấp host **có thể quan sát và hoàn tác khi thực tế cho phép**, đồng thời **dừng an toàn (fail-closed)** khi công cụ không thể chứng minh một giả định nguy hiểm là đúng.
 
-Tài liệu này mô tả hành vi của v3.3.6 và chủ động ghi cả giới hạn/non-goal thay vì chỉ liệt kê tính năng.
+Tài liệu này mô tả hành vi của v3.4.0 và chủ động ghi cả giới hạn/non-goal thay vì chỉ liệt kê tính năng.
 
 ## 2. Chính sách nền tảng hỗ trợ
 
 ### 2.1 Nền tảng được phép thay đổi hệ thống đầy đủ
 
-Ubuntu 24.04 LTS là nền tảng duy nhất mà v3.3.6 tự động cho phép thay đổi package/repository/driver.
+Ubuntu 24.04 LTS là nền tảng duy nhất mà v3.4.0 tự động cho phép thay đổi package/repository/driver.
 
 Trên nền tảng này, công cụ có thể:
 
@@ -103,6 +103,8 @@ Mục tiêu là ENOSPC, EIO, gián đoạn khi ghi hoặc lỗi validation khôn
 
 Các transition cần nhất quán nhiều key được ghi trong cùng một transaction state khi workflow cần.
 
+Immich Update bổ sung persistent recovery state gồm `UPDATE_IN_PROGRESS`, `UPDATE_STAGE`, `UPDATE_FROM_VERSION`, `UPDATE_TARGET_VERSION` và `UPDATE_BACKUP_SET`. Khi hoàn tất thành công, active marker được xóa và metadata `LAST_UPDATE_*` được ghi lại. Các key này ngăn một lần Repair sau đó vô tình chọn version cũ khi target release có thể đã migrate database.
+
 ## 5. Mô hình concurrency
 
 Có hai nhóm lock.
@@ -122,6 +124,8 @@ Mục tiêu là ngăn race như:
 - backup theo lịch chạy chồng lên một thao tác migration nhạy cảm.
 
 Backup theo lịch dùng non-blocking lock. Nếu đang có thao tác được quản lý khác, lần chạy được đánh dấu busy/skip thay vì ghi đè trạng thái health trước đó thành failure giả.
+
+Update chủ động chạy fresh pre-upgrade backup trước mutation-phase operation lock vì chính backup job cũng dùng lock này. Khi backup hoàn tất, Update mới lấy `OP_LOCK` và revalidate running version cùng recovery set trước mọi thao tác thay đổi version.
 
 ## 6. Ghi nhớ workflow qua reboot
 
@@ -462,7 +466,7 @@ Dùng Tailscale ACL/grants nếu cần restriction bên trong tailnet.
 
 Các dependency ngoài chạy quyền cao dùng immutable reference do maintainer lựa chọn.
 
-v3.3.6 pin:
+v3.4.0 pin:
 
 - `apfs-fuse` bằng Git commit;
 - `immich-cli` bằng OCI digest;
@@ -473,17 +477,114 @@ v3.3.6 pin:
 
 Đổi dependency version được xem là thay đổi source/release rõ ràng, không phải trust-on-first-use ở máy người dùng.
 
-## 16. Repair
+## 16. Cập nhật Immich
 
-Repair là hướng được khuyến nghị khi phát hiện installation hiện hữu.
+v3.4.0 bổ sung workflow Update riêng. Update được chủ động tách khỏi Repair và Reinstall.
 
-Module có thể inspect/repair các tình trạng liên quan Docker, GPU, Compose, image và Immich service trong khi cố gắng giữ dữ liệu/config của người dùng.
+Nguyên tắc chính:
 
-Thiết kế tách “clean upstream reset” của config thành action riêng, không giả định custom Compose là file có thể vứt bỏ khi chỉ recreate container.
+- **Repair/Reinstall** phải giữ installed version khi có thể xác định chính xác version đó;
+- **Update** là workflow duy nhất chủ động chuyển từ một exact Immich release sang một exact stable release mới hơn.
 
-## 17. Migration
+### 16.1 Điều kiện và version discovery
 
-### 17.1 Chuẩn bị
+Update yêu cầu:
+
+- `.env` hiện hữu;
+- Docker daemon hoạt động;
+- xác định được exact Immich version từ server container hiện có;
+- Immich đang healthy và trả lời local HTTP health check;
+- không có recovery marker `UPDATE_IN_PROGRESS` từ lần Update trước.
+
+Latest stable được xác định bằng redirect `/releases/latest` của GitHub. Target stable bị giới hạn ở exact tag dạng `vMAJOR.MINOR.PATCH`; moving tag như `release`/`latest`, prerelease và downgrade đều bị từ chối bởi validation logic.
+
+### 16.2 Recovery point bắt buộc trước nâng cấp
+
+Update từ chối tiếp tục nếu chưa có generated backup job của izz-immich hoặc backup disk không mounted đúng UUID mong đợi.
+
+Ngay trước upgrade, workflow chạy một backup mới và bắt buộc:
+
+- timestamp phải mới hơn thời điểm Update bắt đầu;
+- kết quả backup là `ok`;
+- UUID khớp;
+- `db=ok`;
+- `library=ok`;
+- `config=ok`;
+- database gzip dump đọc được;
+- set có `.env` và `docker-compose.yml`;
+- Immich version trong manifest khớp exact current version.
+
+Set này trở thành pre-upgrade recovery point được ghi trong Update state.
+
+### 16.3 Xác nhận của operator
+
+Trước mutation, UI hiển thị:
+
+- current version;
+- target version;
+- recovery-point path;
+- upstream release-notes URL;
+- upstream upgrade-guide URL.
+
+Nếu đổi major version sẽ có cảnh báo bổ sung. Người dùng phải xác nhận đã đọc release notes/breaking changes và gõ lại chính xác target version. Countdown ngắn tạo thêm cửa sổ cuối để Ctrl+C nếu muốn hủy.
+
+### 16.4 Mutation transaction
+
+Sau khi fresh backup hoàn tất, mutation phase chạy dưới `OP_LOCK` và revalidate current version cùng backup set.
+
+Workflow sau đó:
+
+1. resolve Compose graph hiện tại với `IMMICH_VERSION=TARGET`;
+2. pull exact target images;
+3. ghi persistent Update recovery state;
+4. ghi `IMMICH_VERSION=TARGET` vào `.env`;
+5. start target Compose stack;
+6. refresh managed Docker/UFW subnet khi phù hợp;
+7. verify Immich;
+8. verify actual running image version đúng target.
+
+Target được persist **trước lần target start đầu tiên** vì lần start này có thể chạy one-way database migration. Điều đó ngăn Compose/Repair sau đó vô tình start version cũ trên database đã migrate.
+
+### 16.5 Success và failure semantics
+
+Khi verify thành công, active Update recovery key được xóa và ghi `LAST_UPDATE_FROM`, `LAST_UPDATE_TO`, `LAST_UPDATE_BACKUP_SET`, `LAST_UPDATE_TIME`.
+
+Nếu target start/verification thất bại sau khi target pin đã được ghi:
+
+- izz-immich **không** tự restore old version;
+- `UPDATE_IN_PROGRESS` tiếp tục tồn tại;
+- target vẫn được pin;
+- path của pre-upgrade recovery point vẫn được giữ;
+- không cho bắt đầu Update mới.
+
+Operator được hướng tới Repair target đang pin hoặc dùng Backup & Restore với pre-upgrade recovery point nếu cần phục hồi database.
+
+Đây là chủ đích: rollback image/config đơn thuần không được xem là database downgrade an toàn.
+
+### 16.6 Known issue của v3.4.0
+
+Nhánh `module_update()` dùng để nhập exact target version thủ công hiện có mismatch biến đầu vào: kết quả dialog được gán vào `in` nhưng target lại đọc từ `input_ver`.
+
+Vì vậy **đường nhập exact version thủ công không hoạt động trong v3.4.0**. Lựa chọn **Latest stable** không bị ảnh hưởng. Tài liệu ghi rõ defect này thay vì mô tả intended manual path như một chức năng đang hoạt động.
+
+## 17. Repair
+
+Repair là hướng được khuyến nghị khi installation hiện hữu bị lỗi.
+
+Trong v3.4.0, Repair được thiết kế để giữ version:
+
+- nếu resolve được exact version từ server container hiện hữu, Repair normalize `.env` về đúng version đó trước khi pull;
+- nếu `.env` đã chứa exact version, version đó được dùng lại;
+- Repair chỉ pull/recreate đúng exact version;
+- nếu cả container lẫn `.env` không chứng minh được exact version, Repair dừng thay vì pull moving tag có thể vô tình upgrade database.
+
+Khi `UPDATE_IN_PROGRESS=1`, Repair chỉ dùng `UPDATE_TARGET_VERSION`; không quay lại pre-update version. Nếu Repair verify target thành công, nó có thể finalize Update state.
+
+Thiết kế vẫn tách “clean upstream reset” của config thành action riêng khỏi routine container recreation; custom Compose không bị xem là disposable.
+
+## 18. Migration
+
+### 18.1 Chuẩn bị
 
 Profile máy nguồn ghi các thông tin như:
 
@@ -497,13 +598,13 @@ Profile máy nguồn ghi các thông tin như:
 
 Migration có thể snapshot base Compose và lưu chính xác restart policy của từng container.
 
-### 17.2 Tạm chặn auto-start
+### 18.2 Tạm chặn auto-start
 
 Khi người dùng chọn, restart policy được đổi tạm để container không tự start trên máy đích trước khi operator verify storage, boot và hardware state.
 
 Policy gốc được lưu riêng và khôi phục theo từng container.
 
-### 17.3 Khôi phục trên máy đích
+### 18.3 Khôi phục trên máy đích
 
 Workflow có thể:
 
@@ -516,7 +617,7 @@ Workflow có thể:
 
 Automatic startup bị từ chối nếu policy gốc không thể được restore và verify đầy đủ.
 
-## 18. Dashboard và Diagnostics
+## 19. Dashboard và Diagnostics
 
 `health_snapshot()` cung cấp health view dùng chung cho dashboard và các quyết định liên quan.
 
@@ -527,9 +628,10 @@ Nó đánh giá:
 - free space trên các filesystem chứa dữ liệu Immich;
 - backup timer/status/age;
 - Tailscale;
-- managed firewall state.
+- managed firewall state;
+- recovery marker của một Immich Update chưa hoàn tất/chưa verify.
 
-Dashboard chuyển các trạng thái này thành action item như low disk, backup missing/stale/partial hoặc Immich chạy chưa đầy đủ.
+Dashboard chuyển các trạng thái này thành action item như low disk, backup missing/stale/partial, Immich chạy chưa đầy đủ hoặc Update cần Repair/Restore.
 
 Diagnostics có thể:
 
@@ -539,7 +641,7 @@ Diagnostics có thể:
 
 Report export áp redaction rule cho pattern password/token/API key phổ biến và Tailscale IP, nhưng người dùng vẫn được yêu cầu tự đọc lại trước khi chia sẻ.
 
-## 19. Generated script và systemd unit
+## 20. Generated script và systemd unit
 
 Công cụ sinh một số privileged helper, đặc biệt backup và firewall sync/rollback.
 
@@ -552,7 +654,7 @@ Công cụ sinh một số privileged helper, đặc biệt backup và firewall 
 
 Generated job cũ có thể được regenerate khi main izz-immich version thay đổi.
 
-## 20. Error handling và cleanup
+## 21. Error handling và cleanup
 
 Signal handling bao gồm `INT`, `TERM`, `HUP`.
 
@@ -562,44 +664,54 @@ Import có behavior riêng: interrupt trong lúc upload hủy upload đó nhưng
 
 Network transaction được xử lý đặc biệt: nếu rollback của security transaction đang áp dở thất bại, lỗi được báo nổi bật và snapshot được giữ để manual recovery.
 
-## 21. Giao diện và ngôn ngữ
+Update có recovery model riêng: sau khi target được pin và có thể đã chạy database migration, interrupt/failure không trigger automatic version downgrade. Persistent Update state được giữ cho Repair hoặc Restore.
+
+## 22. Giao diện và ngôn ngữ
 
 TUI dùng `whiptail` sau bước chọn ngôn ngữ/consent ban đầu.
 
 Hỗ trợ tiếng Việt và tiếng Anh. Menu chia thành:
 
 - Simple mode — công việc thường ngày;
-- Advanced mode — administration, backup/restore, security, setup/repair, migration.
+- Advanced mode — administration, backup/restore, controlled Immich Update, security, setup/repair, migration.
 
 Advanced mode cố ý tách các thao tác có blast radius lớn khỏi daily task.
 
-## 22. Giới hạn và non-goal
+## 23. Giới hạn và non-goal
 
-### 22.1 Backup không phải filesystem snapshot
+### 23.1 Backup không phải filesystem snapshot
 
 Database và media được capture nối tiếp, không phải một filesystem/database-wide transaction.
 
-### 22.2 Không tự map ownership rootless/userns trong Disaster Recovery
+### 23.2 Không tự map ownership rootless/userns trong Disaster Recovery
 
 Công cụ từ chối case không hỗ trợ thay vì tự giả định host UID.
 
-### 22.3 Không tự merge foreign firewall/network stack
+### 23.3 Không tự merge foreign firewall/network stack
 
 Host chạy K3s, Calico, custom iptables/nftables orchestration hoặc network stack phức tạp khác có thể bị managed Tailscale-only transaction từ chối.
 
-### 22.4 Tailscale-only không phải ACL engine
+### 23.4 Tailscale-only không phải ACL engine
 
 Mode này bảo vệ exposure từ LAN/Internet và publish Immich qua Tailscale, nhưng không thay Tailscale ACL/grants.
 
-### 22.5 Air-gapped CLI vẫn phải chứng minh identity
+### 23.5 Air-gapped CLI vẫn phải chứng minh identity
 
 Local image chỉ có expected tag không đủ trusted. Không giả định classic `docker save/load` giữ RepoDigests.
 
-### 22.6 Full package mutation chỉ dành cho Ubuntu 24.04
+### 23.6 Full package mutation chỉ dành cho Ubuntu 24.04
 
 Các host apt/dpkg khác được xử lý bảo thủ cho đến khi project validate rõ ràng.
 
-## 23. Giả định an toàn vận hành
+### 23.7 Update không tự động downgrade
+
+Sau khi target release có thể đã migrate database, izz-immich không coi việc start image cũ là rollback an toàn. Recovery dựa trên pre-upgrade backup set thay vì automatic image downgrade.
+
+### 23.8 Nhập exact target version thủ công bị lỗi trong v3.4.0
+
+Manual target-version dialog có defect về biến input trong release này. Hãy dùng Latest stable cho tới khi implementation được sửa.
+
+## 24. Giả định an toàn vận hành
 
 Thiết kế giả định:
 
@@ -608,11 +720,12 @@ Thiết kế giả định:
 - local root có thể đọc state của izz-immich và API key đã lưu;
 - người dùng kiểm tra backup độc lập trước khi coi đó là bản duy nhất;
 - storage quan trọng được OS báo trạng thái trung thực;
-- upstream có thể offline, vì vậy local reuse được ưu tiên khi chứng minh được immutable identity.
+- upstream có thể offline, vì vậy local reuse được ưu tiên khi chứng minh được immutable identity;
+- upstream Immich release metadata/release page mà Update dùng để discovery có thể truy cập và được tin cậy đủ cho version discovery, trong khi actual container identity vẫn được kiểm soát bằng exact release tag.
 
-## 24. Versioning và kỷ luật tài liệu
+## 25. Versioning và kỷ luật tài liệu
 
-Đặc tả này gắn với **v3.3.6**.
+Đặc tả này gắn với **v3.4.0**.
 
 Thay đổi chức năng/an toàn trong tương lai nên cập nhật đồng thời:
 

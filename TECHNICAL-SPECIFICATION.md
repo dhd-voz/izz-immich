@@ -1,11 +1,11 @@
-# izz-immich v3.3.6 — Technical Specification
+# izz-immich v3.4.0 — Technical Specification
 
 [English](TECHNICAL-SPECIFICATION.md) | [Tiếng Việt](TECHNICAL-SPECIFICATION.vi.md)  
 [User README](README.md) | [README tiếng Việt](README.vi.md)
 
-> **Document version:** 3.3.6  
-> **Applies to:** izz-immich v3.3.6  
-> **Last updated:** 2026-09-25  
+> **Document version:** 3.4.0  
+> **Applies to:** izz-immich v3.4.0  
+> **Last updated:** 2026-09-30  
 > **Implementation:** single Bash program, root execution, interactive TUI
 
 ## 1. Purpose and scope
@@ -14,13 +14,13 @@
 
 The primary design goal is to make destructive host-level operations **observable and reversible where practical**, and to **fail closed** when the tool cannot prove that a dangerous assumption is true.
 
-This document describes the behavior implemented by v3.3.6. It intentionally records constraints and non-goals in addition to features.
+This document describes the behavior implemented by v3.4.0. It intentionally records constraints and non-goals in addition to features.
 
 ## 2. Supported platform policy
 
 ### 2.1 Full-mutation platform
 
-Ubuntu 24.04 LTS is the only platform on which v3.3.6 allows package/repository/driver mutation automatically.
+Ubuntu 24.04 LTS is the only platform on which v3.4.0 allows package/repository/driver mutation automatically.
 
 On this platform, the tool may:
 
@@ -101,6 +101,8 @@ The intent is that ENOSPC, EIO, an interrupted write, or a validation failure do
 
 Multi-key workflow transitions are written as one state transaction where the implementation needs consistency.
 
+Immich Update adds persistent recovery state such as `UPDATE_IN_PROGRESS`, `UPDATE_STAGE`, `UPDATE_FROM_VERSION`, `UPDATE_TARGET_VERSION`, and `UPDATE_BACKUP_SET`. Successful completion clears the active recovery marker and records `LAST_UPDATE_*` metadata. These keys prevent a later Repair from accidentally selecting an older version after a target release may already have migrated the database.
+
 ## 5. Concurrency model
 
 Two lock classes exist.
@@ -120,6 +122,8 @@ This is specifically intended to prevent races such as:
 - a scheduled backup overlapping a migration-sensitive operation.
 
 The scheduled backup uses a non-blocking lock. If another managed operation is active, the run exits with the dedicated “skipped/busy” result instead of changing the previous backup health status.
+
+The Update workflow deliberately performs its fresh pre-upgrade backup before acquiring the mutation-phase operation lock, because the backup job itself uses the same lock. After backup completes, Update acquires `OP_LOCK` and revalidates both the running version and recovery set before any version-changing mutation.
 
 ## 6. Workflow persistence across reboot
 
@@ -460,7 +464,7 @@ Use Tailscale ACLs/grants for restrictions inside the tailnet.
 
 Maintainer-selected immutable references are embedded in the source for privileged external dependencies.
 
-v3.3.6 pins:
+v3.4.0 pins:
 
 - `apfs-fuse` by Git commit;
 - `immich-cli` by OCI digest;
@@ -471,17 +475,114 @@ Downloaded `ufw-docker` is syntax-checked, installed with restrictive permission
 
 A new dependency version is intended to be an explicit source/release change, not trust-on-first-use at each user's first run.
 
-## 16. Repair
+## 16. Immich Update
 
-Repair is the preferred response when an existing installation is detected.
+v3.4.0 introduces an explicit Update workflow. Update is intentionally separated from Repair and Reinstall.
 
-The module can inspect/repair relevant Docker, GPU, Compose, image, and Immich service conditions while attempting to preserve the user's current data/configuration.
+The governing rule is:
 
-The design treats a “clean upstream reset” of configuration as a separate explicit action from routine container recreation; custom Compose is not assumed disposable.
+- **Repair/Reinstall** should preserve the installed version whenever that version can be resolved;
+- **Update** is the explicit workflow that moves from one exact Immich release to a newer exact stable release.
 
-## 17. Migration
+### 16.1 Eligibility and version discovery
 
-### 17.1 Preparation
+Update requires:
+
+- an existing `.env`;
+- a working Docker daemon;
+- an exact currently running Immich version resolved from the existing server container;
+- a healthy Immich service that answers its local HTTP health check;
+- no previous `UPDATE_IN_PROGRESS` recovery marker.
+
+The latest stable release is discovered by resolving GitHub's `/releases/latest` redirect. Stable targets are restricted to exact `vMAJOR.MINOR.PATCH` tags; moving tags such as `release` or `latest`, prereleases, and downgrades are rejected by the update validation logic.
+
+### 16.2 Mandatory pre-upgrade recovery point
+
+Update refuses to proceed without the generated izz-immich backup job and the expected backup-disk UUID mounted at the configured backup path.
+
+Immediately before upgrade, the workflow runs a new backup and requires:
+
+- a fresh timestamp after the Update operation started;
+- backup result `ok`;
+- matching backup UUID;
+- `db=ok`;
+- `library=ok`;
+- `config=ok`;
+- a readable gzip database dump;
+- `.env` and `docker-compose.yml` in the set;
+- the backup manifest's Immich version to match the currently running version.
+
+The resulting set becomes the pre-upgrade recovery point referenced by the Update state.
+
+### 16.3 Operator confirmation
+
+Before mutation, the UI presents:
+
+- current version;
+- target version;
+- recovery-point path;
+- upstream release-notes URL;
+- upstream upgrade-guide URL.
+
+A major-version change receives an additional warning. The operator must confirm having reviewed release notes/breaking changes and then type the exact target version. A short countdown provides a final interrupt window.
+
+### 16.4 Mutation transaction
+
+After the fresh backup is complete, the mutation phase runs under `OP_LOCK` and revalidates the current version and backup set.
+
+The workflow then:
+
+1. resolves the current Compose graph with `IMMICH_VERSION=TARGET`;
+2. pulls the exact target images;
+3. writes persistent Update recovery state;
+4. writes `IMMICH_VERSION=TARGET` to `.env`;
+5. starts the target Compose stack;
+6. refreshes managed Docker/UFW subnet state when applicable;
+7. verifies Immich;
+8. verifies that the actual running image version equals the requested target.
+
+The target is persisted **before the first target start** because that start may run one-way database migrations. This prevents a later Compose or Repair action from accidentally starting an older version against a migrated database.
+
+### 16.5 Success and failure semantics
+
+On successful verification, active Update recovery keys are cleared and `LAST_UPDATE_FROM`, `LAST_UPDATE_TO`, `LAST_UPDATE_BACKUP_SET`, and `LAST_UPDATE_TIME` are recorded.
+
+If target startup or verification fails after the target pin is written:
+
+- izz-immich does **not** automatically restore the old version;
+- `UPDATE_IN_PROGRESS` remains set;
+- the target remains pinned;
+- the pre-upgrade recovery-point path remains available;
+- a new Update is blocked.
+
+The operator is directed either to Repair the pinned target or to use Backup & Restore with the pre-upgrade recovery point if database recovery is required.
+
+This is deliberate: image/config rollback alone is not treated as a safe database downgrade.
+
+### 16.6 Known v3.4.0 implementation issue
+
+The `module_update()` branch for manually entering an exact target version currently contains an input-variable mismatch: the dialog result is assigned to `in` while the target is read from `input_ver`.
+
+As a result, the **manual exact-version entry path is not functional in v3.4.0**. The **Latest stable** selection path is not affected. Documentation records this defect rather than treating the intended manual path as working behavior.
+
+## 17. Repair
+
+Repair is the preferred response when an existing installation is unhealthy.
+
+In v3.4.0, Repair is version-preserving by design:
+
+- when an exact version can be resolved from the existing server container, Repair normalizes `.env` to that exact version before pulling;
+- when an exact version already exists in `.env`, it is reused;
+- Repair pulls and recreates only that exact version;
+- if neither the existing container nor `.env` can prove an exact version, Repair stops instead of pulling a moving tag that could implicitly upgrade the database.
+
+When `UPDATE_IN_PROGRESS=1`, Repair uses only `UPDATE_TARGET_VERSION`. It does not revert to the pre-update version. If Repair successfully verifies the target version, it can finalize the Update state.
+
+The design still treats a “clean upstream reset” of configuration as a separate explicit action from routine container recreation; custom Compose is not assumed disposable.
+
+## 18. Migration
+
+### 18.1 Preparation
 
 The source-machine profile records items including:
 
@@ -495,13 +596,13 @@ The source-machine profile records items including:
 
 Migration can snapshot the base Compose file and capture each container's exact restart policy.
 
-### 17.2 Auto-start suppression
+### 18.2 Auto-start suppression
 
 Where selected, restart policies are temporarily changed so containers do not automatically start on the destination before the operator has verified storage, boot, and hardware state.
 
 The original policies are stored and later restored individually.
 
-### 17.3 Destination recovery
+### 18.3 Destination recovery
 
 On the new machine the workflow can:
 
@@ -514,7 +615,7 @@ On the new machine the workflow can:
 
 Automatic startup is refused if the original restart-policy state cannot be fully restored and verified.
 
-## 18. Dashboard and Diagnostics
+## 19. Dashboard and Diagnostics
 
 `health_snapshot()` provides a common health view for the dashboard and related decisions.
 
@@ -525,9 +626,10 @@ It evaluates, among other things:
 - free space across filesystems that hold Immich data;
 - backup timer/status/age;
 - Tailscale availability;
-- managed firewall state.
+- managed firewall state;
+- an incomplete/unverified Immich Update recovery marker.
 
-The dashboard converts these into user-facing action items such as low disk space, missing/stale/partial backups, and partially running Immich services.
+The dashboard converts these into user-facing action items such as low disk space, missing/stale/partial backups, partially running Immich services, or an Update that requires Repair/Restore attention.
 
 Diagnostics can:
 
@@ -537,7 +639,7 @@ Diagnostics can:
 
 The export path applies redaction rules for common password/token/API-key patterns and Tailscale IP addresses, but users are still instructed to review the report before sharing.
 
-## 19. Generated scripts and units
+## 20. Generated scripts and units
 
 The tool generates several privileged helpers, notably backup and firewall synchronization/rollback scripts.
 
@@ -550,7 +652,7 @@ Where implemented, generated scripts are:
 
 Older generated jobs can be regenerated when the main izz-immich version changes.
 
-## 20. Error handling and cleanup
+## 21. Error handling and cleanup
 
 Signal handling covers `INT`, `TERM`, and `HUP`.
 
@@ -560,44 +662,54 @@ Special behavior exists for Import: an interrupt during an upload cancels that u
 
 Network transactions are treated specially: failure to roll back a partially-applied security transaction is surfaced prominently and the snapshot is kept for manual recovery.
 
-## 21. User interface and language model
+Update has a separate recovery model: once the target version is pinned and may have started database migration, interruption/failure does not trigger an automatic version downgrade. Persistent Update state is left for Repair or Restore.
+
+## 22. User interface and language model
 
 The TUI uses `whiptail` after the initial language/consent stage.
 
 Language selection is available in Vietnamese and English. Menus are structured into:
 
 - Simple mode — routine use;
-- Advanced mode — administration, backup/restore, security, setup/repair, migration.
+- Advanced mode — administration, backup/restore, controlled Immich Update, security, setup/repair, migration.
 
 Advanced mode contains operations with larger blast radius and is intentionally separated from common daily tasks.
 
-## 22. Explicit limitations and non-goals
+## 23. Explicit limitations and non-goals
 
-### 22.1 Backup is not a filesystem snapshot
+### 23.1 Backup is not a filesystem snapshot
 
 Database and media are captured sequentially, not from a filesystem/database-wide snapshot transaction.
 
-### 22.2 Rootless/userns Disaster Recovery is not automatically mapped
+### 23.2 Rootless/userns Disaster Recovery is not automatically mapped
 
 The tool refuses unsupported ownership-mapping cases instead of assuming a host UID.
 
-### 22.3 Foreign firewall/network stacks are not automatically merged
+### 23.3 Foreign firewall/network stacks are not automatically merged
 
 A host running K3s, Calico, custom iptables/nftables orchestration, or another complex network stack may be rejected by the managed Tailscale-only transaction.
 
-### 22.4 Tailscale-only is not a tailnet ACL engine
+### 23.4 Tailscale-only is not a tailnet ACL engine
 
 It protects exposure from LAN/Internet and publishes Immich through Tailscale, but does not replace Tailscale ACLs/grants.
 
-### 22.5 Air-gapped CLI identity must remain verifiable
+### 23.5 Air-gapped CLI identity must remain verifiable
 
 A local image that merely has the expected tag is not considered trusted. Classic `docker save/load` is not assumed to preserve RepoDigests.
 
-### 22.6 Full package mutation is limited to Ubuntu 24.04
+### 23.6 Full package mutation is limited to Ubuntu 24.04
 
 Other apt/dpkg hosts are intentionally conservative until explicitly validated by the project.
 
-## 23. Operational security assumptions
+### 23.7 Update does not implement automatic downgrade
+
+Once a target release may have migrated the database, izz-immich does not treat starting an older image as a safe rollback. Recovery is based on the pre-upgrade backup set rather than automatic image downgrade.
+
+### 23.8 Manual exact-version Update entry is defective in v3.4.0
+
+The manual target-version dialog has a variable-assignment defect in this release. Use the Latest stable path until the implementation is corrected.
+
+## 24. Operational security assumptions
 
 The design assumes:
 
@@ -606,11 +718,12 @@ The design assumes:
 - local root can read izz-immich state and any saved API key;
 - the user verifies backups independently before relying on them as the only copy;
 - important data exists on storage that the OS reports truthfully;
-- external upstream services may be unavailable, therefore immutable local reuse is preferred where identity can be proven.
+- external upstream services may be unavailable, therefore immutable local reuse is preferred where identity can be proven;
+- upstream Immich release metadata and release pages used by Update are reachable and trustworthy enough for version discovery, while actual container identity remains controlled by exact release tags.
 
-## 24. Versioning and documentation discipline
+## 25. Versioning and documentation discipline
 
-This specification is tied to **v3.3.6**.
+This specification is tied to **v3.4.0**.
 
 Future functional or safety changes should update:
 

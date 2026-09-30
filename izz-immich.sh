@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # =============================================================================
 #  izz-immich — Immich Server Control Center
-#  Version : 3.3.6
+#  Version : 3.4.0
 #  Author  : DHD@VOZ
 #  Home    : https://izz-immich.dhd-690.workers.dev
 #  Source  : https://github.com/dhd-voz/izz-immich
@@ -23,11 +23,12 @@ set -uo pipefail
 umask 077
 export TERM="${TERM:-xterm-256color}"
 
-VERSION="3.3.6"
-TERMS_VERSION="4"          # bump when the disclaimer or the risk scope changes
+VERSION="3.4.0"
+TERMS_VERSION="5"          # bump when the disclaimer or the risk scope changes
 PROJECT_URL="https://izz-immich.dhd-690.workers.dev"
 REPO_URL="https://github.com/dhd-voz/izz-immich"
 ISSUES_URL="${REPO_URL}/issues"
+IMMICH_UPSTREAM_REPO="https://github.com/immich-app/immich"
 
 DEFAULT_APP_DIR="/opt/immich-app"
 DEFAULT_PORT="2283"
@@ -462,6 +463,7 @@ CLEANUP_DONE=false
 OP_LOCK_HELD=false
 PULL_PID=""
 PLATFORM_CAN_MUTATE=false
+UPDATE_BACKUP_SET=""
 
 # Idempotent: runs once even though both the signal handler and the EXIT trap
 # may call it.
@@ -674,11 +676,12 @@ immich_service_state() {
 get_running_version() {
     local dir="${1:-$APP_DIR}" rv cid=""
     if [ -f "$dir/docker-compose.yml" ]; then
-        cid=$(cd "$dir" 2>/dev/null && docker compose ps -q immich-server 2>/dev/null) || cid=""
+        cid=$(cd "$dir" 2>/dev/null && docker compose ps --all -q immich-server 2>/dev/null) || cid=""
+        [ -n "$cid" ] || cid=$(cd "$dir" 2>/dev/null && docker compose ps -q immich-server 2>/dev/null) || cid=""
         cid="${cid%%$'\n'*}"
     fi
     if [ -z "$cid" ] && [ "$dir" = "$APP_DIR" ]; then
-        cid=$(docker ps -q -f "name=^immich_server$" 2>/dev/null) || cid=""
+        cid=$(docker ps -aq -f "name=^immich_server$" 2>/dev/null) || cid=""
         cid="${cid%%$'\n'*}"
     fi
     [ -z "$cid" ] && return 1
@@ -690,6 +693,59 @@ get_running_version() {
     [[ "$rv" == v* ]] || rv="v${rv}"
     printf '%s' "$rv"
 }
+
+# Exact image tags accepted by Repair. Stable Update targets are deliberately
+# stricter: public Update only selects vMAJOR.MINOR.PATCH, never moving tags or
+# release candidates.
+is_exact_immich_version() {
+    [[ "${1:-}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9][A-Za-z0-9._-]*)?$ ]]
+}
+is_stable_immich_version() {
+    [[ "${1:-}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+}
+
+# Print: newer | same | older | invalid
+# TARGET must be stable. A stable final release is considered newer than a
+# prerelease with the same numeric core.
+version_target_relation() {
+    local cur="${1:-}" tgt="${2:-}" cma cmi cpa cpre tma tmi tpa
+    if [[ "$cur" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)([.-][A-Za-z0-9][A-Za-z0-9._-]*)?$ ]]; then
+        cma="${BASH_REMATCH[1]}"; cmi="${BASH_REMATCH[2]}"; cpa="${BASH_REMATCH[3]}"; cpre="${BASH_REMATCH[4]:-}"
+    else
+        printf 'invalid'; return 2
+    fi
+    if [[ "$tgt" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+        tma="${BASH_REMATCH[1]}"; tmi="${BASH_REMATCH[2]}"; tpa="${BASH_REMATCH[3]}"
+    else
+        printf 'invalid'; return 2
+    fi
+    if (( 10#$tma > 10#$cma )); then printf 'newer'; return 0
+    elif (( 10#$tma < 10#$cma )); then printf 'older'; return 0; fi
+    if (( 10#$tmi > 10#$cmi )); then printf 'newer'; return 0
+    elif (( 10#$tmi < 10#$cmi )); then printf 'older'; return 0; fi
+    if (( 10#$tpa > 10#$cpa )); then printf 'newer'; return 0
+    elif (( 10#$tpa < 10#$cpa )); then printf 'older'; return 0; fi
+    if [ -n "$cpre" ]; then printf 'newer'; else printf 'same'; fi
+}
+
+# GitHub /releases/latest excludes prereleases. Resolve its redirect instead of
+# depending on the unauthenticated GitHub API rate limit.
+immich_latest_stable_version() {
+    local url tag
+    url=$(curl -fsSL --connect-timeout 10 --max-time 30 \
+          -o /dev/null -w '%{url_effective}' "${IMMICH_UPSTREAM_REPO}/releases/latest" 2>/dev/null) || return 1
+    tag="${url##*/}"
+    is_stable_immich_version "$tag" || return 1
+    printf '%s' "$tag"
+}
+
+immich_release_exists() {
+    local v="${1:-}" code
+    is_stable_immich_version "$v" || return 1
+    code=$(http_status "${IMMICH_UPSTREAM_REPO}/releases/tag/${v}" 15) || return 1
+    [ "$code" = "200" ]
+}
+
 
 # Backup status file written by the backup job itself.
 backup_status_get() {
@@ -774,6 +830,9 @@ health_snapshot() {
 
     # ---- Things the user should do ----------------------------------------
     local pw; pw=$(state_get PENDING_WORKFLOW)
+    if [ "$(state_get UPDATE_IN_PROGRESS)" = "1" ]; then
+        H_TODO+=("$(t "Update Immich chưa được xác minh — target $(state_get UPDATE_TARGET_VERSION); chạy Repair hoặc Restore recovery point"                        "Immich Update is unverified — target $(state_get UPDATE_TARGET_VERSION); run Repair or restore the recovery point")")
+    fi
     if [ -n "$pw" ]; then
         if [ "$GPU_TYPE" != "NVIDIA" ] || [ "$GPU_READY" = true ]; then
             H_TODO+=("$(t "Driver GPU đã sẵn sàng — hãy TIẾP TỤC quy trình '$pw' (mục R)" \
@@ -1323,7 +1382,7 @@ setup_wizard() {
             "2" "⚙️  Tuỳ chỉnh / Custom (thư mục, cổng / folder, port)" 3>&1 1>&2 2>&3) || return
         if [ "$m" = "2" ]; then
             local in
-            in=$(whiptail --backtitle "$BACKTITLE" --inputbox "$(t 'Thư mục cài đặt (dành riêng cho Immich):' 'Install directory (dedicated to Immich):')" 10 70 "$dir" 3>&1 1>&2 2>&3) || return
+            input_ver=$(whiptail --backtitle "$BACKTITLE" --inputbox "$(t 'Thư mục cài đặt (dành riêng cho Immich):' 'Install directory (dedicated to Immich):')" 10 70 "$dir" 3>&1 1>&2 2>&3) || return
             clear; validate_app_dir "$in" || { pause_return; return; }
             dir="$VALID_DIR"
             in=$(whiptail --backtitle "$BACKTITLE" --inputbox "$(t 'Cổng (1–65535):' 'Port (1–65535):')" 10 66 "$port" 3>&1 1>&2 2>&3) || return
@@ -3832,6 +3891,374 @@ module_security() {
 }
 
 # =============================================================================
+#  MODULE: IMMICH UPDATE
+#
+#  Repair/Reinstall preserve the installed version. Update is the ONLY managed
+#  workflow that intentionally moves Immich to a newer version.
+#
+#  Upstream does not support downgrade and a new server may migrate PostgreSQL.
+#  Therefore TARGET is pinned immediately BEFORE target containers are started
+#  (after a verified backup and successful image pull). If verification fails,
+#  the target pin and recovery marker remain so later Repair cannot downgrade.
+# =============================================================================
+
+update_backup_set_valid() {
+    local set="$1" expect_ver="$2" base man v db lib cfg root
+    root=$(realpath -m "${BACKUP_MOUNT}/sets")
+    [ "$(realpath -m "$(dirname "$set")")" = "$root" ] || return 1
+    base=$(basename "$set")
+    [[ "$base" =~ ^[0-9]{8}-[0-9]{6}$ ]] || return 1
+    man="$set/manifest"
+    [ -f "$set/immich-db.sql.gz" ] && [ -f "$set/config/.env" ] \
+      && [ -f "$set/config/docker-compose.yml" ] && [ -f "$man" ] || return 1
+    gzip -t "$set/immich-db.sql.gz" >/dev/null 2>&1 || return 1
+    db=$(grep -m1 '^db=' "$man" 2>/dev/null | cut -d= -f2-)
+    lib=$(grep -m1 '^library=' "$man" 2>/dev/null | cut -d= -f2-)
+    cfg=$(grep -m1 '^config=' "$man" 2>/dev/null | cut -d= -f2-)
+    [ "$db" = ok ] && [ "$lib" = ok ] && [ "$cfg" = ok ] || return 1
+    v=$(grep -m1 '^immich_version=' "$man" 2>/dev/null | cut -d= -f2-)
+    [[ "$v" == v* ]] || v="v${v}"
+    [ "$v" = "$expect_ver" ]
+}
+
+update_preupgrade_backup() {
+    local current="$1" uuid mounted start rc result set ts stat_uuid
+    UPDATE_BACKUP_SET=""
+    [ -x /usr/local/bin/izz-immich-backup.sh ] || {
+        msg "$(t 'Chưa thiết lập sao lưu. Update Immich yêu cầu một bản sao lưu đầy đủ ngay trước khi nâng cấp.
+
+Hãy vào Sao lưu & khôi phục → Thiết lập sao lưu hằng ngày trước.' \
+                 'Backup is not configured. Immich Update requires a complete fresh backup immediately before upgrading.
+
+Open Backup & restore → Set up daily backup first.')" 13 78
+        return 1
+    }
+    uuid=$(state_get BACKUP_UUID)
+    mounted=$(findmnt -no UUID "$BACKUP_MOUNT" 2>/dev/null || true)
+    if [ -z "$uuid" ] || [ "$mounted" != "$uuid" ]; then
+        msg "$(t 'Ổ sao lưu không được mount đúng UUID — từ chối nâng cấp.' \
+                 'The backup disk is not mounted with the expected UUID — update refused.')" 9 72
+        return 1
+    fi
+
+    clear
+    banner "$(t 'BACKUP TRƯỚC KHI NÂNG CẤP' 'PRE-UPGRADE BACKUP')"
+    say_info "$(t 'Bắt buộc tạo một recovery point mới và đầy đủ trước khi chạy database migration.' \
+                  'A fresh, complete recovery point is required before any database migration can run.')"
+    start=$(date +%s)
+    backup_run_now; rc=$?
+    [ "$rc" -eq 0 ] || return 1
+
+    result=$(backup_status_get result)
+    set=$(backup_status_get set)
+    ts=$(to_int "$(backup_status_get time)")
+    stat_uuid=$(backup_status_get uuid)
+    if [ "$result" != ok ] || [ "$stat_uuid" != "$uuid" ] || [ "$ts" -lt "$start" ] \
+       || ! [[ "$set" =~ ^[0-9]{8}-[0-9]{6}$ ]]; then
+        say_bad "$(t 'Không chứng minh được một backup OK vừa được tạo — dừng nâng cấp.' \
+                     'Could not prove that a fresh OK backup was just created — update stopped.')"
+        return 1
+    fi
+
+    UPDATE_BACKUP_SET="${BACKUP_MOUNT}/sets/${set}"
+    if ! update_backup_set_valid "$UPDATE_BACKUP_SET" "$current"; then
+        say_bad "$(t 'Recovery point vừa tạo không khớp đầy đủ với phiên bản đang chạy — dừng.' \
+                     'The newly created recovery point does not fully match the running version — stopped.')"
+        UPDATE_BACKUP_SET=""
+        return 1
+    fi
+    say_ok "$(t 'Recovery point trước nâng cấp' 'Pre-upgrade recovery point'): $UPDATE_BACKUP_SET"
+    return 0
+}
+
+update_finish_state() {
+    local from="$1" target="$2" set="$3"
+    state_write_pairs \
+        UPDATE_IN_PROGRESS "" UPDATE_STAGE "" UPDATE_FROM_VERSION "" \
+        UPDATE_TARGET_VERSION "" UPDATE_BACKUP_SET "" \
+        LAST_UPDATE_FROM "$from" LAST_UPDATE_TO "$target" \
+        LAST_UPDATE_BACKUP_SET "$set" LAST_UPDATE_TIME "$(date +%s)"
+}
+
+update_confirm() {
+    local current="$1" target="$2" set="$3" cmaj tmaj ans i
+    cmaj="${current#v}"; cmaj="${cmaj%%.*}"
+    tmaj="${target#v}";  tmaj="${tmaj%%.*}"
+    clear
+    banner "$(t 'CẬP NHẬT IMMICH' 'UPDATE IMMICH')"
+    echo ""
+    echo "  $(t 'Hiện tại' 'Current'):  $current"
+    echo "  $(t 'Mục tiêu' 'Target'):   $target"
+    echo "  $(t 'Backup' 'Backup'):     $set"
+    echo ""
+    echo "  $(t 'Release notes' 'Release notes'): ${IMMICH_UPSTREAM_REPO}/releases/tag/${target}"
+    echo "  $(t 'Hướng dẫn chính thức' 'Official guide'): https://docs.immich.app/install/upgrading/"
+    echo ""
+    if [ "$cmaj" != "$tmaj" ]; then
+        say_warn "$(t 'ĐÂY LÀ NÂNG CẤP MAJOR — phải đọc breaking changes trước khi tiếp tục.' \
+                      'THIS IS A MAJOR UPGRADE — read all breaking changes before continuing.')"
+        echo ""
+    fi
+    say_warn "$(t 'Database migration có thể là một chiều. izz-immich sẽ KHÔNG tự downgrade nếu bản mới lỗi.' \
+                  'Database migrations may be one-way. izz-immich will NOT auto-downgrade if the new version fails.')"
+    say_info "$(t 'Nên cập nhật ứng dụng Immich trên điện thoại trước khi nâng server.' \
+                  'Update Immich mobile clients before upgrading the server.')"
+    echo ""
+    if ! ask "$(t 'Bạn đã đọc release notes/breaking changes và muốn tiếp tục?' \
+                  'Have you read the release notes/breaking changes and want to continue?')" 10 76; then
+        return 1
+    fi
+    clear
+    echo "$(t 'Gõ chính xác phiên bản mục tiêu để xác nhận:' 'Type the exact target version to confirm:')"
+    read -rp "  ${target}: " ans < /dev/tty
+    [ "$ans" = "$target" ] || { say_bad "$(t 'Không khớp — HUỶ' 'Mismatch — CANCELLED')"; return 1; }
+    for i in 5 4 3 2 1; do
+        printf "\r  $(t 'Bắt đầu sau %s giây... (Ctrl+C để huỷ) ' 'Starting in %s seconds... (Ctrl+C to cancel) ')" "$i"
+        sleep 1
+    done
+    echo ""
+    return 0
+}
+
+update_apply() {
+    local current="$1" target="$2" set="$3" now port actual
+    now=$(get_running_version "$APP_DIR" 2>/dev/null) || now=""
+    if [ "$now" != "$current" ]; then
+        say_bad "$(t "Phiên bản đang chạy đã thay đổi ($current → ${now:-?}) trước khi lấy operation lock — dừng." \
+                     "The running version changed ($current → ${now:-?}) before the operation lock was acquired — stopped.")"
+        return 1
+    fi
+    if ! update_backup_set_valid "$set" "$current"; then
+        say_bad "$(t 'Recovery point không còn hợp lệ — dừng trước khi thay đổi hệ thống.' \
+                     'The recovery point is no longer valid — stopped before changing the system.')"
+        return 1
+    fi
+
+    port=$(get_current_port "$APP_DIR")
+    if ! (cd "$APP_DIR" && IMMICH_VERSION="$target" docker compose config >/dev/null 2>&1); then
+        say_bad "$(t 'Compose hiện tại không resolve được với phiên bản mục tiêu — dừng.' \
+                     'The current Compose graph does not resolve with the target version — stopped.')"
+        return 1
+    fi
+
+    clear
+    banner "$(t 'TẢI PHIÊN BẢN MỤC TIÊU' 'PULL TARGET VERSION')"
+    IMMICH_VERSION="$target" pull_guarded "$APP_DIR" || {
+        say_bad "$(t 'Pull thất bại — phiên bản đang chạy và .env chưa thay đổi.' \
+                     'Pull failed — the running version and .env are unchanged.')"
+        return 1
+    }
+
+    state_write_pairs \
+        UPDATE_IN_PROGRESS "1" UPDATE_STAGE "prepared" \
+        UPDATE_FROM_VERSION "$current" UPDATE_TARGET_VERSION "$target" \
+        UPDATE_BACKUP_SET "$set" || {
+            say_bad "$(t 'Không lưu được recovery marker — từ chối khởi động phiên bản mới.' \
+                         'Could not persist the recovery marker — refusing to start the new version.')"
+            return 1
+        }
+
+    # Persist TARGET immediately before the first potentially migrating start.
+    if ! env_set IMMICH_VERSION "$target" "${APP_DIR}/.env"; then
+        state_write_pairs UPDATE_IN_PROGRESS "" UPDATE_STAGE "" UPDATE_FROM_VERSION "" \
+                          UPDATE_TARGET_VERSION "" UPDATE_BACKUP_SET "" || true
+        say_bad "$(t 'Không ghi được target pin — phiên bản mới CHƯA được khởi động.' \
+                     'Could not persist the target pin — the new version was NOT started.')"
+        return 1
+    fi
+
+    state_set UPDATE_STAGE "starting" || true
+    clear
+    banner "$(t 'NÂNG CẤP & DATABASE MIGRATION' 'UPGRADE & DATABASE MIGRATION')"
+    if ! (cd "$APP_DIR" && docker compose up -d) >>"$LOG_FILE" 2>&1; then
+        say_bad "$(t 'docker compose up thất bại. KHÔNG tự downgrade.' \
+                     'docker compose up failed. No automatic downgrade will be attempted.')"
+    else
+        firewall_sync_after_compose || true
+        state_set UPDATE_STAGE "verifying" || true
+        if verify_immich "$APP_DIR" "$port"; then
+            actual=$(get_running_version "$APP_DIR" 2>/dev/null) || actual=""
+            if [ "$actual" = "$target" ]; then
+                if update_finish_state "$current" "$target" "$set"; then
+                    msg "$(t "✅ CẬP NHẬT IMMICH THÀNH CÔNG
+
+$current  →  $target
+
+Recovery point trước nâng cấp:
+$set" \
+                             "✅ IMMICH UPDATE VERIFIED
+
+$current  →  $target
+
+Pre-upgrade recovery point:
+$set")" 14 78
+                    return 0
+                fi
+                say_warn "$(t 'Immich đã nâng cấp thành công nhưng không ghi được trạng thái hoàn tất. Target pin vẫn an toàn.' \
+                              'Immich upgraded successfully but completion state could not be written. The target pin remains safe.')"
+                return 1
+            fi
+            say_bad "$(t "Immich phản hồi nhưng image thực chạy là '${actual:-?}', không phải '$target'." \
+                         "Immich responds, but the running image is '${actual:-?}', not '$target'.")"
+        fi
+    fi
+
+    state_set UPDATE_STAGE "verify_failed" || true
+    msg "$(t "⚠️ NÂNG CẤP CHƯA ĐƯỢC XÁC MINH
+
+Target $target vẫn được GHIM có chủ đích để tránh downgrade database.
+
+KHÔNG đổi IMMICH_VERSION về $current và không chạy image cũ.
+
+Bạn có thể:
+1. chạy Sửa lỗi / Repair — nó sẽ GIỮ target $target; hoặc
+2. nếu cần quay lại, dùng Sao lưu & khôi phục với recovery point:
+$set
+
+Xem log:
+$LOG_FILE" \
+             "⚠️ UPDATE NOT VERIFIED
+
+Target $target remains PINNED intentionally to avoid a database downgrade.
+
+DO NOT change IMMICH_VERSION back to $current or start the old image.
+
+You can:
+1. run Repair — it will KEEP target $target; or
+2. if rollback is required, use Backup & restore with recovery point:
+$set
+
+Log:
+$LOG_FILE")" 22 82
+    return 1
+}
+
+module_update() {
+    [ -f "${APP_DIR}/.env" ] || {
+        msg "$(t 'Chưa cài Immich' 'Immich is not installed')" 8 60
+        return 1
+    }
+
+    if [ "$(state_get UPDATE_IN_PROGRESS)" = "1" ]; then
+        local ut ub us
+        ut=$(state_get UPDATE_TARGET_VERSION)
+        ub=$(state_get UPDATE_BACKUP_SET)
+        us=$(state_get UPDATE_STAGE)
+        msg "$(t "Có một lần Update chưa hoàn tất/xác minh.
+
+Target đang giữ: ${ut:-?}
+Giai đoạn: ${us:-?}
+Recovery point: ${ub:-?}
+
+Để tránh downgrade database, không bắt đầu Update mới.
+Hãy chạy Sửa lỗi / Repair trước; nếu cần quay lại, dùng Backup & Restore." \
+                 "A previous Update is incomplete/unverified.
+
+Pinned target: ${ut:-?}
+Stage: ${us:-?}
+Recovery point: ${ub:-?}
+
+To avoid a database downgrade, a new Update will not start.
+Run Repair first; if rollback is required, use Backup & Restore.")" 18 82
+        return 1
+    fi
+
+    clear
+    banner "$(t 'KIỂM TRA CẬP NHẬT IMMICH' 'CHECK IMMICH UPDATE')"
+    verify_docker || { pause_return; return 1; }
+
+    local current latest relation choice target input_ver
+    current=$(get_running_version "$APP_DIR" 2>/dev/null) || current=""
+    if ! is_exact_immich_version "$current"; then
+        msg "$(t 'Không xác định được chính xác phiên bản Immich đang chạy. Update từ chối đoán phiên bản — hãy sửa hệ thống trước.' \
+                 'Could not determine the exact running Immich version. Update refuses to guess — repair the installation first.')" 11 78
+        return 1
+    fi
+    if ! immich_service_state "$APP_DIR" || ! immich_http_ok "http://127.0.0.1:$(get_current_port "$APP_DIR")" 5; then
+        msg "$(t 'Immich hiện chưa khỏe/không phản hồi. Hãy dùng Sửa lỗi trước khi nâng cấp.' \
+                 'Immich is not currently healthy/responding. Run Repair before upgrading.')" 10 76
+        return 1
+    fi
+
+    latest=$(immich_latest_stable_version 2>/dev/null) || latest=""
+    local -a items=()
+    if is_stable_immich_version "$latest"; then
+        items+=("1" "$(t "Bản stable mới nhất: $latest" "Latest stable: $latest")")
+    fi
+    items+=("2" "$(t 'Nhập một phiên bản stable cụ thể' 'Enter an exact stable version')")
+
+    choice=$(whiptail --backtitle "$BACKTITLE" --title "$(t 'CẬP NHẬT IMMICH' 'UPDATE IMMICH')" \
+        --menu "$(t "Đang chạy: $current
+
+Update chỉ chấp nhận tag stable chính xác dạng vMAJOR.MINOR.PATCH.
+Không dùng 'release', 'latest' hoặc RC." \
+                    "Running: $current
+
+Update accepts only an exact stable vMAJOR.MINOR.PATCH tag.
+Moving tags ('release'/'latest') and RCs are not accepted.")\n\n$FOOTER_MSG" 19 82 5 \
+        "${items[@]}" 3>&1 1>&2 2>&3) || return
+
+    case "$choice" in
+        1)
+            [ -n "$latest" ] || {
+                msg "$(t 'Không lấy được bản stable mới nhất từ GitHub.' \
+                         'Could not resolve the latest stable release from GitHub.')" 9 70
+                return 1
+            }
+            target="$latest"
+            ;;
+        2)
+            in=$(whiptail --backtitle "$BACKTITLE" --title "$(t 'PHIÊN BẢN MỤC TIÊU' 'TARGET VERSION')" \
+                --inputbox "$(t 'Nhập ví dụ: v3.1.0' 'Example: v3.1.0')\n\n$FOOTER_MSG" 11 70 "" 3>&1 1>&2 2>&3) || return
+            target="$input_ver"; [[ "$target" == v* ]] || target="v${target}"
+            ;;
+        *) return ;;
+    esac
+
+    if ! is_stable_immich_version "$target"; then
+        msg "$(t "Phiên bản không hợp lệ: $target
+Chỉ chấp nhận stable vMAJOR.MINOR.PATCH." \
+                 "Invalid version: $target
+Only stable vMAJOR.MINOR.PATCH is accepted.")" 10 72
+        return 1
+    fi
+    if ! immich_release_exists "$target"; then
+        msg "$(t "Không xác minh được release $target trên GitHub — dừng." \
+                 "Could not verify release $target on GitHub — stopped.")" 9 72
+        return 1
+    fi
+
+    relation=$(version_target_relation "$current" "$target")
+    case "$relation" in
+        newer) ;;
+        same)
+            msg "$(t "Bạn đang chạy đúng $target — không cần cập nhật." \
+                     "You are already running $target — no update is needed.")" 9 70
+            return 0 ;;
+        older)
+            msg "$(t "Target $target cũ hơn $current. Downgrade Immich không được hỗ trợ — từ chối." \
+                     "Target $target is older than $current. Immich downgrades are unsupported — refused.")" 10 76
+            return 1 ;;
+        *)
+            msg "$(t 'Không so sánh được phiên bản — dừng.' 'Could not compare versions — stopped.')" 9 68
+            return 1 ;;
+    esac
+
+    say_info "$(t 'Release notes' 'Release notes'): ${IMMICH_UPSTREAM_REPO}/releases/tag/${target}"
+    echo ""
+
+    update_preupgrade_backup "$current" || { pause_return; return 1; }
+    update_confirm "$current" "$target" "$UPDATE_BACKUP_SET" || return 1
+
+    # backup_run_now holds OP_LOCK for the backup. After it completes, acquire
+    # OP_LOCK for mutation and revalidate version + recovery point under lock.
+    run_locked update_apply "$current" "$target" "$UPDATE_BACKUP_SET"
+    local rc=$?
+    pause_return
+    return "$rc"
+}
+
+# =============================================================================
 #  MODULE: REPAIR
 # =============================================================================
 pin_running_version() {
@@ -3849,45 +4276,82 @@ pin_running_version() {
 module_repair() {
     local resume="${1:-}"
     [ -f "${APP_DIR}/.env" ] || { msg "$(t 'Không có .env — dùng Cài đặt lần đầu' 'No .env — use Initial Setup')" 9 70; return; }
-    local port cur_ver pinned=false allow_pull=true
+    local port cur_ver env_ver running_ver upd=false upd_target upd_from upd_set actual
     port=$(get_current_port "$APP_DIR")
-    cur_ver=$(env_get IMMICH_VERSION "${APP_DIR}/.env"); cur_ver="${cur_ver:-release}"
-    [[ "$cur_ver" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] && pinned=true
+    env_ver=$(env_get IMMICH_VERSION "${APP_DIR}/.env"); env_ver="${env_ver:-}"
+    running_ver=$(get_running_version "$APP_DIR" 2>/dev/null) || running_ver=""
+
+    if [ "$(state_get UPDATE_IN_PROGRESS)" = "1" ]; then
+        upd=true
+        upd_target=$(state_get UPDATE_TARGET_VERSION)
+        upd_from=$(state_get UPDATE_FROM_VERSION)
+        upd_set=$(state_get UPDATE_BACKUP_SET)
+        if ! is_exact_immich_version "$upd_target"; then
+            msg "$(t 'Recovery marker của Update bị thiếu target version hợp lệ — từ chối Repair tự động.' \
+                     'The Update recovery marker has no valid target version — automatic Repair refused.')" 11 78
+            return 1
+        fi
+        cur_ver="$upd_target"
+        if [ "$env_ver" != "$cur_ver" ]; then
+            env_set IMMICH_VERSION "$cur_ver" "${APP_DIR}/.env" || {
+                msg "$(t 'Không ghim lại được target của Update — dừng.' \
+                         'Could not restore the Update target pin — stopped.')" 9 72
+                return 1
+            }
+        fi
+        say_warn "$(t "Update trước chưa được xác minh. Repair sẽ CHỈ dùng target $cur_ver; không downgrade." \
+                      "The previous Update is unverified. Repair will use ONLY target $cur_ver; no downgrade.")"
+    elif is_exact_immich_version "$running_ver"; then
+        cur_ver="$running_ver"
+        if [ "$env_ver" != "$cur_ver" ]; then
+            env_set IMMICH_VERSION "$cur_ver" "${APP_DIR}/.env" || {
+                msg "$(t 'Không ghim được phiên bản container hiện tại — Repair dừng để tránh đổi phiên bản.' \
+                         'Could not pin the existing container version — Repair stopped to avoid a version change.')" 11 78
+                return 1
+            }
+            say_ok "$(t 'Repair đã ghim phiên bản hiện tại' 'Repair pinned the existing version'): $cur_ver"
+        fi
+    elif is_exact_immich_version "$env_ver"; then
+        cur_ver="$env_ver"
+    else
+        msg "$(t "Không xác định được một phiên bản Immich CHÍNH XÁC để Repair.
+
+.env hiện là: ${env_ver:-<trống>}
+Không có container có version label hợp lệ.
+
+Repair không còn được phép pull moving tag vì có thể vô tình nâng cấp database.
+Hãy khôi phục version pin chính xác hoặc kiểm tra thủ công." \
+                 "Could not determine an EXACT Immich version for Repair.
+
+.env currently contains: ${env_ver:-<empty>}
+No existing container has a valid version label.
+
+Repair is no longer allowed to pull a moving tag because that could implicitly upgrade the database.
+Restore an exact version pin or inspect the deployment manually.")" 18 82
+        return 1
+    fi
 
     if [ "$resume" != "resume" ]; then
         ask "$(t "SỬA LỖI
 
-Thư mục: $APP_DIR   Cổng: $port   Phiên bản: $cur_ver
+Thư mục: $APP_DIR   Cổng: $port   Phiên bản GIỮ NGUYÊN: $cur_ver
 
 Sẽ: kiểm tra Docker → driver GPU → cấu hình tăng tốc
-→ tạo lại container. Dữ liệu GIỮ NGUYÊN.
+→ tải/tạo lại đúng $cur_ver. Dữ liệu GIỮ NGUYÊN.
+
+Repair KHÔNG thực hiện nâng cấp Immich.
 
 Tiếp tục?" \
                 "REPAIR
 
-Directory: $APP_DIR   Port: $port   Version: $cur_ver
+Directory: $APP_DIR   Port: $port   Version PRESERVED: $cur_ver
 
 Will: check Docker → GPU driver → acceleration config
-→ recreate containers. Data is PRESERVED.
+→ pull/recreate exactly $cur_ver. Data is PRESERVED.
 
-Continue?")" 17 76 || return
-    fi
+Repair does NOT upgrade Immich.
 
-    if [ "$pinned" = false ]; then
-        if ask "$(t "Phiên bản chưa được ghim ('$cur_ver').
-Tải image có thể NÂNG CẤP Immich — migration database là MỘT CHIỀU.
-
-GHIM phiên bản đang chạy trước khi sửa? (KHUYẾN NGHỊ)" \
-                    "The version is not pinned ('$cur_ver').
-Pulling images may UPGRADE Immich — database migrations are ONE-WAY.
-
-PIN the running version before repairing? (RECOMMENDED)")" 14 76; then
-            clear; pin_running_version && pinned=true
-        fi
-        if [ "$pinned" = false ]; then
-            ask "$(t 'Không ghim được. Vẫn tải image mới (có thể nâng cấp)?\nChọn No để chỉ dùng image sẵn có.' \
-                      'Not pinned. Pull new images anyway (may upgrade)?\nChoose No to use existing images only.')" 11 72 || allow_pull=false
-        fi
+Continue?")" 20 80 || return
     fi
 
     clear
@@ -3904,14 +4368,32 @@ PIN the running version before repairing? (RECOMMENDED)")" 14 76; then
 
     banner "$(t 'TÁI TẠO CONTAINER' 'RECREATING CONTAINERS')"
     cd "$APP_DIR" || return
-    if [ "$allow_pull" = true ]; then
-        pull_guarded "$APP_DIR" || { msg "$(t 'Tải image thất bại — container giữ nguyên' 'Image pull failed — containers left unchanged')" 9 70; pause_return; return; }
-    fi
-    docker compose up -d --force-recreate
+    IMMICH_VERSION="$cur_ver" pull_guarded "$APP_DIR" || {
+        msg "$(t 'Tải đúng phiên bản hiện tại thất bại — container giữ nguyên' \
+                 'Pulling the exact current version failed — containers left unchanged')" 9 74
+        pause_return; return
+    }
+    IMMICH_VERSION="$cur_ver" docker compose up -d --force-recreate
     firewall_sync_after_compose || true
     if verify_immich "$APP_DIR" "$port"; then
+        actual=$(get_running_version "$APP_DIR" 2>/dev/null) || actual=""
+        if [ "$actual" != "$cur_ver" ]; then
+            msg "$(t "Repair phản hồi nhưng version thực tế '${actual:-?}' không khớp '$cur_ver'." \
+                     "Repair responds, but actual version '${actual:-?}' does not match '$cur_ver'.")" 10 76
+            pause_return; return 1
+        fi
         [ "$(state_get PENDING_WORKFLOW)" = "repair" ] && clear_pending
-        msg "$(t '✅ SỬA LỖI HOÀN TẤT (đã xác minh)' '✅ REPAIR VERIFIED')\n\nhttp://localhost:$port" 10 66
+        if [ "$upd" = true ]; then
+            if update_finish_state "${upd_from:-unknown}" "$cur_ver" "$upd_set"; then
+                msg "$(t "✅ SỬA LỖI HOÀN TẤT — Update $cur_ver hiện đã được xác minh." \
+                         "✅ REPAIR VERIFIED — Update $cur_ver is now verified.")\n\nhttp://localhost:$port" 11 74
+            else
+                msg "$(t 'Immich đã chạy đúng target nhưng không xoá được recovery marker — kiểm tra state/log.' \
+                         'Immich runs the correct target, but the recovery marker could not be cleared — inspect state/log.')" 11 76
+            fi
+        else
+            msg "$(t '✅ SỬA LỖI HOÀN TẤT (đã xác minh)' '✅ REPAIR VERIFIED')\n\nhttp://localhost:$port" 10 66
+        fi
     else
         msg "$(t 'Sửa xong nhưng xác minh THẤT BẠI' 'Repair finished but verification FAILED')\n$LOG_FILE" 10 70
     fi
@@ -4274,7 +4756,7 @@ menu_advanced() {
         local -a extra=()
         [ -n "$pw" ] && extra=("R" "▶️  $(t "Tiếp tục quy trình đang dở: $pw" "Resume pending workflow: $pw")")
         c=$(whiptail --backtitle "$BACKTITLE" --title "izz-immich v${VERSION} — $(t 'NÂNG CAO' 'ADVANCED')" \
-            --menu "${DASH}\n" 32 88 15 \
+            --menu "${DASH}\n" 33 88 16 \
             ${extra[@]+"${extra[@]}"} \
             "" "── 📅 $(t 'VIỆC THƯỜNG NGÀY' 'EVERYDAY') ──────────────────" \
             "1" "📥 $(t 'Đưa ảnh & video vào Immich' 'Add photos & videos')" \
@@ -4285,22 +4767,24 @@ menu_advanced() {
             "5" "🧹 $(t 'Dọn dẹp ổ đĩa' 'Disk cleanup')" \
             "6" "🌐 $(t 'Truy cập từ xa (Tailscale)' 'Remote access (Tailscale)')" \
             "7" "🛡  $(t 'Bảo mật mạng' 'Network security')" \
+            "8" "⬆️  $(t 'Cập nhật Immich' 'Update Immich')" \
             "" "── ⚙️  $(t 'CÀI ĐẶT & SỰ CỐ' 'SETUP & TROUBLE') ───────────" \
-            "8" "🚀 $(t 'Cài đặt lần đầu' 'Initial setup')" \
-            "9" "🔄 $(t 'Sửa lỗi' 'Repair')" \
-            "10" "📦 $(t 'Chuyển sang máy khác' 'Migrate to another machine')" \
-            "11" "🌏 Đổi ngôn ngữ / Change language" \
-            "12" "👶 $(t 'Về chế độ đơn giản' 'Back to simple mode')" 3>&1 1>&2 2>&3) || { clear; exit 0; }
+            "9" "🚀 $(t 'Cài đặt lần đầu' 'Initial setup')" \
+            "10" "🔄 $(t 'Sửa lỗi' 'Repair')" \
+            "11" "📦 $(t 'Chuyển sang máy khác' 'Migrate to another machine')" \
+            "12" "🌏 Đổi ngôn ngữ / Change language" \
+            "13" "👶 $(t 'Về chế độ đơn giản' 'Back to simple mode')" 3>&1 1>&2 2>&3) || { clear; exit 0; }
         case "$c" in
             R) run_locked resume_pending ;;
             1) module_import ;;        2) module_shortcuts ;;   3) module_diagnostics ;;
             4) module_backup ;;        5) module_cleanup ;;     6) module_remote ;;
-            7) module_security ;;      8) run_locked setup_wizard ;;
-            9) run_locked module_repair ;;
-            10) module_migrate ;;
-            11) if [ "$LANG_UI" = "vi" ]; then LANG_UI="en"; else LANG_UI="vi"; fi
+            7) module_security ;;      8) module_update ;;
+            9) run_locked setup_wizard ;;
+            10) run_locked module_repair ;;
+            11) module_migrate ;;
+            12) if [ "$LANG_UI" = "vi" ]; then LANG_UI="en"; else LANG_UI="vi"; fi
                 state_set LANG_UI "$LANG_UI" ;;
-            12) state_set UI_MODE simple; UI_MODE=simple; return ;;
+            13) state_set UI_MODE simple; UI_MODE=simple; return ;;
             *) : ;;
         esac
     done
@@ -4322,14 +4806,14 @@ first_run_notice() {
     echo " ⚠️  $(t 'MIỄN TRỪ TRÁCH NHIỆM' 'DISCLAIMER')"
     echo ""
     t ' Công cụ chạy với quyền root và thực hiện các thao tác có thể làm mất
- dữ liệu (đổi tường lửa, gỡ gói, khôi phục database, sửa cấu hình khởi
- động). Phần mềm MIỄN PHÍ, KHÔNG BẢO HÀNH. Hãy sao lưu dữ liệu quan trọng
+ dữ liệu (đổi tường lửa, gỡ gói, nâng cấp/khôi phục database, sửa cấu
+ hình khởi động). Phần mềm MIỄN PHÍ, KHÔNG BẢO HÀNH. Hãy sao lưu dữ liệu quan trọng
  trước khi dùng. Tác giả không chịu trách nhiệm cho mọi thiệt hại.
 
  Trước khi bạn đồng ý, công cụ chỉ có thể tạo dữ liệu nội bộ riêng
  (state/log/lock); chưa cài gói, đổi mạng hay sửa dữ liệu Immich.' \
       ' This tool runs as root and performs operations that can destroy data
- (firewall changes, package removal, database restore, boot configuration).
+ (firewall changes, package removal, database upgrade/restore, boot configuration).
  It is FREE and WITHOUT WARRANTY. Back up important data before use. The
  author accepts no liability for any damage.
 

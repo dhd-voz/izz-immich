@@ -1,17 +1,17 @@
 ﻿# izz-immich
 
-**Trung tâm Điều khiển Máy chủ Immich — v3.3.6**
+**Trung tâm Điều khiển Máy chủ Immich — v3.4.0**
 
 [English](README.md) | [Tiếng Việt](README.vi.md)  
 [Technical Specification](TECHNICAL-SPECIFICATION.md) | [Đặc tả kỹ thuật](TECHNICAL-SPECIFICATION.vi.md)
 
-`izz-immich` là công cụ quản trị tương tác viết bằng Bash để cài đặt, vận hành, bảo vệ, sao lưu, khôi phục, sửa lỗi và chuyển máy chủ Immich.
+`izz-immich` là công cụ quản trị tương tác viết bằng Bash để cài đặt, cập nhật, vận hành, bảo vệ, sao lưu, khôi phục, sửa lỗi và chuyển máy chủ Immich.
 
 Mục tiêu của công cụ là cung cấp giao diện Terminal dễ sử dụng nhưng vẫn giữ các bước kiểm tra an toàn quan trọng ở trạng thái minh bạch. Vì công cụ chạy với quyền root, thiết kế ưu tiên **xác minh, khả năng hoàn tác và dừng an toàn khi trạng thái không rõ ràng (fail-closed)** thay vì tự phỏng đoán.
 
-> **Phiên bản tài liệu:** 3.3.6  
-> **Áp dụng cho:** izz-immich v3.3.6  
-> **Cập nhật:** 2026-09-25
+> **Phiên bản tài liệu:** 3.4.0  
+> **Áp dụng cho:** izz-immich v3.4.0  
+> **Cập nhật:** 2026-09-30
 
 ## Công cụ có thể làm gì?
 
@@ -92,19 +92,41 @@ Công cụ cũng đồng bộ rule UFW/Docker khi Docker subnet thay đổi.
 
 **Lưu ý:** Các thiết bị ở bên trong cùng tailnet vẫn chịu chính sách của Tailscale. Nếu cần giới hạn theo thiết bị/dịch vụ trong tailnet, hãy dùng Tailscale ACL.
 
-### 8. Repair và Reinstall an toàn
+### 8. Cập nhật Immich có kiểm soát
 
-Repair kiểm tra Docker, container, Compose, GPU runtime và khả năng truy cập Immich.
+Advanced Mode hiện có workflow **Cập nhật Immich** riêng. Update được tách khỏi Repair/Reinstall để một thao tác bảo trì không thể âm thầm biến thành nâng cấp database.
 
-Khi cài lại, công cụ giữ `.env`, đường dẫn dữ liệu, cổng, Compose tùy biến và—khi xác định được—phiên bản Immich đang dùng. Version pin chỉ được ghi cố định sau khi hệ thống tái tạo đã được xác minh thành công.
+Trước khi khởi động phiên bản Immich mới hơn, workflow sẽ:
 
-### 9. Chuyển sang máy chủ khác
+- xác định chính xác phiên bản đang chạy;
+- xác định bản stable mới nhất từ upstream;
+- yêu cầu Immich đang ở trạng thái khỏe trước khi nâng cấp;
+- tạo một backup mới và bắt buộc `db=ok`, `library=ok`, `config=ok`;
+- xác minh backup set thuộc đúng phiên bản Immich hiện tại;
+- pull chính xác target release trước khi thay đổi `.env`;
+- ghi persistent recovery marker;
+- pin target version trước lần start đầu tiên có thể chạy database migration;
+- verify dịch vụ Immich và actual running version sau nâng cấp.
+
+Nếu target đã được start nhưng verification thất bại, izz-immich chủ động **không auto-downgrade**. Target vẫn được pin và recovery point trước nâng cấp được giữ để dùng với Repair hoặc Backup & Restore.
+
+**Known issue của v3.4.0:** lựa chọn nhập target version thủ công hiện có lỗi biến đầu vào. Hãy dùng lựa chọn **Latest stable** cho tới khi lỗi này được sửa.
+
+### 9. Repair và Reinstall an toàn
+
+Repair kiểm tra Docker, container, Compose, GPU runtime và khả năng truy cập Immich trong khi giữ nguyên exact installed version.
+
+Repair không còn cho phép pull moving tag như `release` khi không thể chứng minh exact version đang cài. Công cụ sẽ pin/dùng lại đúng version hiện hữu hoặc dừng. Nếu một Update chưa được xác minh, Repair tiếp tục giữ Update target và không tự downgrade.
+
+Khi Reinstall, công cụ giữ `.env`, đường dẫn dữ liệu, cổng, Compose tùy biến và—khi xác định được—phiên bản Immich đang dùng. Nếu không xác định được version, Reinstall vẫn cảnh báo rõ trước khi cho phép người dùng chủ động chọn bản mới nhất.
+
+### 10. Chuyển sang máy chủ khác
 
 Migration ghi lại thông tin phần cứng/boot của máy cũ và chính sách restart của từng container.
 
 Trên máy mới, công cụ có thể kiểm tra lại UEFI/BIOS, đối chiếu EFI System Partition khi cần, cấu hình lại GPU nếu phần cứng thay đổi, khôi phục restart policy và xác minh Immich sau khi khởi động.
 
-### 10. Dashboard và Diagnostics
+### 11. Dashboard và Diagnostics
 
 Dashboard hiển thị:
 
@@ -115,17 +137,17 @@ Dashboard hiển thị:
 - tình trạng và tuổi của backup
 - Tailscale
 - trạng thái bảo mật mạng
-- các việc người dùng cần chú ý
+- các việc người dùng cần chú ý, bao gồm Update chưa được xác minh
 
 Diagnostics có thể kiểm tra toàn hệ thống và xuất báo cáo hỗ trợ kỹ thuật, đồng thời che thêm các mẫu secret/token phổ biến.
 
-### 11. Chống xung đột giữa các thao tác lớn
+### 12. Chống xung đột giữa các thao tác lớn
 
 Những thao tác có thể thay đổi database hoặc cấu hình dữ liệu dùng chung một operation lock. Ví dụ backup tự động sẽ không bắt đầu đúng lúc Restore hoặc Repair đang thay đổi hệ thống.
 
 State lâu dài được ghi dưới file lock bằng file tạm và atomic rename. Lỗi ghi file, hết dung lượng hoặc I/O lỗi không được phép cố ý thay một state tốt bằng state mới bị cắt dở.
 
-### 12. Ghim dependency quan trọng
+### 13. Ghim dependency quan trọng
 
 Các thành phần bên ngoài chạy ở mức quyền cao được ghim bằng commit hoặc digest bất biến, gồm:
 
@@ -180,17 +202,19 @@ Nên đọc script trước khi chạy với quyền root.
 Công cụ có hai mức menu:
 
 - **Simple mode** cho các công việc thường dùng.
-- **Advanced mode** cho backup/restore, thay đổi bảo mật mạng, repair, migration và các thao tác có thể ảnh hưởng đáng kể tới máy chủ.
+- **Advanced mode** cho backup/restore, cập nhật Immich có kiểm soát, thay đổi bảo mật mạng, repair, migration và các thao tác có thể ảnh hưởng đáng kể tới máy chủ.
 
 Giao diện hỗ trợ đầy đủ tiếng Việt và tiếng Anh.
 
 ## Lưu ý an toàn quan trọng
 
 - izz-immich chạy bằng **root**.
-- Công cụ có thể thay đổi firewall, package, driver, Docker, mount và thư mục dữ liệu.
+- Công cụ có thể thay đổi firewall, package, driver, Docker, mount, thư mục dữ liệu và schema database Immich trong một Update được người dùng chủ động xác nhận.
 - Backup/restore **không phải point-in-time snapshot tuyệt đối**. Database được dump trước rồi mới đồng bộ thư viện media, vì vậy upload/xóa file đồng thời có thể tạo ra một khoảng không nhất quán nhỏ.
 - Disaster Recovery chủ động từ chối cấu hình mà ownership PostgreSQL không thể được xác định an toàn, ví dụ explicit non-root user không được hỗ trợ hoặc Docker rootless/user namespace.
 - Hoàn tác bảo mật mạng cần snapshot hợp lệ. Công cụ không tự tạo ra một “trạng thái gốc” khi không thể chứng minh trạng thái đó.
+- Update Immich bắt buộc tạo một backup mới và đầy đủ trước khi nâng cấp. Sau khi target version đã start, database migration có thể làm downgrade không an toàn; vì vậy izz-immich không tự downgrade.
+- **Known issue của v3.4.0:** nhập thủ công exact target version trong Update hiện bị lỗi; hãy dùng **Latest stable** cho tới khi được sửa.
 - Hãy sao lưu dữ liệu quan trọng trước các thao tác phá hủy.
 
 Để xem kiến trúc, mô hình an toàn, giả định và failure behavior đầy đủ, đọc [TECHNICAL-SPECIFICATION.vi.md](TECHNICAL-SPECIFICATION.vi.md).
