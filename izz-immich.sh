@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # =============================================================================
 #  izz-immich — Immich Server Control Center
-#  Version : 3.4.1
+#  Version : 4.0.0
 #  Author  : DHD@VOZ
 #  Home    : https://izz-immich.dhd-690.workers.dev
 #  Source  : https://github.com/dhd-voz/izz-immich
@@ -23,7 +23,7 @@ set -uo pipefail
 umask 077
 export TERM="${TERM:-xterm-256color}"
 
-VERSION="3.4.1"
+VERSION="4.0.0"
 TERMS_VERSION="5"          # bump when the disclaimer or the risk scope changes
 PROJECT_URL="https://izz-immich.dhd-690.workers.dev"
 REPO_URL="https://github.com/dhd-voz/izz-immich"
@@ -6423,6 +6423,11 @@ upgrade_generated_scripts() {
 }
 
 main() {
+    case "${1:-}" in
+        api) shift; api_main "$@"; exit $? ;;
+        web) shift; web_main "$@"; exit $? ;;
+        --version) echo "$VERSION"; exit 0 ;;
+    esac
     exec < /dev/tty
     if [ "$EUID" -ne 0 ]; then
         echo "izz-immich v${VERSION}"
@@ -6454,5 +6459,9 @@ main() {
         if [ "$UI_MODE" = "advanced" ]; then menu_advanced; else menu_simple; fi
     done
 }
+
+# @@MODULES-BEGIN@@  (the release build replaces this block with the files' text)
+for _m in "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"/lib/*.sh; do [ -f "$_m" ] && . "$_m"; done
+# @@MODULES-END@@
 
 main "$@"
