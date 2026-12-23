@@ -4848,7 +4848,7 @@ module_repair() {
     [ -f "${APP_DIR}/.env" ] || { msg "$(t 'Không có .env — dùng Cài đặt lần đầu' 'No .env — use Initial Setup')" 9 70; return; }
     # Recreating containers on an empty database directory would initialise a
     # NEW database. Return to the old one first, or stop.
-    if restore_interrupted; then ensure_docker_running || true; restore_recover_interrupted; return; fi
+    if restore_interrupted; then restore_recover_interrupted; return; fi
     # Starting the daemon also starts containers by their restart policy, so the
     # files are checked before it. Only "unknown" may need Docker for an answer.
     if ! db_start_state "$APP_DIR" && [ "$DB_STATE" != unknown ]; then
@@ -6608,6 +6608,9 @@ migrate_recover() {
                       'Legacy BIOS — no ESP. If the boot disk changed, run: sudo grub-install /dev/<disk> && sudo update-grub')"
     fi
 
+    # Installing the GPU driver restarts Docker, and Docker starts containers by
+    # their restart policy: the files must be proven to be there first.
+    refuse_unsafe_db_start "$APP_DIR" ask || return 1
     if [ "$GPU_TYPE" = "NVIDIA" ] && [ "$GPU_READY" != true ]; then
         if ask "$(t 'GPU NVIDIA chưa dùng được. Cài driver ngay?' 'NVIDIA GPU unusable. Install the driver now?')" 9 66; then
             if install_nvidia_stack; then
