@@ -155,6 +155,12 @@ class Overview(unittest.TestCase):
                 for part in PARTS:
                     self.assertIn("không rõ", p.locator(f".hs[data-part={part}]").get_attribute("aria-label"))
 
+    def test_a_cut_connection_keeps_the_running_job_in_view(self):
+        p = self.open("update"); step = p.evaluate("App.T(App.s.job.steps[2].title)")
+        self.set_status(p, "S.offline = true")
+        text = p.locator("#page").inner_text()
+        self.assertIn(step, text); self.assertIn("không rõ tình trạng", text.lower())
+
     def test_cut_line_is_drawn_when_tailscale_is_down(self):
         p = self.open("ok"); self.assertEqual(p.locator("#scene .line").get_attribute("data-state"), "ok")
         self.set_status(p, "s.parts.net = {state:'bad', fact:{vi:'mất nối', en:'down'}}")

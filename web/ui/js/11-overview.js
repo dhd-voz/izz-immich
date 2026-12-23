@@ -87,7 +87,7 @@ App.region('controls', () => {
   if (S.view !== 'home' || guest() || (!S.status && !S.offline)) return '';
   const c = [], add = (id, icon, label, a, cls = '') => c.push(`<li><button type="button" id="qc-${id}" class="qc ${cls}" data-a="${esc(a)}"><i>${ic(icon, 24)}</i><span>${esc(label)}</span></button></li>`);
   const lost = App.unknown(), fix = nextFix(), im = Scene.state('immich'), url = link('immich');
-  if (!lost && App.busy()) add('job', 'wait', t('Xem tiến trình', 'See progress'), 'to-page');
+  if (!lost && App.busy()) add('job', 'wait', t('Xem tiến trình', 'See progress'), 'job-open');
   else if (!lost && fix) add('fix', 'bolt', T(fix.action.label), 'fix:' + fix.code, fix.severity === 'critical' ? 'hot' : 'warm');
   if (!lost && url && im !== 'bad') c.push(`<li><a id="qc-open" class="qc" href="${esc(url)}" target="_blank" rel="noopener noreferrer"><i>${ic('open', 24)}</i><span>${t('Mở Immich', 'Open Immich')}</span></a></li>`);
   if (!lost && !App.busy()) {
@@ -99,7 +99,6 @@ App.region('controls', () => {
   return `<ul>${c.join('')}</ul>`;
 });
 /* The actions start: and fix: belong to 20-issues.js and 21-jobs.js. */
-App.on('to-page', () => { const p = App.$('#page'); p.scrollIntoView({ block: 'start' }); p.focus({ preventScroll: true }); });
 
 /* ---------- instruments ---------- */
 const none = () => t('chưa đo được', 'not measured');
@@ -207,7 +206,8 @@ App.view('home', {
     const g = guestView(); if (g) return g.render();
     if (!S.status) return `<section><h2>${S.offline ? t('Chưa kết nối được', 'No connection') : t('Đang đo', 'Measuring')}</h2><p class="dim">${S.offline ? t('Kiểm tra máy chủ đang bật và đường kết nối còn mở. Trang tự thử lại.', 'Check that the server is on and the connection is open. This page keeps trying.') : t('Mất vài giây.', 'This takes a few seconds.')}</p></section>`;
     /* Work goes on at the server while this page is cut off, so its progress stays on screen. */
-    if (App.panelIssues && App.unknown() && App.busy()) return App.panelIssues();
+    if (App.unknown() && App.busy() && App.panelIssues) return App.panelIssues() + (App.offlineHTML ? App.offlineHTML() : '');
+    if (App.unknown() && App.panelOffline) return App.panelOffline();
     const problems = App.issues().filter(i => i.severity !== 'info'), p = PART[S.sel] ? S.sel : null;
     if (App.unknown() && !problems.length) return `<section><h2>${t('Chưa có số đo mới', 'No fresh measurement')}</h2><p class="dim">${t('Immich có thể vẫn chạy bình thường. Trang này chỉ không đo được, nên không kết luận.', 'Immich may be running normally. This page cannot measure it, so it does not judge.')}</p></section>${notes()}${shortcuts()}`;
     if (p && !App.busy() && !problems.some(i => i.part === p)) return back() + partPanel(p);

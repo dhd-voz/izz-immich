@@ -108,8 +108,8 @@ body{height:100dvh;min-height:600px;display:grid;grid-template-rows:auto minmax(
 .brand,.opts{display:none}.nav{grid-template-columns:repeat(5,minmax(0,1fr));gap:0;max-width:640px;margin:auto}
 .nav a{flex-direction:column;justify-content:center;gap:4px;min-height:64px;padding:0 2px;font-size:13px;line-height:1.2;border-radius:0;letter-spacing:-.01em}.nav a[aria-current]{background:none}
 .mk{position:absolute;top:10px;left:calc(50% + 10px);margin:0}
-:root:not([data-view=home]) :is(#scene,#controls,#strip),:root:not([data-view=home],[data-view=setup],[data-view=pair]) #head{display:none}:root:not([data-view=home]) #page{padding-top:28px}
-[data-guest]:not([data-guest=""]) #scene{height:210px}
+:root:not([data-view=home]) :is(#controls,#strip),:root:not([data-view=home],[data-view=setup]) #scene,:root:not([data-view=home],[data-view=setup],[data-view=pair]) #head{display:none}:root:not([data-view=home]) #page{padding-top:28px}
+:is([data-guest]:not([data-guest=""]),[data-view=setup]) #scene{height:210px}
 /* the sheet */
 [data-sheet="1"],[data-sheet="1"] body{overflow:hidden}
 [data-sheet="1"] #page{position:fixed;inset:0;z-index:20;overflow-y:auto;overscroll-behavior:contain;background:var(--bg-2);padding:max(12px,env(safe-area-inset-top)) 20px calc(32px + env(safe-area-inset-bottom));animation:sheet .32s var(--ease)}
@@ -118,3 +118,4 @@ body{height:100dvh;min-height:600px;display:grid;grid-template-rows:auto minmax(
 @keyframes sheet{from{transform:translateY(60px);opacity:0}}}
 @media(min-width:700px) and (max-width:1099.98px){#head{padding:36px 32px 0}#page{padding:36px 32px 0}#strip{padding:0 32px 28px}
 [data-sheet="1"] #page{left:auto;width:min(520px,100%);border-left:1px solid var(--line);padding-left:28px;padding-right:28px}}
+@media(max-width:359.98px){.nav a{letter-spacing:-.045em}.nav a>span:not(.sr){white-space:nowrap}}

@@ -100,7 +100,7 @@ function update() {
   const tone = Scene.tone(), lit = Scene.litParts(), sel = GEO[S.sel] ? S.sel : null;
   attr(el, 'data-tone', tone); attr(el, 'data-sel', sel || '');
   attr(el.querySelector('.spots'), 'aria-label', t('Các bộ phận của máy', 'Parts of the server'));
-  const busy = App.busy(), on = busy ? Scene.partOf(S.job.job.action) : null, done = Scene.progress();
+  const on = App.busy() && tone !== 'lost' ? Scene.partOf(S.job.job.action) : null, done = Scene.progress();
   for (const p of PARTS) {
     const b = bits[p], st = Scene.state(p), fact = tone === 'dark' ? '' : Scene.fact(p), now = on === p ? t('đang làm, ', 'working, ') + Math.round(done * 100) + '%' : '';
     attr(b.spot, 'data-state', tone === 'dark' ? 'off' : st); for (const l of [b.glow, b.tint]) attr(l, 'data-state', tone === 'on' ? st : 'none');

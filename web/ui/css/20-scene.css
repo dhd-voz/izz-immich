@@ -53,7 +53,7 @@
 
 /* ---------- one column: the picture is wider than the screen and can be swiped ---------- */
 @media(max-width:1099.98px){
-#scene{height:min(75vw,420px);margin-top:20px;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scrollbar-width:none;-webkit-mask:linear-gradient(90deg,#0000,#000 34px calc(100% - 34px),#0000);mask:linear-gradient(90deg,#0000,#000 34px calc(100% - 34px),#0000)}#scene::-webkit-scrollbar{display:none}
+#scene{height:clamp(280px,75vw,420px);margin-top:20px;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scrollbar-width:none;-webkit-mask:linear-gradient(90deg,#0000,#000 34px calc(100% - 34px),#0000);mask:linear-gradient(90deg,#0000,#000 34px calc(100% - 34px),#0000)}#scene::-webkit-scrollbar{display:none}
 .pic{position:relative;left:0;bottom:0;width:max(100cqw,192.3cqh);height:auto;transform:none}
 .cam{overflow:visible}}
 @media(max-width:699.98px){.tag span{max-width:120px}.spot:is([data-state=ok],[data-state=off],[data-state=unknown]) .tag span{display:none}}
