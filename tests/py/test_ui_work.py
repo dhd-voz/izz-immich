@@ -175,7 +175,7 @@ class Work(unittest.TestCase):
 
     def test_refusals_and_lost_connection_are_explained(self):
         p = self.open("bad")
-        p.evaluate("App.data.plan = () => Promise.reject(Object.assign(new Error('x'), { code: 'BUSY', text: { vi: 'Đang có việc khác chạy.', en: 'x' } }))")
+        p.evaluate("() => { App.data.plan = () => Promise.reject(Object.assign(new Error('x'), { code: 'BUSY', text: { vi: 'Đang có việc khác chạy.', en: 'x' } })); }")
         p.click("#iss-DISK_FULL"); p.click("#fix-DISK_FULL"); p.wait_for_selector("#dlg[open]")
         self.assertIn("Đang có việc khác chạy", self.text(p, "#dlg")); self.assertIn("Chưa có gì thay đổi", self.text(p, "#dlg"))
         p.click("#dlg [data-a=close-dialog]")
@@ -185,7 +185,7 @@ class Work(unittest.TestCase):
 
     def test_plan_error_inside_a_good_answer(self):
         p = self.open("bad")
-        p.evaluate("App.data.plan = async () => ({ plan_id: 'x', plan: { error: 'NOT_READY', message: { vi: 'Chưa làm được lúc này.', en: 'x' } } })")
+        p.evaluate("() => { App.data.plan = async () => ({ plan_id: 'x', plan: { error: 'NOT_READY', message: { vi: 'Chưa làm được lúc này.', en: 'x' } } }); }")
         p.click("#iss-DISK_FULL"); p.click("#fix-DISK_FULL"); p.wait_for_selector("#dlg[open]")
         self.assertIn("Chưa làm được lúc này", self.text(p, "#dlg"))
 
@@ -213,7 +213,7 @@ class Work(unittest.TestCase):
         self.job(p, "succeeded", done, "backup.run"); self.assertEqual(p.locator("#job").count(), 0)   # same id: already read
 
     def test_sign_in_link_and_lost_connection_while_running(self):
-        p = self.open("ok")
+        p = self.open("ok", "backup")
         self.job(p, "running", "{type:'step',id:'b',state:'run'},{type:'link',url:'https://login.tailscale.com/a/x',title:{vi:'Đăng nhập Tailscale',en:'x'}}", "tailscale.up")
         self.assertEqual(p.get_attribute("#job a.btn", "href"), "https://login.tailscale.com/a/x")
         self.assertIn("noopener", p.get_attribute("#job a.btn", "rel"))

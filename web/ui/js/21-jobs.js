@@ -119,7 +119,7 @@ const WORD = {
 };
 const word = s => (Object.hasOwn(WORD, s) ? WORD[s]() : t('Không rõ kết quả', 'Result unknown'));
 const live = () => (S.job && S.job.job && !(S.job.job.state !== 'running' && App.store.get('seen-job') === S.job.job.id) ? S.job : null);
-/* 10-minute setup has its own page (30-setup.js) while Immich is not installed. */
+/* The step to show: the running or failed one, else the first that is not done. */
 const at = j => { const n = j.steps.findIndex(s => s.state === 'run' || s.state === 'fail'); return n >= 0 ? n : j.steps.findIndex(s => s.state !== 'ok'); };
 const UNIT = { files: ['tệp', 'files'], photos: ['ảnh', 'photos'], assets: ['ảnh và video', 'photos and videos'] };
 function amount(p) {
@@ -147,7 +147,7 @@ function outcome(j) {
     text = `<p>${t('Lưu mọi việc đang làm trên máy chủ rồi chạy lệnh dưới. Trang này nối lại khi máy bật xong, sau đó bấm Làm tiếp.', 'Save any work on the server, then run the command below. This page reconnects once the server is back; then press Continue.')}</p>${App.cmd('sudo reboot', 'job-copy')}`;
     acts = again(t('Làm tiếp', 'Continue')) + close('line', t('Đóng', 'Close'));
   } else if (j.noReturn && j.job.action === 'immich.update') {
-    text = `<p>${t('Database có thể đã chuyển sang bản mới. Đừng đổi về bản cũ. Hãy sửa trên bản mới ở Tổng quan, hoặc chạy lệnh dưới và chọn Sửa lỗi.', 'The database may already be converted. Do not switch the version back. Repair the new version on the overview, or run the command below and choose Repair.')}</p>${App.cmd('sudo izz-immich', 'job-copy')}`.replace('Đừng đổi về bản cũ', '<b>Đừng đổi về bản cũ</b>');
+    text = `<p>${t('Database có thể đã chuyển sang bản mới. <b>Đừng đổi về bản cũ.</b> Hãy sửa trên bản mới ở Tổng quan, hoặc chạy lệnh dưới và chọn Sửa lỗi.', 'The database may already be converted. <b>Do not switch the version back.</b> Repair the new version on the overview, or run the command below and choose Repair.')}</p>${App.cmd('sudo izz-immich', 'job-copy')}`;
     const n = App.problems()[0];
     acts = (n ? `<button type="button" class="btn fix" id="job-next" data-a="job-next:${esc(n.code)}">${t('Xem cách sửa', 'See the fix')}</button>` : `<button type="button" class="btn" data-a="refresh" id="job-again">${t('Đo lại', 'Measure again')}</button>`) + close('line', t('Đóng', 'Close'));
   } else {

@@ -32,7 +32,7 @@ em{font-style:normal}em.crit{color:var(--ember-soft)}em.warn{color:var(--amber)}
 .plan-err{color:var(--ember-soft);font-size:15px;margin-top:12px}.plan-err:empty{display:none}
 
 /* ---------- a job ---------- */
-.job{padding-bottom:28px}.job+.iss-list,.job+section{border-top:1px solid var(--line);padding-top:28px}
+.job{padding-bottom:0}.job+.iss-list,.job+section{border-top:1px solid var(--line);padding-top:28px}
 .job-now{position:sticky;top:-32px;z-index:1;margin:-32px 0 0;padding:32px 0 14px;background:var(--bg-2)}
 .job-w{display:flex;align-items:center;gap:8px;margin-bottom:6px;font-size:15px;color:var(--ink-2)}.job-w .el{margin-left:auto;color:var(--ink-3)}
 .job[data-state=succeeded] .job-w svg{color:var(--ok)}.job:is([data-state=failed],[data-state=verify_failed],[data-state=interrupted]) .job-w{color:var(--ember-soft)}.job[data-state=needs_reboot] .job-w{color:var(--amber)}
@@ -54,4 +54,4 @@ em{font-style:normal}em.crit{color:var(--ember-soft)}em.warn{color:var(--amber)}
 :root:has(#jobdock button) #page::after{content:"";display:block;height:88px}
 @media(max-width:1099.98px){
 #jobdock button{left:12px;right:12px;width:auto;max-width:620px;margin:auto;bottom:calc(76px + env(safe-area-inset-bottom))}
-.job-now{top:0;margin:0;padding:10px 0 14px}[data-sheet="1"] .job-now{top:56px}}
+.job-now{top:0;margin:0;padding:10px 0 14px;background:var(--bg)}[data-sheet="1"] .job-now{top:56px;background:var(--bg-2)}}
