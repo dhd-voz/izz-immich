@@ -29,9 +29,9 @@ case "${a[0]:-}" in
      if [ "$u" = izz-immich-web ]; then
          e=(); while IFS= read -r l; do e+=("${l#Environment=}"); done < <(grep '^Environment=' "$TT/units/izz-immich-web.service.d/izz-immich.conf" 2>/dev/null)
          id=$(id -u "$FAKE_WEB_USER"); [ -n "${FAKE_AS_ROOT:-}" ] && id=0
-         setsid env "${e[@]}" setpriv --reuid "$id" --regid "$id" --clear-groups python3 -I "$TT/opt/web/server.py" </dev/null >/dev/null 2>&1 6>&- 7>&- &
+         setsid env "${e[@]}" setpriv --reuid "$id" --regid "$id" --clear-groups python3 -I "$TT/opt/web/server.py" </dev/null >/dev/null 2>&1 3>&- 6>&- 7>&- &
      else
-         setsid sleep 300 </dev/null >/dev/null 2>&1 6>&- 7>&- &
+         setsid sleep 300 </dev/null >/dev/null 2>&1 3>&- 6>&- 7>&- &
          [ "$u" = izz-immich-collector ] && echo "{\"measured_at\":$(date +%s)}" > "$TT/run/status.json"
      fi
      echo $! > "$S/$u.pid" ;;
@@ -105,8 +105,8 @@ class H(http.server.BaseHTTPRequestHandler):
 http.server.ThreadingHTTPServer(("0.0.0.0" if MODE == "lan" else "127.0.0.1", int(os.environ.get("IZZ_WEB_PORT", $P17))), H).serve_forever()
 X
     echo 'X = 1' > "$d/web/extra.py"
-    for f in helper collector; do echo "print('$f')" > "$d/web/$f.py"; done
-    for f in web helper collector job@; do printf '[Unit]\nDescription=%s %s\n' "$f" "$v" > "$d/web/units/izz-immich-$f.service"; done
+    for f in helper collector job_runner history; do echo "print('$f')" > "$d/web/$f.py"; done
+    for f in web helper collector job@ plan@; do printf '[Unit]\nDescription=%s %s\n' "$f" "$v" > "$d/web/units/izz-immich-$f.service"; done
     cat > "$d/web/ui/build_ui.py" <<'X'
 import sys, pathlib
 pathlib.Path(sys.argv[2]).write_text("<title>izz-immich</title> 'a' \"b\" $HOME `id` \\\\ end")
@@ -135,6 +135,20 @@ echo 'import notthere' >> "$TT/src-5.0.0/web/helper.py"; o=$("$R17/build/build.s
 new17; tree17 "$TT/s" 5.0.0; : > "$TT/s/web/units/izz-immich-helper.service"; o=$("$R17/build/build.sh" --root "$TT/s" --out "$TT/x" 2>&1); has "an empty unit stops the build" "missing units/izz-immich-helper" "$o"
 if [ -f "$R17/web/server.py" ] && [ -f "$R17/web/helper.py" ] && [ -f "$R17/web/collector.py" ] && [ -d "$R17/web/units" ]; then
     o=$("$R17/build/build.sh" --out "$TT/real" 2>&1); has "the real tree builds" "built" "$o"
+    D="$TT/real/izz-immich.sh"; l=$(sed -n "/^WEB_PAYLOAD_LIST='/,/'\$/p" "$D")
+    for f in "$R17"/web/*.py; do has "real: packed ${f##*/}" "  web/${f##*/}" "$l"; done
+    for f in "$R17"/web/units/*; do has "real: packed ${f##*/}" "  units/${f##*/}" "$l"; done
+    # The real page, installed by the real installer.
+    new17; tree17 "$TT/s" 5.0.0; cp "$R17"/web/*.py "$TT/s/web/"; cp "$R17/web/ui/build_ui.py" "$TT/s/web/ui/"
+    for f in css js fonts img; do cp -r "$R17/web/ui/$f" "$TT/s/web/ui/"; done
+    sed -i "s#\"/run/izz-immich/#\"$TT/run/#; s#\"/var/lib/izz-immich-web/#\"$TT/webdb/#; s#^PORT, TAILNET_PORT = 8686,#PORT, TAILNET_PORT = $P17,#" "$TT/s/web/server.py"
+    "$R17/build/build.sh" --root "$TT/s" --out "$TT/d" >/dev/null 2>&1
+    o=$(x17 "$TT/d/izz-immich.sh" web install; echo "rc=$?"); has "real page: install succeeds" "rc=0" "$o"
+    code=$(grep -E '^    [A-Z2-7]{5} [A-Z2-7]{5} ' <<< "$o")
+    pair17() { curl -s --noproxy '*' -H "Origin: http://127.0.0.1:$P17" -H 'Content-Type: application/json' -H 'X-Izz-Csrf: pair' -d "{\"code\":\"$code\",\"device\":\"t\"}" "http://127.0.0.1:$P17/api/pair"; }
+    o=$(pair17); hasnt "real page: accepts the printed code" '"error"' "${o:-\"error\"}"
+    o=$(pair17); has "real page: the code works once" "CODE_WRONG" "$o"
+    halt17
 else echo "  skip (web files not merged yet): the real tree builds"; fi
 
 # ---- install

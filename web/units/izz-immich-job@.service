@@ -1,0 +1,38 @@
+# One job. Started by the helper, %i is a random id; the action is read from
+# /var/lib/izz-immich-jobs/%i/job.json, which only root can write.
+#
+# This unit does the real work and has full root rights. What is missing here is
+# missing on purpose:
+# - ProtectSystem, ProtectHome, PrivateTmp, PrivateDevices, ReadWritePaths and
+#   everything else that gives a unit its own list of mounts: "mount" would
+#   return 0 inside while the machine and Docker never see the disk (measured
+#   with systemd 255). Immich could then start on an empty folder.
+# - CapabilityBoundingSet, SystemCallFilter, MemoryDenyWriteExecute,
+#   RestrictSUIDSGID, RestrictNamespaces: apt runs the install scripts of Docker,
+#   Tailscale and graphics drivers, which set file rights, load modules and
+#   rebuild the boot image. Blocking one of them leaves a half-installed package.
+# - RestrictAddressFamilies, IPAddressDeny: downloads, docker, tailscale.
+# - NoNewPrivileges: gives nothing to a process that is already root, and can
+#   break programs with their own AppArmor profile.
+# - A time limit: the first backup or a database change can take many hours.
+[Unit]
+Description=izz-immich: job (%i)
+CollectMode=inactive-or-failed
+# "systemctl stop" or "restart" is refused, also from tools that restart services
+# after an upgrade. Shutting the machine down still works.
+RefuseManualStop=yes
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/python3 -I /opt/izz-immich/web/job_runner.py run %i
+# Runs even after kill -9, so a dead job never stays "running".
+ExecStopPost=/usr/bin/python3 -I /opt/izz-immich/web/job_runner.py finish %i
+Restart=no
+TimeoutStartSec=30
+# On shutdown only the runner is told; it stops the tool and writes down the state.
+KillMode=mixed
+TimeoutStopSec=120
+# If the kernel kills one program for lack of memory, the tool must be able to
+# notice and undo; the default would kill the whole job.
+OOMPolicy=continue
+RestrictRealtime=yes

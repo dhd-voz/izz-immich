@@ -202,8 +202,8 @@ su_update() {
 
     su_step web run
     # The new version unpacks its own page, checks it and restores the old page
-    # by itself when that fails.
-    if ! "$TOOL_BIN" web upgrade >>"$LOG_FILE" 2>&1; then
+    # by itself when that fails. fd 3 carries the events of this job, not its own.
+    if ! "$TOOL_BIN" web upgrade >>"$LOG_FILE" 2>&1 3>&-; then
         su_step web fail
         su_why "Trang điều khiển của bản mới không chạy được" "The control panel of the new version does not work"
         su_go_back; return $?

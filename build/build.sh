@@ -67,9 +67,9 @@ grep -i 'missing' "$W/ui.log" >&2 && die "the page is incomplete"
 # The fonts inside the page are under the OFL, which must travel with them.
 [ -f "$ROOT/web/ui/fonts/OFL.txt" ] && { cp -- "$ROOT/web/ui/fonts/OFL.txt" "$P/web/ui/OFL.txt" || die "cannot copy OFL.txt"; }
 
-for f in web/server.py web/helper.py web/collector.py web/ui/index.html \
+for f in web/server.py web/helper.py web/collector.py web/job_runner.py web/history.py web/ui/index.html \
          units/izz-immich-web.service units/izz-immich-helper.service \
-         units/izz-immich-collector.service units/izz-immich-job@.service; do
+         units/izz-immich-collector.service units/izz-immich-job@.service units/izz-immich-plan@.service; do
     [ -s "$P/$f" ] || die "missing $f"
 done
 # Parsed, not run and not cached: a syntax error or a module that nobody packed
