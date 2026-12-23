@@ -23,6 +23,22 @@ HOME = os.path.join(STATE, "home")
 BASH = r"C:\Program Files\Git\bin\bash.exe" if os.name == "nt" else shutil.which("bash")
 
 
+# A redirected Windows console defaults to cp1252, which cannot print Vietnamese.
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
+
+class Files(asyncssh.SFTPServer):
+    """asyncssh closes SFTP without an exit status, which a real sshd always
+    sends. OpenSSH's scp then reports failure although every file arrived."""
+
+    def __init__(self, chan):
+        super().__init__(chan, chroot=HOME)
+        self.session_channel = chan
+
+    def exit(self):
+        self.session_channel.exit(0)
+
+
 def log(*words):
     print(*words, flush=True)
 
@@ -111,7 +127,7 @@ async def main():
         "127.0.0.1", PORT, server_factory=Server,
         server_host_keys=[os.path.join(STATE, "hostkey")], encoding=None,
         process_factory=handle, allow_scp=True,
-        sftp_factory=lambda chan: asyncssh.SFTPServer(chan, chroot=HOME))
+        sftp_factory=Files)
     log("listening")
     while not os.path.exists(os.path.join(STATE, "panel.up")):
         await asyncio.sleep(0.3)
