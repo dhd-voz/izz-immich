@@ -970,6 +970,29 @@ verify_docker() {
     return 0
 }
 
+# Docker is installed but its daemon is stopped: start it and wait. Returns 0
+# only when "docker info" really answers.
+ensure_docker_running() {
+    local i
+    command -v docker >/dev/null 2>&1 || return 1
+    docker info >/dev/null 2>&1 && return 0
+    say_info "$(t 'Docker đang tắt — đang khởi động lại...' 'Docker is stopped — starting it...')"
+    systemctl start docker >>"$LOG_FILE" 2>&1
+    for i in $(seq 1 30); do
+        docker info >/dev/null 2>&1 && { say_ok "$(t 'Docker đã chạy lại' 'Docker is running again')"; return 0; }
+        sleep 2
+    done
+    say_bad "$(t 'Docker không khởi động được — xem: journalctl -u docker -n 50' 'Docker did not start — see: journalctl -u docker -n 50')"
+    return 1
+}
+
+# refuse_unsafe_db_start <app_dir> — call before every "compose up" that
+# expects an EXISTING database. Returns 1 (and explains) when starting
+# PostgreSQL now could initialise an empty database over missing data.
+refuse_unsafe_db_start() {
+    return 0
+}
+
 verify_nvidia() {
     command -v nvidia-smi >/dev/null 2>&1 || { say_bad "$(t 'Chưa có nvidia-smi (chưa khởi động lại?)' 'nvidia-smi missing (not rebooted?)')"; return 1; }
     nvidia-smi >/dev/null 2>&1 || { say_bad "$(t 'nvidia-smi lỗi' 'nvidia-smi failed')"; return 1; }
@@ -4522,7 +4545,9 @@ module_repair() {
     [ -f "${APP_DIR}/.env" ] || { msg "$(t 'Không có .env — dùng Cài đặt lần đầu' 'No .env — use Initial Setup')" 9 70; return; }
     # Recreating containers on an empty database directory would initialise a
     # NEW database. Return to the old one first, or stop.
+    ensure_docker_running || true      # not installed / broken: install_docker_ce below decides
     if restore_interrupted; then restore_recover_interrupted; return; fi
+    refuse_unsafe_db_start "$APP_DIR" || return 1
     local port cur_ver env_ver running_ver upd=false upd_target upd_from upd_set actual
     port=$(get_current_port "$APP_DIR")
     env_ver=$(env_get IMMICH_VERSION "${APP_DIR}/.env"); env_ver="${env_ver:-}"

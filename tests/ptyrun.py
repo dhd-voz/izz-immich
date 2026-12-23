@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""pty.py <typed-text> <cmd...>: run cmd on its own terminal, type the text
+"""ptyrun.py <typed-text> <cmd...>: run cmd on its own terminal, type the text
 (\\n = Enter), copy the output, return its exit code."""
 import os, pty, sys
 text = sys.argv[1].encode().decode("unicode_escape").encode("utf-8")

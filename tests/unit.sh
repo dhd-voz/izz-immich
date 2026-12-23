@@ -13,6 +13,7 @@ sed -e '$d' -e "s#^STATE_DIR=.*#STATE_DIR=\"\$TT/state\"#" -e "s#^LOG_FILE=.*#LO
     -e "s#^OP_LOCK=.*#OP_LOCK=\"\$TT/op.lock\"#" "$SRC" > "$T/lib.sh"
 tail -1 "$SRC" | grep -q '^main "\$@"$' || { echo "unexpected last line"; exit 2; }
 PASS=0; FAIL=0
+TU="izzt$$"; SOCK="izz$$"          # unique names: suites may run in parallel
 fresh() {   # new sandbox: a healthy installation with a good backup
     TT=$(mktemp -d "$T/case.XXXX"); export TT; chmod 755 "$TT"
     mkdir -p "$TT/state" "$TT/app/postgres" "$TT/app/library" "$TT/bk/sets"
@@ -97,18 +98,22 @@ for i in $(seq 10 30); do mkdir -p "$TT/bk/sets/202612$i-000000"; touch "$TT/bk/
 o=$(run 'restore_list_sets; echo "n=${#RS_ITEMS[@]}"'); has "good set behind 21 failed ones is offered" "n=2" "$o"
 
 echo "== secrets and files"
-id izztest >/dev/null 2>&1 || useradd -m izztest; H=$(getent passwd izztest | cut -d: -f6)
-mkdir -p "$H/Desktop"; chown izztest: "$H/Desktop"; echo SECRET > "$T/rootfile"; chmod 600 "$T/rootfile"
-fresh; sudo -u izztest ln -sfn "$T/rootfile" "$H/Desktop/evil.desktop"
-o=$(SUDO_USER=izztest run 'make_desktop_link evil http://x n c')
+id $TU >/dev/null 2>&1 || useradd -m $TU; H=$(getent passwd $TU | cut -d: -f6)
+mkdir -p "$H/Desktop"; chown $TU: "$H/Desktop"; echo SECRET > "$T/rootfile"; chmod 600 "$T/rootfile"
+fresh; sudo -u $TU ln -sfn "$T/rootfile" "$H/Desktop/evil.desktop"
+o=$(SUDO_USER=$TU run 'make_desktop_link evil http://x n c')
 [ "$(cat "$T/rootfile")" = SECRET ] && [ "$(stat -c %U%a "$T/rootfile")" = root600 ] && ok "shortcut cannot overwrite a root file via symlink" || bad "SYMLINK ATTACK WORKED" "$(stat -c %U%a "$T/rootfile")"
-[ -f "$H/Desktop/evil.desktop" ] && [ ! -L "$H/Desktop/evil.desktop" ] && [ "$(stat -c %U "$H/Desktop/evil.desktop")" = izztest ] && ok "shortcut itself is created, owned by the user" || bad "shortcut not created" "$o"
+[ -f "$H/Desktop/evil.desktop" ] && [ ! -L "$H/Desktop/evil.desktop" ] && [ "$(stat -c %U "$H/Desktop/evil.desktop")" = $TU ] && ok "shortcut itself is created, owned by the user" || bad "shortcut not created" "$o"
 fresh; printf 'KEYabcdefgh1234' > "$TT/state/api-key"; echo '0|' > "$TT/ans"
 o=$(run 'get_api_key; echo "key=$API_KEY"'); has "saved key is used" "key=KEYabcdefgh1234" "$o"; hasnt "saved key never reaches a command line" "KEYabcdefgh1234" "$(cat "$TT/wt.log")"
 o=$(printf '%s\n' 'user a.b@mail.example.com' 'host box.tail1234.ts.net' 'lan 192.168.1.20:2283 pub 203.0.113.9' 'ts 100.101.2.3' 'listen 127.0.0.1:2283 0.0.0.0:22' '{"password":"hunter2","apiKey": "zzz9"}' 'DB_PASSWORD=p4ss' 'v6 fd7a:115c:a1e0::1234:5678' 'image v3.4.3 time 12:34:56' > "$T/in"; fresh; run "redact_report < '$T/in'")
 for x in mail.example tail1234 192.168.1.20 203.0.113.9 100.101.2.3 hunter2 zzz9 p4ss fd7a:115c; do hasnt "report hides $x" "$x" "$o"; done
 for x in 127.0.0.1:2283 0.0.0.0:22 v3.4.3 12:34:56; do has "report keeps $x" "$x" "$o"; done
-rm -rf "$H/Desktop"; userdel -r izztest >/dev/null 2>&1
+rm -rf "$H/Desktop"; userdel -r $TU >/dev/null 2>&1
+
+# Extra case files share the helpers above (fresh, run, has, hasnt, ok, bad).
+for f in "$HERE"/unit.d/*.sh; do [ -f "$f" ] && . "$f"; done
+[ -n "${SKIP_MENUS:-}" ] && { echo; echo "passed: $PASS   failed: $FAIL"; [ "$FAIL" -eq 0 ]; exit; }
 
 echo "== menus fit the window"
 if command -v tmux >/dev/null && [ -x /usr/bin/whiptail ]; then
@@ -119,8 +124,8 @@ export PATH="$HERE/stubs:\$PATH" FAKE_IMMICH=$st FAKE_VERSION=v3.3.5 LANG=C.UTF-
 source "$T/lib.sh"; whiptail(){ /usr/bin/whiptail "\$@"; }; APP_DIR="$TT/app"
 menu_simple
 X
-    tmux -L izz kill-server >/dev/null 2>&1; tmux -u -L izz new-session -d -x ${size%x*} -y ${size#*x} "TT='$TT' bash '$TT/m.sh'" >/dev/null 2>&1 < /dev/null; sleep 2.5
-    scr=$(tmux -L izz capture-pane -p); tmux -L izz kill-server 2>/dev/null
+    tmux -L "$SOCK" kill-server >/dev/null 2>&1; tmux -u -L "$SOCK" new-session -d -x ${size%x*} -y ${size#*x} "TT='$TT' bash '$TT/m.sh'" >/dev/null 2>&1 < /dev/null; sleep 2.5
+    scr=$(tmux -L "$SOCK" capture-pane -p); tmux -L "$SOCK" kill-server 2>/dev/null
     [ -n "${SHOW:-}" ] && { echo "--- $size $st"; echo "$scr"; }
     if [ $st = down ]; then has "$size: the stopped state is visible" "Immich ĐÃ DỪNG" "$scr"; else has "$size: the security warning is visible" "bản vá bảo mật" "$scr"; fi
     has "$size: menu entries are visible" "Đưa ảnh" "$scr"; has "$size: buttons are visible" "<Ok>" "$scr"

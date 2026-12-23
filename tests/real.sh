@@ -19,8 +19,8 @@ export PATH="$W/bin:\$PATH"; source "$W/lib.sh"; clear(){ :; }; pause_return(){ 
 mkdir -p "\$STATE_DIR"; chmod 700 "\$STATE_DIR"; WORK_DIR=\$(mktemp -d); platform_gate; scan_hardware
 X
 drive() { printf '%b' "$2" > "$WT_ANS"; { cat "$W/pre.sh"; echo "$3"; } > "$W/run.sh"
-          timeout 1500 python3 "$HERE/pty.py" "$1" bash "$W/run.sh" | tee "$W/out"; return "${PIPESTATUS[0]}"; }
-q() { { cat "$W/pre.sh"; echo "$1"; } > "$W/q.sh"; python3 "$HERE/pty.py" "" bash "$W/q.sh" 2>&1 | tr -d '\r' | tail -"${2:-1}"; }
+          timeout 1500 python3 "$HERE/ptyrun.py" "$1" bash "$W/run.sh" | tee "$W/out"; return "${PIPESTATUS[0]}"; }
+q() { { cat "$W/pre.sh"; echo "$1"; } > "$W/q.sh"; python3 "$HERE/ptyrun.py" "" bash "$W/q.sh" 2>&1 | tr -d '\r' | tail -"${2:-1}"; }
 count() { q 'asset_count "$(svc_cid database immich_postgres)" postgres immich'; }
 ver()   { q 'get_running_version'; }
 sec() { echo; echo "::group::$1"; }; end() { echo "::endgroup::"; }
@@ -79,7 +79,7 @@ drive "" "" 'backup_run_now'; SET=$(ls -1d /mnt/immich-backup/sets/*/ | sort | t
 mk 3; drive "" "" "API_KEY='$KEY'; cli_upload_unlocked '$W/pics3' 2283 '$W/up.txt'" >/dev/null; is "photos before the restore" "$(count)" 15
 cut_at() { # <name> <override that signals $W/mid and then hangs>
     rm -f "$W/mid"; printf '0|%s\n' "$SET" > "$WT_ANS"; { cat "$W/pre.sh"; echo "$2"; echo 'restore_run'; } > "$W/cut.sh"
-    setsid python3 "$HERE/pty.py" 'xoa\nkhoiphuc\n' bash "$W/cut.sh" > "$W/cut.log" 2>&1 & local p=$!
+    setsid python3 "$HERE/ptyrun.py" 'xoa\nkhoiphuc\n' bash "$W/cut.sh" > "$W/cut.log" 2>&1 & local p=$!
     for i in $(seq 180); do [ -e "$W/mid" ] && break; sleep 1; done
     [ -e "$W/mid" ] || { bad "$1: never reached the middle"; tail -20 "$W/cut.log"; }
     pkill -9 -f "$W/cut.sh"; kill -9 "$p" 2>/dev/null; wait "$p" 2>/dev/null
