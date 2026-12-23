@@ -1,0 +1,54 @@
+# The page. It has no rights: every change goes through helper.sock.
+[Unit]
+Description=izz-immich control panel (page, 127.0.0.1 only)
+Wants=izz-immich-helper.service izz-immich-collector.service
+After=izz-immich-helper.service izz-immich-collector.service
+
+[Service]
+Type=exec
+User=izz-web
+Group=izz-web
+ExecStart=/usr/bin/python3 -I /opt/izz-immich/web/server.py
+Restart=on-failure
+RestartSec=3
+StateDirectory=izz-immich-web
+StateDirectoryMode=0700
+UMask=0077
+MemoryMax=256M
+TasksMax=64
+
+# Loopback only, in both directions.
+IPAddressDeny=any
+IPAddressAllow=localhost
+RestrictAddressFamilies=AF_UNIX AF_INET
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateUsers=yes
+PrivateIPC=yes
+ProtectProc=invisible
+ProcSubset=pid
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RemoveIPC=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

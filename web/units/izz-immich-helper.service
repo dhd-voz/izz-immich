@@ -1,0 +1,63 @@
+# Root, but without any capability, network or view of /home. It checks requests
+# and asks systemd to start izz-immich-plan@ and izz-immich-job@.
+# Being allowed to start units is still a root right: what protects the machine
+# is the fixed list in helper.py. The sandbox limits the damage of a mistake.
+[Unit]
+Description=izz-immich control panel (root helper)
+
+[Service]
+Type=notify
+User=root
+Group=izz-web
+# "+" runs outside the sandbox: the folder must exist before it can be made writable.
+ExecStartPre=+/usr/bin/install -d -m 0700 -o root -g root /var/lib/izz-immich
+ExecStart=/usr/bin/python3 -I /opt/izz-immich/web/helper.py
+Restart=on-failure
+RestartSec=3
+# The folder is shared with the collector: same mode and group in both units
+# (systemd changes the owner of everything inside when they differ), and kept
+# when one of them stops, or the other one would lose its files.
+RuntimeDirectory=izz-immich
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+StateDirectory=izz-immich-jobs
+StateDirectoryMode=0750
+ReadWritePaths=/var/lib/izz-immich
+UMask=0077
+MemoryMax=256M
+TasksMax=64
+
+PrivateNetwork=yes
+IPAddressDeny=any
+RestrictAddressFamilies=AF_UNIX
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateIPC=yes
+ProtectProc=invisible
+ProcSubset=pid
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+# Files are given to the group izz-web; the kernel still checks the right to do so.
+SystemCallFilter=@chown
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target
