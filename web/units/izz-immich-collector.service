@@ -1,0 +1,41 @@
+# Measures the machine every 30 s, keeps the history, sends alerts.
+[Unit]
+Description=izz-immich control panel (measurements and alerts)
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+User=root
+Group=izz-web
+ExecStart=/usr/bin/python3 -I /opt/izz-immich/web/collector.py
+Restart=always
+RestartSec=10
+# Shared with the helper: see izz-immich-helper.service.
+RuntimeDirectory=izz-immich
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+StateDirectory=izz-immich-history
+StateDirectoryMode=0750
+UMask=0077
+
+# Why this unit is wider than the page and the helper:
+# - No Protect*, Private*, ReadWritePaths or similar: each gives the unit its own
+#   list of mounts, and then lsblk and findmnt report wrong mount points
+#   (measured with systemd 255). A disk would be judged by a wrong picture.
+#   It writes to /run/izz-immich, /var/lib/izz-immich, /var/lib/izz-immich-history
+#   and /var/log/izz-immich.log.
+# - Network and sockets: docker, tailscale, checking for versions, and HTTPS to
+#   ntfy or Telegram for alerts.
+# - Devices: nvidia-smi, /dev/dri, disk health.
+# Only what measuring can never need is taken away:
+NoNewPrivileges=yes
+CapabilityBoundingSet=~CAP_SYS_TIME CAP_SYS_BOOT CAP_MAC_ADMIN CAP_MAC_OVERRIDE CAP_LINUX_IMMUTABLE CAP_WAKE_ALARM CAP_AUDIT_CONTROL
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallFilter=~@reboot @swap @clock @obsolete
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

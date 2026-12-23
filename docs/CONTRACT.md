@@ -136,7 +136,12 @@ Loaded after `izz-immich.sh`, so they may use and must reuse its functions. Pref
 App.t(vi, en)            App.T({vi,en})           App.esc(s)      App.ic(name, size)
 App.num(x, digits)       App.gb(x)                App.ago(sec)    App.clock(epoch)   App.date(epoch)
 App.s                    // {status, age, stale, offline, session, history, job:{job,events}|null, view, sel, tech, lang}
-App.view(name, {render(){return html}, mounted(el){} , hero:true|false})
+App.view(name, {title(){}, render(){return html}, mounted(el){}, wide:true|false, part:'backup'|null})
+                         // every view is drawn in #page (the right panel); wide:true widens it, part selects that part in the scene
+App.region(id, fn)       // html for #rail #head #controls #strip, redrawn only when it changed
+App.onRender(fn)         // for elements that keep their own DOM (#scene)
+App.issueOfPart(name)    App.unknown()            App.busy()
+App.newJob(job)          App.applyEvents(j, events)   // S.job = {job, steps:[{id,title,check,state}], progress:{id:event}, links, measures, log, noReturn, result}
 App.on('name', (arg, el, ev) => {})       // <button data-a="name:arg">
 App.go(view)             App.select(part|null)    App.render()
 App.toast(text)          App.dialog({title, body, actions:[{label, a, kind}]})   App.closeDialog()
@@ -145,3 +150,5 @@ App.start(action, args)  // plan -> confirm by risk -> run; the only way to star
 App.data.{init, refresh, history, plan, run, setPin, pair, devices, revoke, activity, logout}   // promises
 ```
 `App.sel` drives the scene: selecting a part moves the camera to it. Never insert text from the server with innerHTML without `App.esc`.
+
+Page skeleton (made by the core): `#demo`, `#app > nav#rail + main#stage(#head #scene #controls #strip) + section#page`, `#dlg`, `#toast`, `#say`. `<html>` carries `data-view`, `data-wide`, `data-mood` (ok|warn|bad|unknown), `data-sel`. Images in css/js: `@@img/base.webp@@`. Rejected promises carry `.code` and `.text` (T). Build: `python3 web/ui/build_ui.py demo out.html`; situations `?s=ok|patch|warn|bad|update|updatefail|offline|setup|pair&speed=10#home`. Views: `home`, `backup`, `update`, `settings`, `log`, `setup`, `pair`; `home` is registered by 11-overview.js, which shows `setup` when `status.installed` is false and `pair` when `session.paired` is false.
