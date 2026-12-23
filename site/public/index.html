@@ -109,8 +109,7 @@
     <li id="tmux">
       <h3><span lang="vi">Làm qua SSH thì mở tmux</span><span lang="en">Over SSH, open tmux</span></h3>
       <p><span lang="vi">Ngồi ngay tại máy thì bỏ qua bước này. tmux giữ công cụ chạy tiếp khi rớt mạng. Mục Khôi phục từ chối chạy trong phiên SSH thường.</span><span lang="en">Skip this if you sit at the machine. tmux keeps the tool running when the connection drops. Restore refuses to run in a plain SSH session.</span></p>
-      <div class="cmd"><pre><code id="cmd-tmux">sudo apt install tmux
-tmux new -s izz</code></pre><button type="button" class="copy" data-copy="cmd-tmux" hidden><span lang="vi">Chép</span><span lang="en">Copy</span></button></div>
+      <div class="cmd"><pre><code id="cmd-tmux">sudo apt install -y tmux &amp;&amp; tmux new -s izz</code></pre><button type="button" class="copy" data-copy="cmd-tmux" hidden><span lang="vi">Chép</span><span lang="en">Copy</span></button></div>
       <p><span lang="vi">Rớt mạng thì SSH lại và gõ</span><span lang="en">After a drop, log in again and type</span> <code>tmux attach -t izz</code></p>
     </li>
     <li id="tai-ve">

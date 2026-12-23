@@ -19,12 +19,14 @@ ul,ol{list-style:none}
 h1,h2{font-weight:300;letter-spacing:-.035em;line-height:1.12;text-wrap:balance}
 h1{font-size:clamp(34px,4.1vw,64px)}
 h2{font-size:clamp(28px,3vw,44px)}
-h3,dt{font-weight:500;font-size:18px;line-height:1.4}
+h3,dt{color:var(--ink);font-weight:500;font-size:18px;line-height:1.4}
 p,dd,li{color:var(--ink-2);text-wrap:pretty}
 a{color:var(--ink);text-underline-offset:4px;text-decoration-thickness:1px;text-decoration-color:var(--line-2)}
 a:hover{text-decoration-color:currentColor}
 :focus-visible{outline:2px solid var(--ink);outline-offset:3px;border-radius:4px}
 code{font-family:var(--mono);font-size:.94em;color:var(--ink);overflow-wrap:anywhere}
+
+p code{white-space:nowrap}
 
 /* One language at a time; without JavaScript the page is Vietnamese. */
 [data-lang=vi] [lang=en],[data-lang=en] [lang=vi]{display:none}

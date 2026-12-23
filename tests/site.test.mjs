@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import worker from '../site/worker.js';
-import { build, pin } from '../site/build.mjs';
+import { build, pin, verify } from '../site/build.mjs';
 import { assetsFrom, serve } from '../site/serve.mjs';
 
 const SITE = join(dirname(fileURLToPath(import.meta.url)), '..', 'site');
@@ -196,6 +196,20 @@ test('preview works before the tag exists and says so on the page', () => {
   const html = readFileSync(join(r.out, 'index.html'), 'utf8');
   assert.match(html, /class="preview"/); assert.match(html, /chưa được phát hành/); assert.match(html, /noindex/);
   assert.doesNotMatch(page, /class="preview"|noindex/);
+});
+
+test('verify compares site and GitHub with release.json', async (t) => {
+  let github = good.script;
+  t.mock.method(globalThis, 'fetch', async (url) => (String(url).startsWith('https://raw.')
+    ? new Response(github) : get(good.out, new URL(url).pathname)));
+  assert.equal((await verify(ORIGIN, { repoDir: good.dir })).ok, true);
+  github += '#';
+  const r = await verify(ORIGIN, { repoDir: good.dir });
+  assert.equal(r.ok, false); assert.deepEqual(r.lines.map((l) => l.slice(0, 4)), ['OK  ', 'OK  ', 'FAIL']);
+});
+
+test('no command box holds two lines: sudo would read the second one as the password', () => {
+  for (const [, c] of page.matchAll(/<pre><code[^>]*>([^<]*)<\/code>/g)) assert.doesNotMatch(c, /\n/);
 });
 
 // ---- Page --------------------------------------------------------------------
