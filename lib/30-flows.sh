@@ -97,7 +97,7 @@ flow_tick_start() {   # flow_tick_start <file> [step id whose image layers are c
             if [ -n "$step" ]; then
                 all=$(grep -aoE '^ *[0-9a-f]{12} (Pulling fs layer|Already exists)' "$f" 2>/dev/null | awk '{print $1}' | sort -u | count_matches .)
                 got=$(grep -aoE '^ *[0-9a-f]{12} (Pull complete|Already exists)' "$f" 2>/dev/null | awk '{print $1}' | sort -u | count_matches .)
-                if [ "$all" -gt 0 ] && [ "$got/$all" != "$seen" ]; then seen="$got/$all"; ev_progress "$step" "$got" "$all" layers; fi
+                if [ "$all" -gt 0 ] && [ "$got/$all" != "$seen" ]; then seen="$got/$all"; ev_progress "$step" $((got * 100 / all)) 100 "%"; fi
             fi
             sleep "$FLOW_POLL_SEC" 3>&-
         done
@@ -807,7 +807,7 @@ flow_backup_run() {
 #  immich.setup
 #
 #  State keys: SETUP_STAGE (empty = no setup is open; checking, config, reboot,
-#  starting, verifying), SETUP_DISK, SETUP_BACKUP, SETUP_REMOTE, SETUP_LIB,
+#  starting, verifying, finish = only backup or Tailscale is open), SETUP_DISK, SETUP_BACKUP, SETUP_REMOTE, SETUP_LIB,
 #  SETUP_BOOT_ID, SETUP_DB_SEEN. A second run finds them and goes on; each step
 #  first looks whether its result is already there.
 # =============================================================================
@@ -869,7 +869,7 @@ flow_setup_check() {   # read-only
         flow_err PORT_BUSY "Cổng $FS_PORT đang có dịch vụ khác dùng. Để chọn cổng khác, hãy cài trong terminal: sudo izz-immich." "Another service uses port $FS_PORT. To choose another port, install from the terminal: sudo izz-immich."; return 1
     fi
     # Images already downloaded by an earlier run no longer need their space.
-    case "$stage" in starting|verifying) need=2 ;; esac
+    case "$stage" in starting|verifying|finish) need=2 ;; esac
     flow_need_space / "$need" "ổ hệ thống" "the system disk" || return 1
 
     if [ "$FS_DISK" != system ]; then
@@ -891,6 +891,7 @@ api_plan_immich_setup() {
     local min=20
     flow_setup_args && flow_setup_check || { api_refuse "$FLOW_CODE" "$FLOW_VI" "$FLOW_EN"; return 1; }
     [ -n "$(state_get SETUP_STAGE)" ] && flow_change "Tiếp tục lần cài đang dở. Phần đã xong được giữ lại." "Continue the unfinished setup. What is done is kept."
+    if [ "$(state_get SETUP_STAGE)" != finish ]; then
     chk_docker_ok || flow_change "Cài Docker từ kho chính thức của Docker." "Install Docker from Docker's official repository."
     if [ "$FS_DISK" = system ]; then
         flow_change "Lưu ảnh trên ổ hệ thống: $FS_LIB." "Keep the photos on the system disk: $FS_LIB."
@@ -905,6 +906,7 @@ api_plan_immich_setup() {
         flow_change "Cài driver NVIDIA." "Install the NVIDIA driver."
         flow_warn "Máy cần khởi động lại một lần giữa chừng. Sau đó bấm cài tiếp." "The machine needs one restart in the middle. Afterwards continue the setup."
     fi
+    fi
     if [ "$FS_BACKUP" = later ]; then
         flow_warn "Chưa có sao lưu. Ổ hỏng là mất ảnh. Hãy bật sao lưu ngay khi có ổ thứ hai." "There is no backup. If the disk fails, the photos are lost. Turn backup on as soon as you have a second disk."
     else
@@ -916,40 +918,47 @@ api_plan_immich_setup() {
 }
 
 api_run_immich_setup() {
-    local ok rest_vi="" rest_en="" failed=false
-    local -a s=(check "Kiểm tra máy" "Check the machine" "Đủ chỗ trống, cổng còn trống, đúng ổ" "Enough space, the port is free, the right disks"
-                docker "Chuẩn bị Docker" "Prepare Docker" "Docker và compose trả lời" "Docker and compose answer")
+    local ok rest_vi="" rest_en="" failed=false finish=false
+    # Immich itself was verified by an earlier run; only backup or Tailscale is
+    # open. Then its configuration and containers are left alone.
+    [ "$(state_get SETUP_STAGE)" = finish ] && finish=true
     ok=true; flow_setup_args || ok=false
+    local -a s=(check "Kiểm tra máy" "Check the machine" "Đủ chỗ trống, đúng ổ, cổng không bị dịch vụ khác dùng" "Enough space, the right disks, no other service on the port")
+    if [ "$finish" != true ]; then
+    s+=(docker "Chuẩn bị Docker" "Prepare Docker" "Docker và compose trả lời" "Docker and compose answer")
     [ "$ok" = true ] && [ "$FS_DISK" != system ] && s+=(disk "Gắn ổ chứa ảnh" "Mount the photo disk" "Đúng ổ và ghi được" "The right disk, writable")
     s+=(config "Viết cấu hình" "Write the configuration" "Docker compose đọc được, phiên bản đã ghim" "Docker compose accepts it, the version is pinned")
-    [ "$GPU_TYPE" != NONE ] && s+=(gpu "Bật card đồ hoạ" "Enable the graphics card" "Card dùng được trong Docker" "The card works inside Docker")
+    [ "$GPU_TYPE" != NONE ] && s+=(gpu "Bật card đồ hoạ" "Enable the graphics card" "Docker dùng được card, nếu không thì chạy bằng CPU" "Docker can use the card, otherwise the CPU is used")
     s+=(pull "Tải Immich" "Download Immich" "Đủ mọi thành phần" "All parts are present"
         start "Khởi động" "Start" "Docker nhận lệnh khởi động" "Docker accepted the start"
         verify "Đo lại" "Measure again" "Trả lời, đúng phiên bản, đúng ổ, chỉ mở trong máy" "It answers, right version, right disk, local only")
+    fi
     [ "$ok" = true ] && [ "$FS_BACKUP" != later ] && s+=(backup "Bật sao lưu hằng đêm" "Turn on nightly backup" "Ổ, file và lịch đều đúng" "Disk, script and schedule are right")
-    [ "$ok" = true ] && [ "$FS_REMOTE" = tailscale ] && s+=(remote "Kết nối Tailscale" "Connect Tailscale" "Máy đã có địa chỉ Tailscale" "The machine has a Tailscale address")
+    [ "$ok" = true ] && [ "$FS_REMOTE" = tailscale ] && s+=(tailscale "Kết nối Tailscale" "Connect Tailscale" "Máy đã có địa chỉ Tailscale" "The machine has a Tailscale address")
     ev_steps "${s[@]}"
 
     flow_begin check
     if [ "$ok" != true ]; then flow_stop failed "Chưa cài được" "Setup did not start" "Chưa thay đổi gì." "Nothing was changed."; return 1; fi
-    api_locked flow_setup_run || return $?
+    if [ "$finish" = true ]; then api_locked flow_setup_finish || return $?; else api_locked flow_setup_run || return $?; fi
 
     # Immich is installed and verified from here on. What follows has its own
     # action too, so a failure is named and does not undo the installation.
     if [ "$FS_BACKUP" != later ]; then
         flow_begin backup
-        FLOW_QUIET_STEPS=true; run_locked flow_backup_apply "$FS_BACKUP"; ok=$?; FLOW_QUIET_STEPS=false
+        FLOW_QUIET_STEPS=true; flow_err BUSY "Đang có việc khác chạy." "Another operation is running."; run_locked flow_backup_apply "$FS_BACKUP"; ok=$?; FLOW_QUIET_STEPS=false
         if [ "$ok" -eq 0 ]; then flow_done; rest_vi+=" Sao lưu chạy lúc 03:17 mỗi đêm."; rest_en+=" Backup runs at 03:17 every night."
-        else ev_step backup fail; FLOW_STEP=""; failed=true; rest_vi+=" Chưa bật được sao lưu: $FLOW_VI (mã $FLOW_CODE) Bật lại ở mục Sao lưu."; rest_en+=" Backup is not on: $FLOW_EN (code $FLOW_CODE) Turn it on under Backup."; fi
+        else ev_step backup fail; FLOW_STEP=""; failed=true; rest_vi+=" Chưa bật được sao lưu: $FLOW_VI (mã $FLOW_CODE)"; rest_en+=" Backup is not on: $FLOW_EN (code $FLOW_CODE)"; fi
     fi
     if [ "$FS_REMOTE" = tailscale ]; then
-        flow_begin remote
+        flow_begin tailscale
         if flow_setup_remote; then flow_done; rest_vi+=" Tailscale đã kết nối; bật địa chỉ từ xa sau khi tạo tài khoản."; rest_en+=" Tailscale is connected; turn on the remote address after creating the account."
-        else ev_step remote fail; FLOW_STEP=""; failed=true; rest_vi+=" Chưa kết nối được Tailscale: $FLOW_VI (mã $FLOW_CODE) Thử lại ở mục Thiết lập."; rest_en+=" Tailscale is not connected: $FLOW_EN (code $FLOW_CODE) Try again under Settings."; fi
+        else ev_step tailscale fail; FLOW_STEP=""; failed=true; rest_vi+=" Chưa kết nối được Tailscale: $FLOW_VI (mã $FLOW_CODE)"; rest_en+=" Tailscale is not connected: $FLOW_EN (code $FLOW_CODE)"; fi
     fi
-    ev_link "http://localhost:$FS_PORT" "Mở Immich và tạo tài khoản quản trị đầu tiên" "Open Immich and create the first administrator account"
+    if [ "$failed" != true ] && ! flow_setup_clear; then
+        failed=true; rest_vi+=" Chưa ghi được là đã xong."; rest_en+=" Completion could not be recorded."
+    fi
     if [ "$failed" = true ]; then
-        ev_result verify_failed "Immich đã chạy, nhưng còn việc chưa xong" "Immich runs, but something is unfinished" "Immich đã cài và trả lời đúng.${rest_vi}${FLOW_NOTES_VI}" "Immich is installed and answers.${rest_en}${FLOW_NOTES_EN}"
+        ev_result verify_failed "Immich đã chạy, nhưng còn việc chưa xong" "Immich runs, but something is unfinished" "Immich đã cài và trả lời đúng.${rest_vi}${FLOW_NOTES_VI} Chạy cài đặt lần nữa để làm nốt phần này." "Immich is installed and answers.${rest_en}${FLOW_NOTES_EN} Run the setup again to finish this part."
         return 1
     fi
     ev_result succeeded "Đã cài xong Immich" "Immich is installed" \
@@ -1001,7 +1010,7 @@ flow_setup_run() {   # holds the operation lock; returns 0 only when Immich is v
                    "Driver NVIDIA đã cài và có hiệu lực sau khi khởi động lại. Sau đó chạy cài đặt lần nữa, công cụ sẽ làm tiếp." \
                    "The NVIDIA driver is installed and takes effect after a restart. Then run the setup again; it continues from here."
                return 3 ;;
-            1) ev_step gpu fail; FLOW_STEP=""        # Immich works without it: go on, but say so
+            1) flow_done; ev_log "$FLOW_CODE"        # Immich works without it: go on, but say so
                flow_note "Chưa dùng được card đồ hoạ nên Immich chạy bằng CPU: $FLOW_VI (mã $FLOW_CODE)" "The graphics card is not in use, Immich runs on the CPU: $FLOW_EN (code $FLOW_CODE)" ;;
             *) flow_stop failed "$f_vi" "$f_en" "$again_vi" "$again_en"; return 1 ;;
         esac
@@ -1027,6 +1036,22 @@ flow_setup_run() {   # holds the operation lock; returns 0 only when Immich is v
     if ! flow_setup_verify; then
         flow_stop verify_failed "Đã khởi động nhưng chưa xác minh được" "Started, but not verified" "$again_vi" "$again_en"; return 1
     fi
+    flow_done
+}
+
+flow_setup_clear() {
+    state_write_pairs SETUP_STAGE "" SETUP_DISK "" SETUP_BACKUP "" SETUP_REMOTE "" SETUP_LIB "" SETUP_BOOT_ID "" SETUP_DB_SEEN ""
+}
+flow_setup_finish() {
+    APP_DIR="$FS_DIR"
+    if ! flow_setup_check; then
+        flow_stop failed "Chưa làm nốt được" "The setup was not finished" "Immich không bị thay đổi." "Immich was not changed."; return 1
+    fi
+    if ! immich_service_state "$FS_DIR" || ! immich_http_ok "http://127.0.0.1:$FS_PORT" 5; then
+        flow_err NOT_HEALTHY "Immich đang không trả lời. Hãy chạy Sửa lỗi trước." "Immich does not answer. Run Repair first."
+        flow_stop failed "Chưa làm nốt được" "The setup was not finished"; return 1
+    fi
+    state_write_pairs SETUP_BACKUP "$FS_BACKUP" SETUP_REMOTE "$FS_REMOTE" || log "could not record the choices"
     flow_done
 }
 
@@ -1186,7 +1211,7 @@ flow_setup_verify() {
     port_is_loopback_only "$FS_PORT" || flow_note "Không đo được cổng $FS_PORT; cấu hình đặt chỉ mở trong máy." "Port $FS_PORT could not be measured; the configuration is local only."
 
     if [ "$(state_get PENDING_WORKFLOW)" = setup ]; then clear_pending || { flow_err STATE_WRITE "Không ghi được trạng thái." "The state could not be written."; return 1; }; fi
-    state_write_pairs APP_DIR "$FS_DIR" IMMICH_PORT "$FS_PORT" SETUP_STAGE "" SETUP_DISK "" SETUP_BACKUP "" SETUP_REMOTE "" SETUP_LIB "" SETUP_BOOT_ID "" SETUP_DB_SEEN "" \
+    state_write_pairs APP_DIR "$FS_DIR" IMMICH_PORT "$FS_PORT" SETUP_STAGE finish \
         || { flow_err STATE_WRITE "Immich đã chạy nhưng không ghi được trạng thái. Ổ hệ thống có thể đã đầy." "Immich runs, but the state could not be saved. The system disk may be full."; return 1; }
     ev_measure "Phiên bản Immich" "Immich version" "" "$got"
 }
