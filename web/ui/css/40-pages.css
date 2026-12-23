@@ -1,0 +1,16 @@
+/* Backup and Updates: one column of sections, so the same page fits the panel and a phone. */
+.pg{display:grid;gap:36px}.pg>*{min-width:0}#page .pg section>h3:first-child{margin-top:0;color:var(--ink);font-size:17px;font-weight:500}
+.pg-h{font-size:30px;font-weight:300;line-height:1.18;letter-spacing:-.03em;overflow-wrap:anywhere}.pg-h+p{margin-top:8px}
+.pg .meas,.pg section>.acts{margin-top:18px}.pg section>.btn{margin-top:14px}.pg .iss+.meas{border-top:0}
+/* disks */
+.disks{margin-top:20px;display:grid}.disks legend{padding:0;margin-bottom:8px;color:var(--ink-2);font-size:15px}
+.disks label{display:flex;gap:14px;align-items:flex-start;min-height:64px;padding:14px 0;border-top:1px solid var(--line);cursor:pointer}.disks label:last-child{border-bottom:1px solid var(--line)}
+.disks input{flex:none;width:22px;height:22px;margin:1px 0 0;accent-color:var(--ink)}.disks label>span{display:grid;min-width:0;overflow-wrap:anywhere}.disks b{font-weight:500}.disks span span{font-size:15px;color:var(--ink-2)}.disks span .amber{color:var(--amber)}.disks+p{margin-top:12px}
+.plain li{display:grid;padding:10px 0;border-top:1px solid var(--line)}.plain b{font-weight:400;color:var(--ink-2)}.plain span{font-size:14px;color:var(--ink-3)}
+/* steps for a person to do, in order */
+.todo{counter-reset:n;margin-top:12px}.todo>li{counter-increment:n;position:relative;padding:12px 0 12px 34px}.todo>li::before{content:counter(n);position:absolute;left:0;top:12px;width:22px;color:var(--ink-3)}.todo b{display:block;font-weight:500}.todo span{font-size:15px;color:var(--ink-2)}
+.tests li{display:flex;flex-wrap:wrap;gap:12px 16px;align-items:center;justify-content:space-between;padding:16px 0;border-top:1px solid var(--line)}.tests li>div{flex:1 1 200px;display:grid;gap:2px}.tests b{font-weight:500}.tests span{font-size:15px;color:var(--ink-2)}
+.sets{width:100%;border-collapse:collapse;font-size:15px}.sets tbody :is(th,td){padding:11px 0;border-top:1px solid var(--line);text-align:left;font-weight:400;vertical-align:top}.sets b{display:block;font-weight:400}.sets th span{color:var(--ink-3);font-size:14px}.sets td{color:var(--ink-2);text-align:right!important;padding-left:12px!important}.sets .s-ok{color:var(--ink)}.sets .s-partial{color:var(--amber)}.sets .s-failed{color:var(--ember-soft)}
+/* components */
+.ups{border-bottom:1px solid var(--line)}.up{padding:16px 0;border-top:1px solid var(--line)}.up-top{display:flex;justify-content:space-between;gap:16px}.up-top>div{display:grid;min-width:0}.up-top b{font-weight:500}.up-top span{font-size:14px;color:var(--ink-3)}.up-top p{flex:none;font-size:15px;color:var(--ink-2)}
+.up-v{display:flex;gap:32px;margin:14px 0}.up-v dt{font-size:14px;color:var(--ink-3)}.up-v dd{font-size:22px;font-weight:300;letter-spacing:-.02em;overflow-wrap:anywhere}.up .btn{width:100%;margin-top:12px}.up>p{font-size:15px}
