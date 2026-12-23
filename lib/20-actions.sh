@@ -847,12 +847,16 @@ api_run_backup_run() {
 # could not be measured.
 act_library_missing() {   # act_library_missing <library> <start epoch>
     local list f c n=0
-    list=$(LC_ALL=C timeout 3600 rsync -an --out-format='%i|%n' --exclude='/backups/' "$1/" "$BACKUP_MOUNT/library/" 2>>"$LOG_FILE") || return 1
+    list=$(LC_ALL=C timeout 3600 rsync -an8 --out-format='%i|%n' --exclude='/backups/' "$1/" "$BACKUP_MOUNT/library/" 2>>"$LOG_FILE") || return 1
     while IFS= read -r f; do
         [[ "$f" == '>f'* ]] || continue
         f="${f#*|}"
-        c=$(stat -c %Z -- "$1/$f" 2>/dev/null) || continue     # removed meanwhile
-        [ "$c" -ge "$2" ] && continue
+        # rsync writes control characters in a name as \#ooo. Such a name cannot
+        # be looked up, so the file counts as missing instead of being skipped.
+        if [[ "$f" != *'\#'* ]]; then
+            c=$(stat -c %Z -- "$1/$f" 2>/dev/null) || continue     # removed meanwhile
+            [ "$c" -ge "$2" ] && continue
+        fi
         n=$((n + 1)); [ "$n" -le 5 ] && log "missing in backup: $f"
     done <<< "$list"
     printf '%s' "$n"
@@ -976,7 +980,7 @@ for v in (d.get("BackendState") or "", "yes" if s.get("Online") else "no", d.get
     [ -n "$TSS_STATE" ] && [ "$TSS_STATE" != NoState ]
 }
 act_ts_online()   { act_ts_read && [ "$TSS_STATE" = Running ] && [ "$TSS_ONLINE" = yes ] && [ -n "$TSS_IP" ]; }
-act_ts_key_soon() { [[ "$TSS_DAYS" =~ ^-?[0-9]+$ ]] && [ "$TSS_DAYS" -le "$ACT_KEY_WARN_DAYS" ]; }
+act_ts_key_soon() { [[ "$TSS_DAYS" =~ ^-?[0-9]+$ ]] && [ "$TSS_DAYS" -lt "$ACT_KEY_WARN_DAYS" ]; }
 act_ts_link_ok()  { [[ "$1" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?/[A-Za-z0-9/_.?=%\&-]*$ ]]; }
 
 act_tailscale_up_pre() {
