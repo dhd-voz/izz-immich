@@ -23,7 +23,7 @@ function reset(name) {
     { at: at(4, 20, 14), device: App.t('Máy tính của Dat', "Dat's laptop"), title: t2('Khôi phục thử bản sao lưu', 'Test restore of the backup'), state: 'succeeded' },
     { at: at(9, 9, 30), device: App.t('Điện thoại của Dat', "Dat's phone"), title: t2('Dọn 6,1 GB image Docker cũ', 'Cleared 6.1 GB of old Docker images'), state: 'succeeded' }];
   S.history = history(); measure();
-  if (sc === 'offline') { S.offline = true; S.age = 14 * 60 + 8; }
+  if (sc === 'offline') { S.offline = true; S.age = 14 * 60 + 8; S.status.measured_at -= S.age; }
   if (sc === 'update' || sc === 'updatefail') { play('immich.update', { version: 'v3.4.3' }, 2); }
 }
 function history() {
