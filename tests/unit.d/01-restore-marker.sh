@@ -126,3 +126,25 @@ r01_half; printf '0|1\n' > "$TT/ans"; o=$(FAKE_DOCKER=down run 'sleep(){ :; }; m
 r01_eq "Docker down: nothing moved" HALF "$(r01_live)"; r01_keeps "Docker down: marker stays"
 r01_half; o=$(run 'sleep(){ :; }; docker(){ [ -e "$TT/up" ] || return 1; command docker "$@"; }; systemctl(){ touch "$TT/up"; }; verify_immich(){ return 0; }; restore_rollback "$TT/app/postgres" "$TT/app/postgres.rollback-'$R01'" "$STATE_DIR/restore-rollback-'$R01'" T 2283'); r01_eq "Docker stopped but startable: started, then rolled back" OLD "$(r01_live)" "$o"
 r01_half; o=$(FAKE_DOCKER=down run 'sleep(){ :; }; restore_rollback "$TT/app/postgres" "$TT/app/postgres.rollback-'$R01'" "$STATE_DIR/restore-rollback-'$R01'" T 2283; echo rc=$?'); has "Docker down: rollback stops" "rc=1" "$o"; hasnt "Docker down: rollback prints no manual commands" "mv " "$o"; r01_eq "Docker down: rollback moves nothing" HALF "$(r01_live)"
+
+# -- 7. /tmp/review/r1.sh case 4 on the REAL path: new disk, cut off, Repair, then
+# two failing restores and Repair again. The half-loaded database never goes live.
+r01_dr; printf '0|\n' > "$TT/ans"; o=$(run 'module_repair'); r01_keeps "new disk, whole story: Repair keeps the marker" "$o"
+for n in 1 2; do r01_set; printf '0|\n' >> "$TT/ans"; o=$(GOT=1 r01_restore "$LOADS"); r01_eq "new disk, whole story: nothing goes live after failure $n" none "$(r01_live)" "$o"; grep -qx 'RESTORE_DBOLD=' "$TT/state/state" && ok "new disk, whole story: no old database is recorded ($n)" || bad "a half-loaded database was recorded as old" "$o"; done
+printf '0|1\n' > "$TT/ans"; o=$(run 'install_docker_ce(){ :; }; module_repair; echo rc=$?'); r01_eq "new disk, whole story: Repair brings nothing half-loaded back" none "$(r01_live)" "$o"; r01_nostart "new disk, whole story: Immich is never started"
+o=$(run "$dash"); hasnt "new disk, whole story: not healthy" "$HEALTHY" "$o"
+
+# -- 8. Starting Docker also starts containers by restart policy: on an empty
+# folder PostgreSQL would then create a new, empty database.
+AUTOPG='sleep(){ :; }; verify_immich(){ return 0; }; docker(){ [ -e "$TT/up" ] || return 1; command docker "$@"; }; systemctl(){ case "$*" in "start docker") touch "$TT/up"; echo START >> "$TT/docker.log"; if [ -z "$(ls -A "$TT/app/postgres" 2>/dev/null)" ]; then mkdir -p "$TT/app/postgres"; echo 14 > "$TT/app/postgres/PG_VERSION"; touch "$TT/INITDB"; fi;; esac; }; '
+r01_noinit() { if [ -e "$TT/INITDB" ]; then bad "$1" "${2:-}"; else ok "$1"; fi; }
+r01_half; rm -r "$TT/app/postgres"; mkdir "$TT/app/postgres"; echo '0|' > "$TT/ans"; o=$(run "$AUTOPG"'module_repair'); r01_noinit "Docker off, empty folder: no database is created" "$o"; r01_eq "Docker off, empty folder: old database back" OLD "$(r01_live)" "$o"; r01_clears "Docker off, empty folder: marker cleared" "$o"; has "Docker off, empty folder: Immich started afterwards" "up -d" "$(cat "$TT/docker.log")"
+r01_half; rm -r "$TT/app/postgres"; echo '0|' > "$TT/ans"; o=$(run "$AUTOPG"'module_repair'); r01_noinit "Docker off, folder missing: no database is created" "$o"; r01_eq "Docker off, folder missing: old database back" OLD "$(r01_live)" "$o"
+r01_left; echo '0|' > "$TT/ans"; o=$(run "$AUTOPG"'module_repair'); r01_noinit "Docker off, leftover copy: no database is created" "$o"; r01_eq "Docker off, leftover copy: used" OLD "$(r01_live)" "$o"
+r01_left; echo '1|' > "$TT/ans"; o=$(run "$AUTOPG"'module_repair'); hasnt "leftover copy declined: Docker is not started" "START" "$(cat "$TT/docker.log")"
+r01_dr; rm -r "$TT/app/postgres"; o=$(run "$AUTOPG"'module_repair'); hasnt "new disk, empty: Docker is not started" "START" "$(cat "$TT/docker.log")"
+r01_half; rm -r "$TT/app/postgres"; echo '0|' > "$TT/ans"; o=$(FAKE_DOCKER=down run 'sleep(){ :; }; module_repair; echo rc=$?'); r01_eq "Docker cannot start, empty folder: old database is back" OLD "$(r01_live)" "$o"; has "Docker cannot start: still a failure" "rc=1" "$o"; has "Docker cannot start: says the database is back" "đã về đúng chỗ" "$(cat "$TT/wt.log")"; r01_nostart "Docker cannot start: Immich not started"
+# The daemon is down but a PostgreSQL process still works in that directory.
+r01_half; rm -r "$TT/app/postgres"; echo '0|' > "$TT/ans"; ( cd "$TT/app/postgres.rollback-$R01" && exec sleep 120 ) & r01_p=$!; sleep 0.3
+o=$(FAKE_DOCKER=down run 'sleep(){ :; }; module_repair; echo rc=$?'); kill "$r01_p"; wait "$r01_p" 2>/dev/null; r01_eq "old database still in use: not moved" OLD "$(cat "$TT/app/postgres.rollback-$R01/MARK" 2>/dev/null)" "$o"; r01_keeps "old database still in use: marker stays"
+r01_half; rm -r "$TT/app/postgres"; echo '0|' > "$TT/ans"; o=$(run "$AUTOPG"'docker(){ [ -e "$TT/up" ] || return 1; [ "$*" != "compose down" ] || return 1; command docker "$@"; }; module_repair; echo rc=$?'); has "database back but Immich will not stop: failure" "rc=1" "$o"; has "database back but Immich will not stop: says where it is" "Database cũ đã về đúng chỗ" "$o"; r01_nostart "database back but Immich will not stop: not started"
