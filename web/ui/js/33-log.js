@@ -20,7 +20,7 @@
 
   async function load() {
     if (L.busy) return; L.busy = true; L.error = null;
-    try { const r = await App.data.activity(); L.items = ((r && r.items) || []).slice().sort((a, b) => b.at - a.at); }
+    try { const r = await App.data.activity(); L.items = (Array.isArray(r) ? r : (r && r.items) || []).slice().sort((a, b) => b.at - a.at); }
     catch (e) { L.error = App.kit.err(e); }
     L.busy = false; if (App.s.view === 'log') App.render();
   }
@@ -50,6 +50,7 @@
   }
 
   App.view('log', {
+    title: () => t('Nhật ký', 'Activity'), wide: true,
     render() {
       let body;
       if (L.error) body = `<div class="x-empty" role="alert"><h2>${t('Chưa đọc được nhật ký', 'The log could not be read')}</h2><p>${esc(L.error)}</p><p>${t('Các việc đã làm vẫn được ghi trên máy chủ.', 'Past work is still recorded on the server.')}</p><button type="button" class="btn" data-a="log.load">${t('Đọc lại', 'Try again')}</button></div>`;
@@ -67,5 +68,7 @@
   App.on('log.show', id => { L.show = id; App.render(); });
   App.on('log.reset', () => { L.show = 'all'; L.device = ''; App.render(); });
   App.on('log.load', () => { L.error = null; L.items = null; App.render(); });
-  App.logReload = () => { L.items = null; L.error = null; };     // called when a job ends, so that the list is read again
+  // The list is read again on every visit and when a job ends, so that it never shows less than what was done.
+  let seen = '';
+  App.onRender(() => { const j = App.s.job && App.s.job.job, k = App.s.view + (j ? j.id + j.state : ''); if (k === seen) return; seen = k; if (App.s.view === 'log' && L.items) load(); });
 })();

@@ -194,11 +194,13 @@ App.view('setup', {
   title: () => t('Cài đặt', 'Installation'),
   render: () => `<div class="x-page su" data-phase="${phase()}">${VIEW[phase()]()}</div>`,
   head: () => TITLE[phase()](),
+  // The overview gives its place to this page while something here is waiting for the reader.
+  holds: () => ['run', 'failed', 'reboot', 'account'].includes(phase()),
 });
 
 /* ---------- the machine follows the questions and lights up while it is being built ---------- */
 const PARTS = ['disk', 'immich', 'net', 'phone', 'backup'];
-const PART_OF = [[/tailscale|serve|remote|tunnel|^ts$|net/, ['net', 'phone']], [/backup|dump|copy|^bk|timer/, ['backup']], [/disk|mount|fstab|folder|^data/, ['disk']]];
+const PART_OF = [[/^fin|check|verify/, []], [/tailscale|serve|remote|tunnel|^ts$|net/, ['net', 'phone']], [/backup|dump|copy|^bk|timer/, ['backup']], [/disk|mount|fstab|folder|^data/, ['disk']]];
 function lit(j) {
   // A part is lit when every step that builds it has been checked. Steps that name no part belong to Immich itself.
   const by = {}; for (const s of j.steps) { const m = PART_OF.find(([re]) => re.test(String(s.id).toLowerCase())); for (const p of m ? m[1] : ['immich']) (by[p] = by[p] || []).push(s.state === 'ok'); }
@@ -209,6 +211,7 @@ function lit(j) {
 let looked = '';
 App.onRender(() => {
   const on = K.shown() === 'setup', ph = on ? phase() : '';
+  document.documentElement.dataset.build = ph === 'run' ? '1' : '';
   // Widths go through the CSSOM: the page may be served with a policy that blocks style attributes.
   for (const el of document.querySelectorAll('.su-prog i')) if (el.style.width !== el.dataset.w + '%') el.style.width = el.dataset.w + '%';
   const now = mine(), l = now && now.job.state !== 'succeeded' && S.status && !S.status.installed ? lit(now) : null;

@@ -102,3 +102,10 @@
 .of{padding-bottom:28px;margin-bottom:28px;border-bottom:1px solid var(--line-2)}.of>*+*{margin-top:12px}.of h2{font-weight:300;font-size:28px;line-height:1.18;letter-spacing:-.03em;display:grid;grid-template-columns:24px 1fr;gap:12px}.of h2 .ic{color:var(--amber);margin-top:5px}
 .of h3{margin-top:28px}.of-acts{align-items:center;gap:10px 16px}
 .of-old{opacity:.55}
+
+/* Below 1100px other pages hide the stage. Here the stage asks the question, so it stays. */
+@media(max-width:1099.98px){:is([data-view=setup],[data-view=pair]) #stage{display:block}:is([data-view=setup],[data-view=pair]) :is(#controls,#strip){display:none}
+/* on a phone the machine is worth its space only while it is being built */
+:root:root:root[data-view=setup][data-build="1"] #scene{display:block;height:210px}}
+.x-page>.x-back+h2{margin-top:10px}.x-page>h2+.su-steps{margin-top:18px}
+.of:last-child{border-bottom:0;margin-bottom:0}

@@ -60,8 +60,11 @@ addEventListener('online', () => { if (S.offline) attempt(false); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S.offline) attempt(false); });
 App.on('of.now', () => attempt(true));
 
+/* The overview has no old content worth keeping: it asks for this panel instead of its own.
+   The server may also be reachable while Docker or Immich could not be measured; then the detectors say what is missing. */
+App.panelOffline = () => App.offlineHTML() || (App.issues().length && App.panelIssues ? App.panelIssues() : `<section class="of"><h2>${App.ic('alert', 24)}${t('Không rõ tình trạng', 'State unknown')}</h2><p>${t('Máy chủ trả lời nhưng chưa đo được Docker hoặc Immich, nên trang không kết luận.', 'The server answers, but Docker or Immich could not be measured, so this page does not judge.')}</p><div class="acts"><button type="button" class="btn" id="of-now" data-a="of.now">${t('Đo lại', 'Measure again')}</button></div></section>`);
 /* This file is loaded after every view, so no page can forget the notice. Pairing without a device has no measurement to doubt. */
-for (const [name, v] of Object.entries(App.views)) { const own = v.render; v.render = () => { const h = App.offlineHTML(); return h ? h + `<div class="of-old" data-view="${esc(name)}">${own()}</div>` : own(); }; }
+for (const [name, v] of Object.entries(App.views)) { if (name === 'home') continue; const own = v.render; v.render = () => { const h = App.offlineHTML(); return h ? h + `<div class="of-old" data-view="${esc(name)}">${own()}</div>` : own(); }; }
 /* Views may bring their own words for the stage. When the state is unknown, the overview line of 11-overview.js speaks instead. */
 const head = App.regions.head;
 App.region('head', () => { const v = App.views[K.shown()]; if (!v || !v.head || (kind() && K.shown() !== 'pair')) return head ? head() : `<h1>${App.unknown() ? t('Không rõ tình trạng', 'State unknown') : ''}</h1>`; const [a, b] = v.head(); return `<div class="su-head"><h1>${esc(a)}</h1>${b ? `<p>${esc(b)}</p>` : ''}</div>`; });
