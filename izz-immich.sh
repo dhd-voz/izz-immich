@@ -3514,18 +3514,143 @@ Enable MagicDNS + HTTPS Certificates at:
 # =============================================================================
 FW_SNAP="${STATE_DIR}/fw-snapshot"
 
-# Where is the admin connected from? Running under sudo usually strips
-# SSH_CONNECTION, so fall back to the remote host of the current terminal.
-ssh_origin() {
-    # ${VAR:-} is essential under "set -u": sudo usually strips SSH_CONNECTION,
-    # and an unbound-variable error here would return "" — which means "local
-    # console" and would wrongly allow a LAN session to lock itself out.
-    local src="${SSH_CONNECTION:-}"
-    src="${src%% *}"
-    if [ -z "$src" ]; then
-        src=$(who -m 2>/dev/null | grep -oE '\(([^)]+)\)' | tr -d '()')
+# ---- Where is the administrator connected from? ------------------------------
+# Prints an address, "local" or "unknown". "local" needs proof (a console, or a
+# desktop seat of this machine); everything unproven is "unknown", because a
+# wrong "local" lets a LAN session lock itself out. The proof is the chain of
+# parent processes, which survives sudo, plus the kernel's socket table. The
+# environment is never believed on its own: sudo strips it, tmux keeps an old one.
+PROC_DIR="/proc"             # a variable only so that the tests can describe a machine
+
+proc_field() { awk -v k="$2:" '$1 == k { sub(/^[^:]*:[[:space:]]*/, ""); print; exit }' "$PROC_DIR/$1/status" 2>/dev/null; }
+proc_tty()   { ps -o tty= -p "$1" 2>/dev/null | tr -d ' '; }
+# "[::ffff:192.168.1.5]:22" -> 192.168.1.5     "[fe80::9]%eth0:22" -> fe80::9
+addr_only() {
+    local a="${1%:*}"
+    a="${a%%\%*}"; a="${a#[}"; a="${a%]}"; printf '%s' "${a#::ffff:}"
+}
+is_ip_literal() { [[ "$1" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ || "$1" =~ ^[0-9A-Fa-f:]*:[0-9A-Fa-f:]+$ ]]; }
+# Tailscale hands out 100.64.0.0/10 and fd7a:115c:a1e0::/48. The rest of 100.*
+# is ordinary Internet.
+is_tailnet_addr() {
+    [[ "${1,,}" =~ ^fd7a:115c:a1e0:[0-9a-f:]+$ ]] && return 0
+    [[ "$1" =~ ^100\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]] || return 1
+    [ "${BASH_REMATCH[1]}" -ge 64 ] && [ "${BASH_REMATCH[1]}" -le 127 ] \
+        && [ "${BASH_REMATCH[2]}" -le 255 ] && [ "${BASH_REMATCH[3]}" -le 255 ]
+}
+
+ssh_origin() { origin_of_pid "$$" 0; }
+
+# origin_of_pid <pid> [depth] — climb to whatever started this session.
+origin_of_pid() {
+    local p="$1" depth="${2:-0}" n=0 name child="" emulator=""
+    while [[ "$p" =~ ^[0-9]+$ ]] && [ "$p" -gt 1 ] && [ "$n" -lt 64 ]; do
+        name=$(proc_field "$p" Name)
+        case "$name" in
+            "")         echo unknown; return ;;
+            sshd*)      origin_from_sshd "$p" "$child"; return ;;
+            tailscaled) origin_from_tailscaled "$p" "$child"; return ;;
+            "tmux: server") origin_of_clients "$p" "$depth"; return ;;
+            screen)     # client and server share the name; the server calls itself SCREEN
+                if [[ "$(tr '\0' ' ' 2>/dev/null < "$PROC_DIR/$p/cmdline")" == SCREEN* ]]; then
+                    origin_of_clients "$p" "$depth"; return
+                fi ;;
+            mosh-server|etserver|ttyd|cockpit*) echo unknown; return ;;
+            login)
+                # A pseudo terminal here would mean telnet or Tailscale SSH.
+                case "$(proc_tty "$p")" in tty[0-9]*|ttyS*|ttyAMA*|ttyUSB*|hvc*) echo local; return ;; esac ;;
+            gnome-terminal-|ptyxis*|kgx|konsole|xterm|xfce4-terminal|mate-terminal|lxterminal|qterminal|tilix|terminator|alacritty|kitty|foot|ghostty)
+                emulator="$p" ;;
+        esac
+        child="$p"; p=$(proc_field "$p" PPid); n=$((n + 1))
+    done
+    if [ -n "$emulator" ] && desktop_is_local "$emulator"; then echo local; else echo unknown; fi
+}
+
+# The peer of the connection that the sshd processes above us really hold.
+origin_from_sshd() {
+    local p="$1" child="$2" socks="" all env_c a found="" tty n=0
+    all=$(ss -Htnp state established 2>/dev/null)
+    while [ "$n" -lt 8 ] && [[ "$(proc_field "$p" Name)" == sshd* ]]; do
+        socks+=$(awk -v m="pid=$p," 'index($0, m) { print $4 }' <<< "$all")$'\n'
+        p=$(proc_field "$p" PPid); n=$((n + 1))
+    done
+    socks=$(sort -u <<< "$socks" | sed '/^$/d')
+    if [ "$(count_matches . <<< "$socks")" -gt 1 ]; then
+        # Port forwardings add sockets. The login shell's environment may only
+        # choose AMONG the real ones.
+        env_c=$(tr '\0' '\n' 2>/dev/null < "$PROC_DIR/$child/environ" | sed -n 's/^SSH_CONNECTION=//p' | head -1)
+        while read -r a; do
+            [ "$(addr_only "$a") ${a##*:}" = "$(awk '{ sub(/^::ffff:/, "", $1); print $1, $2 }' <<< "$env_c")" ] && found="$a"
+        done <<< "$socks"
+        socks="$found"
+        [ -n "$socks" ] || { echo unknown; return; }
     fi
-    case "$src" in ""|:*) echo "" ;; *) echo "$src" ;; esac   # "" = local console / X display
+    if [ -n "$socks" ]; then a=$(addr_only "$socks")
+    else
+        # Written by sshd itself, as root, when the session was opened.
+        tty=$(proc_tty "$child")
+        a=$(who 2>/dev/null | awk -v t="$tty" 't != "" && $2 == t { print $NF; exit }' | tr -d '()')
+    fi
+    # Loopback is the near end of some tunnel: the far end is not visible here.
+    case "$a" in 127.*|::1) a="" ;; esac
+    if is_ip_literal "$a"; then echo "$a"; else echo unknown; fi
+}
+
+# Tailscale SSH: no sshd and no TCP socket; tailscaled passes the address on.
+origin_from_tailscaled() {
+    local p a
+    for p in "$1" "$2"; do
+        [ -n "$p" ] || continue
+        a=$(tr '\0' '\n' 2>/dev/null < "$PROC_DIR/$p/cmdline" \
+            | awk '/^--remote-ip=/ { sub(/^--remote-ip=/, ""); print; exit } prev == "-h" { print; exit } { prev = $0 }')
+        if is_tailnet_addr "$a"; then echo "$a"; return; fi
+    done
+    a=$(tr '\0' '\n' 2>/dev/null < "$PROC_DIR/$2/environ" | sed -n 's/^SSH_CONNECTION=\([^ ]*\).*/\1/p' | head -1)
+    # Usable here: the parent process already proves the path is Tailscale.
+    if is_tailnet_addr "$a"; then echo "$a"; else echo unknown; fi
+}
+
+# tmux and screen outlive connections. The server keeps the terminal of every
+# attached client open; the least safe client decides.
+origin_of_clients() {
+    local server="$1" depth="$2" f tty pid o best="" rank r=0
+    [ "$depth" -lt 4 ] || { echo unknown; return; }
+    for f in "$PROC_DIR/$server/fd/"*; do
+        tty=$(readlink "$f" 2>/dev/null) || continue
+        case "$tty" in /dev/pts/[0-9]*|/dev/tty[0-9]*|/dev/ttyS*|/dev/ttyAMA*|/dev/hvc*) ;; *) continue ;; esac
+        pid=$(ps -t "${tty#/dev/}" -o pid= --sort=start_time 2>/dev/null | awk 'NR == 1 { print $1 }')
+        o=unknown; [ -n "$pid" ] && o=$(origin_of_pid "$pid" $((depth + 1)))
+        case "$o" in local) rank=1 ;; unknown) rank=3 ;; *) if is_tailnet_addr "$o"; then rank=2; else rank=4; fi ;; esac
+        [ "$rank" -gt "$r" ] && { r="$rank"; best="$o"; }
+    done
+    echo "${best:-unknown}"
+}
+
+# A terminal window proves nothing by itself: the desktop may be shown over
+# RDP, VNC or X forwarding. Every session of its owner must sit at this
+# machine's seat, and nobody may be connected to a remote desktop port.
+desktop_is_local() {
+    local uid s props graphical=false
+    uid=$(proc_field "$1" Uid | awk '{print $1}')
+    [ -n "$uid" ] || return 1
+    for s in $(loginctl show-user "$uid" -p Sessions --value 2>/dev/null); do
+        props=$(loginctl show-session "$s" -p Remote -p Seat -p Type -p Class -p State 2>/dev/null) || return 1
+        grep -q '^Class=manager' <<< "$props" && continue
+        grep -qx 'Remote=no' <<< "$props" && grep -q '^Seat=.' <<< "$props" || return 1
+        grep -qxE 'Type=(x11|wayland|mir)' <<< "$props" && grep -qx 'State=active' <<< "$props" && graphical=true
+    done
+    [ "$graphical" = true ] || return 1
+    s=$(ss -Htn state established 2>/dev/null) || return 1
+    ! awk '{print $3}' <<< "$s" | grep -qE ':(3389|3390|59[0-9][0-9])$'
+}
+
+origin_label() {
+    case "$1" in
+        local)   t 'tại chính máy này' 'this machine itself' ;;
+        unknown) t 'không rõ' 'unknown' ;;
+        *)       if is_tailnet_addr "$1"; then printf '%s (Tailscale)' "$1"; else printf '%s' "$1"; fi ;;
+    esac
 }
 
 fw_snapshot() {
@@ -3908,19 +4033,40 @@ security_tailscale_only() {
                                    'No MagicDNS hostname — HTTPS cannot be verified. Enable MagicDNS first.')" 9 74; return; }
 
     origin=$(ssh_origin)
-    if [ -n "$origin" ]; then
-        case "$origin" in
-            100.*|fd7a:115c:a1e0:*) say_ok "$(t "Bạn đang kết nối qua Tailscale ($origin)" "You are connected via Tailscale ($origin)")" ;;
-            *) msg "$(t "Bạn đang SSH từ $origin — KHÔNG phải qua Tailscale.
+    if [ "$origin" = local ]; then
+        say_ok "$(t 'Bạn đang ngồi tại chính máy này' 'You are at the machine itself')"
+    elif is_tailnet_addr "$origin"; then
+        say_ok "$(t "Bạn đang kết nối qua Tailscale ($origin)" "You are connected via Tailscale ($origin)")"
+    elif is_ip_literal "$origin"; then
+        msg "$(t "Bạn đang SSH từ $origin — KHÔNG phải qua Tailscale.
 Bật chế độ này sẽ NGẮT phiên của bạn ngay lập tức.
 
 Hãy kết nối lại: ssh ${SUDO_USER:-user}@${TS_HOST}" \
-                          "You are connected over SSH from $origin — NOT via Tailscale.
+                 "You are connected over SSH from $origin — NOT via Tailscale.
 Enabling this mode would CUT your session immediately.
 
 Reconnect with: ssh ${SUDO_USER:-user}@${TS_HOST}")" 14 76
-               return ;;
-        esac
+        return 1
+    else
+        msg "$(t "Không xác định được bạn đang kết nối từ đâu.
+Bật chế độ này có thể ngắt phiên của bạn, nên công cụ dừng lại.
+Chưa có gì thay đổi.
+
+Hãy làm một trong hai cách, rồi mở lại công cụ:
+ • Vào bằng Tailscale: ssh ${SUDO_USER:-user}@${TS_HOST}
+ • Ngồi tại máy, dùng màn hình và bàn phím của máy
+
+Đang dùng tmux hoặc screen: hãy đóng các cửa sổ kết nối cũ trước." \
+                 "Could not tell where you are connected from.
+This mode might cut your session, so the tool stops here.
+Nothing was changed.
+
+Do one of these, then open the tool again:
+ • Connect via Tailscale: ssh ${SUDO_USER:-user}@${TS_HOST}
+ • Use the screen and keyboard of the machine itself
+
+Using tmux or screen: detach old connections first.")" 19 76
+        return 1
     fi
 
     foreign=$(foreign_firewall)
@@ -4092,7 +4238,7 @@ module_security() {
         "5" "📦 $(t 'Xem pin ufw-docker' 'Show ufw-docker pin')" 3>&1 1>&2 2>&3) || return
     case "$c" in
       1) clear; banner "$(t 'TRẠNG THÁI BẢO MẬT' 'SECURITY STATUS')"
-         echo "$(t 'Bạn đang kết nối từ' 'You are connected from'): $(ssh_origin || true)"
+         echo "$(t 'Bạn đang kết nối từ' 'You are connected from'): $(origin_label "$(ssh_origin)")"
          echo ""
          ss -Htlnp 2>/dev/null | grep -E ":(22|${port}|3000|8888) " || say_info "—"
          port_is_loopback_only "$port" && say_ok "$(t 'Immich chỉ nghe loopback' 'Immich listens on loopback only')"

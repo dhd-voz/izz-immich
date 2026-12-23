@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # The exported report may be posted publicly: secrets must go, support facts stay.
 echo "== report redaction (04)"
 fresh; cat > "$TT/leak" <<'IN'
