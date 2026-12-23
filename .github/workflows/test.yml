@@ -21,8 +21,37 @@ jobs:
       - name: Free disk space
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache; df -h /
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq whiptail imagemagick rsync
+      # Information for re-pinning images; never fails the run.
       - name: Published immich-cli digests
+        continue-on-error: true
         run: |
-          for t in v3.4.3 v3.4.0; do docker buildx imagetools inspect "ghcr.io/immich-app/immich-cli:$t" 2>&1 | sed -n '1,4p'; done
-          docker buildx imagetools inspect "$(sed -n 's/^IMMICH_CLI_IMAGE="\(.*\)"/\1/p' izz-immich.sh)" --format '{{json .Image}}' | grep -oE '"org.opencontainers.image.(version|created)":"[^"]*"' | sort -u || true
+          img=ghcr.io/immich-app/immich-cli
+          tok=$(curl -fsS "https://ghcr.io/token?scope=repository:immich-app/immich-cli:pull" | jq -r .token)
+          url="https://ghcr.io/v2/immich-app/immich-cli/tags/list?n=1000"; : > /tmp/tags
+          while [ -n "$url" ]; do
+            curl -fsS -D /tmp/h -H "Authorization: Bearer $tok" "$url" | jq -r '.tags[]' >> /tmp/tags
+            url=$(sed -n 's/^[Ll]ink: <\([^>]*\)>.*/\1/p' /tmp/h | tr -d '\r')
+            case "$url" in /*) url="https://ghcr.io$url" ;; esac
+          done
+          echo "version tags, newest last:"; grep -E '^v?[0-9]+\.[0-9]+\.[0-9]+$' /tmp/tags | sort -V | tail -8
+          digest() { docker buildx imagetools inspect "$1" --format '{{.Manifest.Digest}}' 2>&1; }
+          for t in latest $(grep -E '^v?[0-9]+\.[0-9]+\.[0-9]+$' /tmp/tags | sort -V | tail -8); do
+            echo "$t $(digest "$img:$t")"
+          done
+          pinned=$(sed -n 's/^IMMICH_CLI_IMAGE="\(.*\)"/\1/p' izz-immich.sh)
+          echo "pinned: $pinned"
+          for ref in "$pinned" "$img:latest"; do
+            echo "== $ref"
+            docker buildx imagetools inspect "$ref" | grep -E 'Platform:' | sort -u
+            docker buildx imagetools inspect "$ref" --format '{{json .Image}}' \
+              | jq -c '[.. | objects | .Labels? // empty | {v: ."org.opencontainers.image.version", c: ."org.opencontainers.image.created"}] | unique'
+          done
+      - name: Upstream Postgres image of v3.4.3
+        continue-on-error: true
+        run: curl -fsSL https://github.com/immich-app/immich/releases/download/v3.4.3/docker-compose.yml | grep 'postgres:'
       - run: sudo IZZ_THROWAWAY_VM=1 tests/real.sh
+      - name: Logs after a failure
+        if: failure()
+        run: |
+          sudo tail -n 150 /var/log/izz-immich.log || true
+          if [ -d /opt/immich-app ]; then cd /tmp && sudo docker compose --project-directory /opt/immich-app ps -a; sudo docker compose --project-directory /opt/immich-app logs --tail 80 immich-server database; fi
