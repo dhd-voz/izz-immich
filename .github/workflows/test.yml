@@ -47,23 +47,11 @@ jobs:
         continue-on-error: true
         run: |
           img=ghcr.io/immich-app/immich-cli
-          tok=$(curl -fsS "https://ghcr.io/token?scope=repository:immich-app/immich-cli:pull" | jq -r .token)
-          url="https://ghcr.io/v2/immich-app/immich-cli/tags/list?n=1000"; : > /tmp/tags
-          while [ -n "$url" ]; do
-            curl -fsS -D /tmp/h -H "Authorization: Bearer $tok" "$url" | jq -r '.tags[]' >> /tmp/tags
-            url=$(sed -n 's/^[Ll]ink: <\([^>]*\)>.*/\1/p' /tmp/h | tr -d '\r')
-            case "$url" in /*) url="https://ghcr.io$url" ;; esac
-          done
-          echo "version tags, newest last:"; grep -E '^v?[0-9]+\.[0-9]+\.[0-9]+$' /tmp/tags | sort -V | tail -8
-          digest() { docker buildx imagetools inspect "$1" --format '{{.Manifest.Digest}}' 2>&1; }
-          for t in latest $(grep -E '^v?[0-9]+\.[0-9]+\.[0-9]+$' /tmp/tags | sort -V | tail -8); do
-            echo "$t $(digest "$img:$t")"
-          done
+          # CLI images are tagged without "v", with the CLI's own package version.
           pinned=$(sed -n 's/^IMMICH_CLI_IMAGE="\(.*\)"/\1/p' izz-immich.sh)
-          echo "pinned: $pinned"
-          for ref in "$pinned" "$img:latest"; do
+          for ref in "$pinned" "$img:3.4.3" "$img:latest"; do
             echo "== $ref"
-            docker buildx imagetools inspect "$ref" | grep -E 'Platform:' | sort -u
+            docker buildx imagetools inspect "$ref" | grep -E '^Digest:|Platform:' | sort -u
             docker buildx imagetools inspect "$ref" --format '{{json .Image}}' \
               | jq -c '[.. | objects | .Labels? // empty | {v: ."org.opencontainers.image.version", c: ."org.opencontainers.image.created"}] | unique'
           done
