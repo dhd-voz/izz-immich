@@ -872,8 +872,7 @@ health_snapshot() {
     # Most urgent first: small terminals only show the top entries.
     if [ "$IMMICH_INSTALLED" = true ]; then
         if restore_interrupted; then
-            H_TODO+=("$(t 'Lần KHÔI PHỤC trước bị ngắt giữa chừng. ĐỪNG tạo tài khoản mới trong Immich — vào Sửa lỗi để quay lại database cũ' \
-                          'A previous RESTORE was interrupted. Do NOT create a new Immich account — open Repair to return to the old database')")
+            H_TODO+=("$(restore_interrupted_hint)")
         fi
         if [ "$H_DOCKER" != up ]; then
             H_TODO+=("$(t 'Docker KHÔNG chạy nên Immich cũng dừng — vào Sửa lỗi' 'Docker is NOT running, so Immich is down too — open Repair')")
@@ -2677,26 +2676,71 @@ dies_with_ssh() {
 # Between moving the old database aside and verifying the new one, a dropped
 # connection or a power cut leaves an empty or half-loaded database directory.
 # Starting Immich on it shows the "create admin" page as if all photos were
-# gone. The marker is written BEFORE the move and cleared only once either
-# database is verified in place.
-restore_mark() {   # restore_mark <dbdir> <dbold> <rbdir>
-    state_write_pairs RESTORE_DBDIR "$1" RESTORE_DBOLD "$2" RESTORE_RBDIR "$3" RESTORE_IN_PROGRESS "1"
-}
-restore_unmark() {
-    state_write_pairs RESTORE_IN_PROGRESS "" RESTORE_DBDIR "" RESTORE_DBOLD "" RESTORE_RBDIR ""
+# gone. The marker is written BEFORE the move and cleared only once a database
+# is verified in place, or once the user keeps the current one on purpose.
+RI_DBDIR=""; RI_DBOLD=""; RI_RBDIR=""; RI_MARKED=false
+
+# Identity of a PostgreSQL cluster: the system identifier, which initdb writes
+# into the first 8 bytes of global/pg_control and which never changes. A path
+# proves nothing: with the data disk not mounted, the same path can hold a new,
+# empty database. Prints 16 hex digits, or nothing when it cannot be read.
+restore_db_id() {  # restore_db_id <dir>
+    local id
+    [ -f "$1/PG_VERSION" ] && [ -r "$1/global/pg_control" ] || return 0
+    id=$(od -An -v -tx1 -N8 "$1/global/pg_control" | tr -d ' \n')
+    [[ "$id" =~ ^[0-9a-f]{16}$ ]] && [ "$id" != "0000000000000000" ] && printf '%s' "$id"
+    return 0
 }
 
-# Sets RI_DBDIR, RI_DBOLD, RI_RBDIR. Also recognises a restore interrupted under
-# v3.4.0 or older, which left no marker: no database, but a rollback copy.
+restore_mark() {   # restore_mark <dbdir> <dbold> <rbdir>
+    local id=""
+    # <dbold> is empty when there is no old database (restore onto a new disk).
+    if [ -n "$2" ]; then
+        if [ -e "$2" ]; then id=$(restore_db_id "$2"); else id=$(restore_db_id "$1"); fi
+    fi
+    state_write_pairs RESTORE_DBDIR "$1" RESTORE_DBOLD "$2" RESTORE_RBDIR "$3" RESTORE_DBID "$id" RESTORE_IN_PROGRESS "1" \
+        && [ "$(state_get RESTORE_IN_PROGRESS)" = "1" ] && [ "$(state_get RESTORE_DBOLD)" = "$2" ]
+}
+restore_unmark() {
+    state_write_pairs RESTORE_IN_PROGRESS "" RESTORE_DBDIR "" RESTORE_DBOLD "" RESTORE_RBDIR "" RESTORE_DBID "" \
+        && [ -z "$(state_get RESTORE_IN_PROGRESS)" ]
+}
+
+# True only when the marked old database itself is back at its place: nothing
+# left at the rollback path, the disk mounted as fstab says, same identity.
+# Anything that cannot be read counts as "not proven".
+restore_old_db_home() {
+    local want
+    [ -n "$RI_DBOLD" ] && [ ! -e "$RI_DBOLD" ] && [ -f "$RI_DBDIR/PG_VERSION" ] || return 1
+    want=$(state_get RESTORE_DBID)
+    [ -n "$want" ] || return 1
+    # Subshell: this runs on every dashboard refresh and must not fill the log.
+    ( LOG_FILE=/dev/null; restore_expected_mount_ok "$RI_DBDIR" ) >/dev/null 2>&1 || return 1
+    [ "$(restore_db_id "$RI_DBDIR")" = "$want" ]
+}
+
+# Sets RI_DBDIR, RI_DBOLD, RI_RBDIR, RI_MARKED. Returns 0 while a restore is
+# unfinished. Also recognises a restore interrupted under v3.4.0 or older, which
+# left no marker: no database, but a rollback copy (RI_MARKED=false). That copy
+# may be older than the last restore, so callers must show its date.
 restore_interrupted() {
-    RI_DBDIR=""; RI_DBOLD=""; RI_RBDIR=""
+    RI_DBDIR=""; RI_DBOLD=""; RI_RBDIR=""; RI_MARKED=false
     local db d
     if [ "$(state_get RESTORE_IN_PROGRESS)" = "1" ]; then
+        RI_MARKED=true
         RI_DBDIR=$(state_get RESTORE_DBDIR); RI_DBOLD=$(state_get RESTORE_DBOLD); RI_RBDIR=$(state_get RESTORE_RBDIR)
         # Moved back by hand, or stopped before the move: nothing is pending.
-        if [ -n "$RI_DBOLD" ] && [ ! -e "$RI_DBOLD" ] && [ -f "$RI_DBDIR/PG_VERSION" ]; then
-            restore_unmark
-            return 1
+        if restore_old_db_home; then
+            if [ "$OP_LOCK_HELD" = true ]; then
+                restore_unmark || log "restore marker could not be cleared (old database is in place)"
+                return 1
+            fi
+            # Another process may be about to move this very database: decide only
+            # while no other operation runs, and look again under the lock.
+            if ( flock -n 6 && restore_old_db_home \
+                 && { restore_unmark || log "restore marker could not be cleared (old database is in place)"; } ) 6>>"$OP_LOCK"; then
+                return 1
+            fi
         fi
         return 0
     fi
@@ -2705,6 +2749,8 @@ restore_interrupted() {
     db="${db%/}"
     [ -f "$db/PG_VERSION" ] && return 1
     [ -e "$db" ] && [ -n "$(ls -A "$db" 2>/dev/null)" ] && return 1
+    # An empty directory on an unmounted disk says nothing about the database.
+    ( LOG_FILE=/dev/null; restore_expected_mount_ok "$db" ) >/dev/null 2>&1 || return 1
     while IFS= read -r d; do
         [ -f "$d/PG_VERSION" ] || continue
         RI_DBDIR="$db"; RI_DBOLD="$d"; RI_RBDIR="${STATE_DIR}/restore-rollback-${d##*.rollback-}"
@@ -2713,48 +2759,245 @@ restore_interrupted() {
     return 1
 }
 
+# When a rollback copy was set aside, read from its name.
+restore_copy_date() {  # restore_copy_date <path>
+    if [[ "${1##*.rollback-}" =~ ^([0-9]{4})([0-9]{2})([0-9]{2})-([0-9]{2})([0-9]{2})[0-9]{2}$ ]]; then
+        t "${BASH_REMATCH[3]}/${BASH_REMATCH[2]}/${BASH_REMATCH[1]} ${BASH_REMATCH[4]}:${BASH_REMATCH[5]}" \
+          "${BASH_REMATCH[1]}-${BASH_REMATCH[2]}-${BASH_REMATCH[3]} ${BASH_REMATCH[4]}:${BASH_REMATCH[5]}"
+    else
+        t 'không rõ ngày' 'unknown date'
+    fi
+}
+
+# One sentence for the dashboard. Call after restore_interrupted returned 0.
+restore_interrupted_hint() {
+    if [ "$RI_MARKED" != true ]; then
+        t "Database đang TRỐNG nhưng còn một bản cất riêng ($(restore_copy_date "$RI_DBOLD")). ĐỪNG tạo tài khoản mới trong Immich. Vào Sửa lỗi để xem" \
+          "The database is EMPTY but a copy was set aside ($(restore_copy_date "$RI_DBOLD")). Do NOT create a new Immich account. Open Repair to look at it"
+    elif [ -z "$RI_DBOLD" ]; then
+        t 'Lần KHÔI PHỤC trước chưa xong. ĐỪNG tạo tài khoản mới trong Immich. Vào Sao lưu & khôi phục để chạy lại Khôi phục' \
+          'The last RESTORE is not finished. Do NOT create a new Immich account. Open Backup & restore and run Restore again'
+    elif [ ! -f "$RI_DBOLD/PG_VERSION" ]; then
+        t 'Lần KHÔI PHỤC trước chưa xong và không thấy database cũ, có thể ổ đĩa chưa gắn. ĐỪNG tạo tài khoản mới trong Immich. Vào Sửa lỗi' \
+          'The last RESTORE is not finished and the old database is not found, perhaps a disk is not attached. Do NOT create a new Immich account. Open Repair'
+    else
+        t 'Lần KHÔI PHỤC trước bị ngắt giữa chừng. ĐỪNG tạo tài khoản mới trong Immich. Vào Sửa lỗi để quay lại database cũ' \
+          'A previous RESTORE was interrupted. Do NOT create a new Immich account. Open Repair to return to the old database'
+    fi
+}
+
 refuse_if_restore_interrupted() {
     restore_interrupted || return 0
-    msg "$(t 'Lần KHÔI PHỤC trước bị ngắt giữa chừng, database chưa ở đúng chỗ.
+    msg "$(restore_interrupted_hint).
 
-Hãy vào Sửa lỗi trước. ĐỪNG tạo tài khoản mới nếu Immich hiện trang tạo quản trị viên: ảnh của bạn vẫn còn.' \
-             'A previous RESTORE was interrupted and the database is not in place.
-
-Open Repair first. Do NOT create a new account if Immich shows the create-admin page: your photos are still there.')" 13 78
+$(t 'Công cụ không xoá file ảnh nào khi khôi phục.' 'A restore never deletes photo files.')" 13 78
     return 1
+}
+
+# Going back to a backup ends any unverified Update. Keeping its marker would
+# make Repair pin the newer target and upgrade the restored database again.
+restore_end_update() {
+    [ "$(state_get UPDATE_IN_PROGRESS)" = "1" ] || return 0
+    state_write_pairs UPDATE_IN_PROGRESS "" UPDATE_STAGE "" UPDATE_FROM_VERSION "" \
+                      UPDATE_TARGET_VERSION "" UPDATE_BACKUP_SET "" \
+        || say_warn "$(t 'Không xoá được dấu Update cũ. Đừng chạy Sửa lỗi trước khi kiểm tra' 'Could not clear the old Update marker. Check before running Repair')"
+}
+
+# Photos counted by the RUNNING database, or nothing when that is not possible.
+# The server must be the very cluster stored in <dbdir>: a container started
+# while the disk was away would answer for another database.
+restore_measure_photos() {  # restore_measure_photos <dbdir>
+    local pg u d disk_id run_id
+    pg=$(svc_cid database immich_postgres)
+    [ -n "$pg" ] && [ -n "$(restore_db_id "$1")" ] || return 0
+    u=$(env_get DB_USERNAME "${APP_DIR}/.env"); d=$(env_get DB_DATABASE_NAME "${APP_DIR}/.env")
+    disk_id=$(od -An -v -tu8 -N8 "$1/global/pg_control" | tr -d ' \n')
+    run_id=$(docker exec "$pg" psql -X -U "${u:-postgres}" -d "${d:-immich}" -tAc 'SELECT system_identifier FROM pg_control_system()' 2>>"$LOG_FILE" | tr -d '[:space:]')
+    [ -n "$run_id" ] && [ "$run_id" = "$disk_id" ] || return 0
+    asset_count "$pg" "${u:-postgres}" "${d:-immich}"
+}
+
+# The user loaded or checked the current database and wants to keep it. Only the
+# marker is removed: no file is moved or deleted.
+restore_keep_current() {
+    local n shown word ans was old=""
+    word=$(t 'giu' 'keep')
+    n=$(restore_measure_photos "$RI_DBDIR")
+    if [ -z "$(restore_db_id "$RI_DBDIR")" ]; then
+        shown=$(t '⚠️  Không đọc được thông tin database này. Có thể nó đã hỏng.' '⚠️  This database could not be read. It may be damaged.')
+    elif [ -z "$n" ]; then
+        shown=$(t '⚠️  Không đo được số ảnh, vì database này chưa chạy hoặc không trả lời.' '⚠️  Photos could not be counted: this database is not running or does not answer.')
+    elif [ "$n" = 0 ]; then
+        shown=$(t '⚠️  Database này KHÔNG có ảnh nào. Nếu bạn từng có ảnh thì đừng giữ nó.' '⚠️  This database holds NO photos. If you had photos, do not keep it.')
+    else
+        shown=$(t "Đo được $n ảnh/video trong database đang chạy." "$n photos/videos counted in the running database.")
+    fi
+    if [ -n "$RI_DBOLD" ] && [ -e "$RI_DBOLD" ]; then
+        old=$(t "Database cũ vẫn được giữ tại:
+$RI_DBOLD" "The old database stays at:
+$RI_DBOLD")
+    elif [ -n "$RI_DBOLD" ]; then
+        old=$(t '⚠️  Không thấy database cũ. Có thể ổ chứa nó chưa được gắn.' '⚠️  The old database is not found. Its disk may not be attached.')
+    fi
+    ans=$(whiptail --backtitle "$BACKTITLE" --title "$(t 'GIỮ DATABASE HIỆN TẠI' 'KEEP THE CURRENT DATABASE')" --inputbox "$(t "Database hiện tại:
+$RI_DBDIR
+
+$shown
+
+$old
+
+Gõ  $word  để dùng database hiện tại từ nay về sau:" \
+        "Current database:
+$RI_DBDIR
+
+$shown
+
+$old
+
+Type  $word  to use the current database from now on:")" 20 78 3>&1 1>&2 2>&3) || return 1
+    ans="${ans//[[:space:]]/}"
+    if [ "${ans,,}" != "$word" ]; then
+        msg "$(t 'Chữ gõ vào không khớp. Chưa thay đổi gì.' 'The word does not match. Nothing changed.')" 8 60
+        return 1
+    fi
+    # The answer may come much later: the database must still be there.
+    if [ ! -f "$RI_DBDIR/PG_VERSION" ] || ! restore_expected_mount_ok "$RI_DBDIR"; then
+        msg "$(t 'Database hiện tại không còn ở đó. Chưa thay đổi gì.' 'The current database is no longer there. Nothing changed.')" 9 66
+        return 1
+    fi
+    was=$(state_get RESTORE_DBID)
+    restore_unmark || {
+        msg "$(t 'Không ghi được trạng thái (ổ đầy?). Chưa thay đổi gì.' 'Could not write the state (disk full?). Nothing changed.')" 9 66
+        return 1
+    }
+    [ -n "$was" ] && [ "$(restore_db_id "$RI_DBDIR")" = "$was" ] || restore_end_update
+    log "RESTORE: user kept the current database: $RI_DBDIR photos=${n:-unknown} old=${RI_DBOLD:-none}"
+    msg "$(t "Từ nay dùng database hiện tại. Không có gì bị xoá.
+
+$old
+
+Nếu Immich chưa chạy, hãy mở Sửa lỗi một lần nữa." \
+        "The current database is used from now on. Nothing was deleted.
+
+$old
+
+If Immich is not running, open Repair once more.")" 15 78
 }
 
 # Offered by Repair. Nothing is deleted: the unfinished database is renamed.
 restore_recover_interrupted() {
-    if [ -z "$RI_DBOLD" ]; then
-        msg "$(t 'Lần khôi phục vào ổ mới bị ngắt giữa chừng. Không có database cũ để quay lại.
+    local have_old=false have_cur=false have_cfg=false c text
+    if ! restore_expected_mount_ok "$RI_DBDIR"; then
+        msg "$(t "Ổ đĩa chứa database CHƯA được gắn. Chưa thay đổi gì.
+
+$RI_DBDIR
+
+Hãy gắn ổ (hoặc khởi động lại máy), rồi mở lại Sửa lỗi." \
+                 "The disk holding the database is NOT mounted. Nothing changed.
+
+$RI_DBDIR
+
+Attach the disk (or restart the machine), then open Repair again.")" 14 78
+        return 1
+    fi
+    ensure_docker_running || { restore_docker_down_msg "$RI_DBOLD"; return 1; }
+    [ -n "$RI_DBOLD" ] && [ -f "$RI_DBOLD/PG_VERSION" ] && have_old=true
+    [ -f "$RI_DBDIR/PG_VERSION" ] && have_cur=true
+    [ -f "$RI_RBDIR/.env" ] && [ -f "$RI_RBDIR/docker-compose.yml" ] && have_cfg=true
+
+    if [ "$have_cur" != true ] && [ -z "$RI_DBOLD" ]; then
+        msg "$(t 'Lần khôi phục vào ổ mới chưa xong. Không có database cũ để quay lại.
 
 Hãy vào Sao lưu & khôi phục và chạy lại Khôi phục.' \
-                 'A restore onto a new disk was interrupted. There is no old database to return to.
+                 'A restore onto a new disk is not finished. There is no old database to return to.
 
 Open Backup & restore and run Restore again.')" 12 76
         return 1
     fi
-    if [ ! -f "$RI_DBOLD/PG_VERSION" ] || [ ! -f "$RI_RBDIR/.env" ] || [ ! -f "$RI_RBDIR/docker-compose.yml" ]; then
+    if [ "$have_cur" != true ] && { [ "$have_old" != true ] || [ "$have_cfg" != true ]; }; then
         clear
         restore_fatal "$RI_DBDIR" "$RI_DBOLD" "$RI_RBDIR" "$(t 'thiếu bản chụp cấu hình hoặc database cũ' 'the config snapshot or the old database is missing')"
         pause_return; return 1
     fi
-    ask "$(t "Lần KHÔI PHỤC trước bị ngắt giữa chừng.
 
-Database trước khi khôi phục vẫn còn nguyên tại:
+    if [ "$have_cur" = true ]; then
+        local -a items=()
+        if [ "$have_old" = true ]; then
+            text=$(t "Lần KHÔI PHỤC trước bị ngắt giữa chừng.
+
+Database trước khi khôi phục vẫn còn tại:
+$RI_DBOLD" "A previous RESTORE was interrupted.
+
+The database from before the restore is still at:
+$RI_DBOLD")
+            items=("1" "$(t 'Quay lại database trước khi khôi phục (nên chọn)' 'Return to the database from before the restore (recommended)')")
+        elif [ -n "$RI_DBOLD" ]; then
+            text=$(t "Lần KHÔI PHỤC trước bị ngắt giữa chừng.
+
+⚠️  Không thấy database cũ. Có thể ổ chứa nó chưa được gắn:
+$RI_DBOLD" "A previous RESTORE was interrupted.
+
+⚠️  The old database is not found. Its disk may not be attached:
+$RI_DBOLD")
+        else
+            text=$(t "Lần khôi phục vào ổ mới chưa xong. Không có database cũ để quay lại.
+
+Nên làm: vào Sao lưu & khôi phục và chạy lại Khôi phục." \
+                     "A restore onto a new disk is not finished. There is no old database to return to.
+
+Recommended: open Backup & restore and run Restore again.")
+        fi
+        items+=("2" "$(t 'Giữ database hiện tại (chỉ khi bạn đã tự nạp xong)' 'Keep the current database (only if you finished loading it)')" \
+                "0" "$(t 'Chưa làm gì, quay lại menu' 'Do nothing, back to the menu')")
+        c=$(whiptail --backtitle "$BACKTITLE" --title "$(t 'KHÔI PHỤC DỞ DANG' 'UNFINISHED RESTORE')" --menu "$text
+
+$(t 'Không lựa chọn nào xoá dữ liệu.' 'None of the choices deletes data.')" 20 80 3 "${items[@]}" 3>&1 1>&2 2>&3) || return 1
+        case "$c" in
+            1) [ "$have_old" = true ] || return 1 ;;
+            2) restore_keep_current; return ;;
+            *) return 1 ;;
+        esac
+    elif [ "$RI_MARKED" = true ]; then
+        ask "$(t "Lần KHÔI PHỤC trước bị ngắt giữa chừng.
+
+Database trước khi khôi phục vẫn còn tại:
 $RI_DBOLD
 
 Quay lại database đó và khởi động Immich?
 (Không xoá gì: phần khôi phục dở được đổi tên và giữ lại.)" \
-            "A previous RESTORE was interrupted.
+                "A previous RESTORE was interrupted.
 
-The database from before the restore is still intact at:
+The database from before the restore is still at:
 $RI_DBOLD
 
 Return to it and start Immich?
 (Nothing is deleted: the unfinished database is renamed and kept.)")" 17 80 || return 1
+    else
+        # No marker: the copy may be a leftover of a much older restore.
+        ask "$(t "Thư mục database đang TRỐNG:
+$RI_DBDIR
+
+Có một bản database được cất riêng, ngày: $(restore_copy_date "$RI_DBOLD")
+$RI_DBOLD
+
+Không rõ đây có phải bản mới nhất của bạn không. Ảnh thêm sau ngày đó có thể không hiện trong Immich, nhưng file ảnh vẫn còn trên ổ.
+
+Dùng bản này và khởi động Immich? (Không xoá gì.)" \
+                "The database folder is EMPTY:
+$RI_DBDIR
+
+A database copy was set aside on: $(restore_copy_date "$RI_DBOLD")
+$RI_DBOLD
+
+It is not known whether this is your latest one. Photos added after that date may not appear in Immich, but the photo files are still on the disk.
+
+Use this copy and start Immich? (Nothing is deleted.)")" 20 80 || return 1
+    fi
     clear
+    if [ "$have_cfg" != true ]; then
+        restore_fatal "$RI_DBDIR" "$RI_DBOLD" "$RI_RBDIR" "$(t 'thiếu bản chụp cấu hình' 'the config snapshot is missing')"
+        pause_return; return 1
+    fi
     restore_rollback "$RI_DBDIR" "$RI_DBOLD" "$RI_RBDIR" "$(date +%Y%m%d-%H%M%S)" "$(get_current_port "$APP_DIR")"
     pause_return
 }
@@ -2782,8 +3025,13 @@ Quit and reopen it inside tmux (which survives disconnects):
 After a disconnect, log in again and type:  tmux attach -t izz")" 19 78
         return 1
     fi
-    # A disaster-recovery restore (no old database) may simply be run again.
-    if restore_interrupted && [ -n "$RI_DBOLD" ]; then refuse_if_restore_interrupted; return 1; fi
+    # An unfinished restore onto a new disk (no old database) may simply be run
+    # again. What it left behind is NOT an old database worth returning to.
+    local unfinished="" unfinished_moves=false
+    if restore_interrupted; then
+        if [ -n "$RI_DBOLD" ]; then refuse_if_restore_interrupted; return 1; fi
+        unfinished="$RI_DBDIR"
+    fi
     restore_list_sets
     [ ${#RS_ITEMS[@]} -eq 0 ] && { msg "$(t 'Không có bộ sao lưu hợp lệ nào' 'No valid backup set found')" 8 64; return; }
 
@@ -2810,9 +3058,20 @@ After a disconnect, log in again and type:  tmux attach -t izz")" 19 78
     if validate_restore_data_path db "$cur_db"; then
         dbdir="$VALID_PATH"; db_had_data="$RESTORE_PATH_HAS_DATA"
         restore_expected_mount_ok "$dbdir" || ok=false
-        if [ "$db_had_data" = true ]; then say_ok "$(t 'Database hiện tại được nhận dạng an toàn' 'Existing database was positively identified'): $dbdir"
+        if [ "$db_had_data" = true ] && [ "$unfinished" = "$dbdir" ]; then
+            db_had_data=false; unfinished_moves=true
+            say_warn "$(t 'Database dở của lần khôi phục trước sẽ được đổi tên và giữ lại' 'The unfinished database of the previous restore will be renamed and kept'): $dbdir"
+        elif [ "$db_had_data" = true ]; then say_ok "$(t 'Database hiện tại được nhận dạng an toàn' 'Existing database was positively identified'): $dbdir"
         else say_warn "$(t 'Đích database mới/trống — chế độ disaster recovery' 'Database target is new/empty — disaster-recovery mode'): $dbdir"; fi
-    else ok=false; fi
+    else
+        ok=false
+        # Cut off before PostgreSQL wrote PG_VERSION: the folder is ours, but it
+        # does not look like a database, so the check above refuses it.
+        if [ -n "$unfinished" ] && [ "$unfinished" = "${cur_db%/}" ] && [ -d "$unfinished" ] && [ ! -f "$unfinished/PG_VERSION" ]; then
+            say_info "$(t 'Đây là phần dở của lần khôi phục trước. Đổi tên nó rồi chạy lại Khôi phục:' 'This was left by the previous restore. Rename it, then run Restore again:')"
+            echo "  1) sudo mv -T '$unfinished' '$(restore_aside_name "$unfinished" "$(date +%Y%m%d-%H%M%S)")'"
+        fi
+    fi
 
     if [ "$ok" = true ] && [ "$db_had_data" != true ]; then
         disaster_recovery_runtime_ok || ok=false
@@ -2939,10 +3198,16 @@ After a disconnect, log in again and type:  tmux attach -t izz")" 19 78
     fi
     pause_return
 
+    local note=""
+    [ "$unfinished_moves" = true ] && note=$(t "
+• Database dở của lần khôi phục trước được đổi tên và giữ lại. Nó không
+  phải database cũ: nếu lần này lỗi, KHÔNG có database cũ để quay lại." "
+• The unfinished database of the previous restore is renamed and kept. It
+  is not an old database: if this fails, there is NONE to return to.")
     confirm_danger "$(t "Sẽ khôi phục bộ sao lưu: $(basename "$set")
 
 • Nếu database hiện tại tồn tại, nó được CHUYỂN sang thư mục dự phòng.
-  Nếu đích đang trống, database mới được tạo cho disaster recovery.
+  Nếu đích đang trống, database mới được tạo cho disaster recovery.${note}
 • .env/base Compose lấy từ bộ sao lưu để mật khẩu DB khớp; các override
   phần cứng hiện tại (COMPOSE_FILE) được giữ có chủ đích.
 • Thư viện ảnh được đồng bộ THÊM từ bản sao lưu.
@@ -2954,7 +3219,7 @@ sao lưu đang chạy có thể thiếu file." \
                         "About to restore backup set: $(basename "$set")
 
 • If a current database exists, it is MOVED to a rollback folder.
-  If the target is empty, a new database is created for disaster recovery.
+  If the target is empty, a new database is created for disaster recovery.${note}
 • .env/base Compose come from the set so the DB password matches; this
   host's current hardware overrides (COMPOSE_FILE) are intentionally kept.
 • The library is ADDITIVELY synced from the backup.
@@ -2999,41 +3264,50 @@ file.")" "$(t 'khoiphuc' 'restore')" || return
 
     dbold=""
     [ "$db_had_data" = true ] && dbold="${dbdir}.rollback-${ts}"
+    # Restore onto a new disk: re-check the destination before the first write so
+    # a concurrent file cannot be overwritten. Nothing of ours is there yet, so
+    # the marker (if any) stays exactly as it was.
+    if [ "$db_had_data" != true ] && [ "$unfinished_moves" != true ] && [ -e "$dbdir" ] && [ -n "$(ls -A "$dbdir")" ]; then
+        say_bad "$(t 'Đích database không còn trống. Dừng trước khi ghi dữ liệu, Immich đang dừng' 'Database target is no longer empty. Stopped before writing data, Immich is stopped')"
+        pause_return; return 1
+    fi
     if ! restore_mark "$dbdir" "$dbold" "$rbdir"; then
-        say_bad "$(t 'Không ghi được dấu phục hồi — chưa thay đổi gì, khởi động lại Immich' 'Could not write the recovery marker — nothing changed, starting Immich again')"
-        docker compose up -d >>"$LOG_FILE" 2>&1; pause_return; return 1
+        if [ "$db_had_data" = true ]; then
+            say_bad "$(t 'Không ghi được dấu phục hồi. Chưa thay đổi gì, khởi động lại Immich' 'Could not write the recovery marker. Nothing changed, starting Immich again')"
+            docker compose up -d >>"$LOG_FILE" 2>&1
+            verify_immich "$APP_DIR" "$port"
+        else
+            # No verified database here: starting would create an empty one.
+            say_bad "$(t 'Không ghi được dấu phục hồi (ổ đầy?). Chưa thay đổi gì, Immich đang dừng' 'Could not write the recovery marker (disk full?). Nothing changed, Immich is stopped')"
+        fi
+        pause_return; return 1
     fi
     if [ "$db_had_data" = true ]; then
-        if ! { mv "$dbdir" "$dbold" && [ -f "$dbold/PG_VERSION" ]; }; then
-            say_bad "$(t 'Không chuyển được database cũ — không thay đổi gì' 'Could not move the old database — nothing changed')"
-            [ -d "$dbold" ] && [ ! -e "$dbdir" ] && mv "$dbold" "$dbdir"
-            [ -f "$dbdir/PG_VERSION" ] && restore_unmark
-            docker compose up -d; pause_return; return
+        if ! { mv -T "$dbdir" "$dbold" && [ -f "$dbold/PG_VERSION" ] && [ ! -e "$dbdir" ]; }; then
+            say_bad "$(t 'Không chuyển được database cũ, đang trả lại như trước' 'Could not move the old database, putting things back')"
+            restore_undo_move "$dbdir" "$dbold" "$rbdir" "$port"
+            pause_return; return 1
         fi
         if ! mkdir -p "$dbdir" \
-           || ! chown --reference="$dbold" "$dbdir" 2>/dev/null \
-           || ! chmod --reference="$dbold" "$dbdir" 2>/dev/null; then
-            say_bad "$(t 'Không tạo được thư mục database mới với quyền sở hữu cũ — hoàn tác' \
-                         'Could not create the new database directory with the original ownership — rolling back')"
-            [ -d "$dbdir" ] && rmdir "$dbdir" 2>/dev/null || true
-            mv "$dbold" "$dbdir" 2>/dev/null || true
-            [ -f "$dbdir/PG_VERSION" ] || { restore_fatal "$dbdir" "$dbold" "$rbdir" "mv original-db"; pause_return; return 1; }
-            restore_unmark
-            docker compose up -d >/dev/null 2>&1 || true
-            pause_return; return
+           || ! chown --reference="$dbold" "$dbdir" \
+           || ! chmod --reference="$dbold" "$dbdir"; then
+            say_bad "$(t 'Không tạo được thư mục database mới với quyền sở hữu cũ, đang trả lại như trước' \
+                         'Could not create the new database directory with the original ownership, putting things back')"
+            restore_undo_move "$dbdir" "$dbold" "$rbdir" "$port"
+            pause_return; return 1
         fi
         say_ok "$(t 'Database cũ giữ tại' 'Old database kept at'): $dbold"
     else
-        # Disaster recovery: there is no original DB to move. Re-check the
-        # destination immediately before creation so a concurrent file cannot
-        # be overwritten.
-        if [ -e "$dbdir" ] && [ -n "$(ls -A "$dbdir" 2>/dev/null)" ]; then
-            say_bad "$(t 'Đích database không còn trống — dừng trước khi ghi dữ liệu' 'Database target is no longer empty — stopping before writing data')"
-            restore_unmark
-            pause_return; return
+        if [ "$unfinished_moves" = true ]; then
+            local aside; aside=$(restore_aside_name "$dbdir" "$ts")
+            if ! { mv -T "$dbdir" "$aside" && [ -e "$aside" ] && [ ! -e "$dbdir" ]; }; then
+                say_bad "$(t 'Không đổi tên được database dở. Immich đang dừng, chưa nạp gì' 'Could not rename the unfinished database. Immich is stopped, nothing was loaded')"
+                pause_return; return 1
+            fi
+            say_info "$(t 'Database dở của lần trước được giữ tại' 'The previous unfinished database is kept at'): $aside"
         fi
-        mkdir -p "$dbdir" || { say_bad "mkdir $dbdir"; pause_return; return; }
-        chmod 700 "$dbdir" 2>/dev/null || true
+        mkdir -p "$dbdir" || { say_bad "mkdir $dbdir"; pause_return; return 1; }
+        chmod 700 "$dbdir" || say_warn "chmod 700 $dbdir"
         say_ok "$(t 'Đã tạo đích database mới cho disaster recovery' 'Created a new database target for disaster recovery'): $dbdir"
     fi
 
@@ -3133,14 +3407,8 @@ Keep the restored database? (No = roll back)')" 12 76 || restore_ok=false
     fi
 
     if [ "$restore_ok" = true ]; then
-        restore_unmark || say_warn "$(t 'Khôi phục xong nhưng không xoá được dấu phục hồi' 'Restore finished but the recovery marker could not be cleared')"
-        # Going back to a backup ends any unverified Update. Keeping its marker
-        # would make Repair pin the newer target and upgrade the database again.
-        if [ "$(state_get UPDATE_IN_PROGRESS)" = "1" ]; then
-            state_write_pairs UPDATE_IN_PROGRESS "" UPDATE_STAGE "" UPDATE_FROM_VERSION "" \
-                              UPDATE_TARGET_VERSION "" UPDATE_BACKUP_SET "" \
-                || say_warn "$(t 'Không xoá được dấu Update cũ — đừng chạy Sửa lỗi trước khi kiểm tra' 'Could not clear the old Update marker — check before running Repair')"
-        fi
+        restore_unmark || say_warn "$(t 'Khôi phục xong nhưng không xoá được dấu phục hồi (ổ đầy?). Dọn ổ, rồi vào Sửa lỗi và chọn Giữ database hiện tại' 'Restore finished but the recovery marker could not be cleared (disk full?). Free some space, then open Repair and choose Keep the current database')"
+        restore_end_update
         if [ -n "$dbold" ]; then
             msg "$(t "✅ KHÔI PHỤC THÀNH CÔNG (đã xác minh)
 
@@ -3168,6 +3436,7 @@ Data was restored to the new target at http://localhost:${port}.")" 12 76
         fi
         pause_return; return
     fi
+    say_bad "$(t 'KHÔI PHỤC THẤT BẠI' 'RESTORE FAILED')"
     restore_rollback "$dbdir" "$dbold" "$rbdir" "$ts" "$port"
     pause_return
 }
@@ -6018,64 +6287,199 @@ asset_count() {  # asset_count <pg_cid> <user> <db>
     return 0
 }
 
+# A free name for an unfinished database. Never an existing one: mv would put
+# the database INSIDE that directory instead of renaming it.
+restore_aside_name() {  # restore_aside_name <dbdir> <timestamp>
+    local base="$1.failed-$2" n=1 name
+    name="$base"
+    while [ -e "$name" ] || [ -L "$name" ]; do n=$((n + 1)); name="${base}-${n}"; done
+    printf '%s' "$name"
+}
+
+# The tool gives up: say why and print commands the user can run by hand. They
+# must be right for what is on the disk NOW, and none of them may start Immich
+# unless the old database has been put back before it.
 restore_fatal() {
-    local dbdir="$1" dbold="$2" rbdir="$3" why="$4"
-    say_bad "$(t "HOÀN TÁC DỪNG LẠI ($why) — KHÔNG khởi động dịch vụ để tránh tạo database trống" \
-                 "ROLLBACK STOPPED ($why) — services NOT started to avoid creating an empty database")"
-    echo ""
-    echo "$(t 'Khôi phục thủ công:' 'Manual recovery:')"
-    [ -n "$dbold" ] && echo "  sudo mv '$dbold' '$dbdir'"
-    echo "  sudo cp -p '$rbdir/.env' '$rbdir/docker-compose.yml' '${APP_DIR}/'"
-    echo "  cd '${APP_DIR}' && sudo docker compose up -d"
+    local dbdir="$1" dbold="$2" rbdir="$3" why="$4" i
+    local -a cmds=()
+    say_bad "$(t "HOÀN TÁC DỪNG LẠI ($why). KHÔNG khởi động Immich để tránh tạo database trống" \
+                 "ROLLBACK STOPPED ($why). Immich is NOT started, to avoid creating an empty database")"
     log "RESTORE ROLLBACK FATAL: $why dbdir=$dbdir dbold=$dbold rbdir=$rbdir"
+    echo ""
+    if [ -z "$dbold" ]; then
+        echo "$(t 'Không có database cũ để quay lại. Hãy vào Sao lưu & khôi phục và chạy lại Khôi phục.' \
+                  'There is no old database to return to. Open Backup & restore and run Restore again.')"
+        echo "$(t 'Đừng tự khởi động Immich trước khi khôi phục xong.' 'Do not start Immich yourself before the restore is finished.')"
+        return 0
+    fi
+    if [ ! -f "$dbold/PG_VERSION" ]; then
+        echo "$(t 'Không thấy database cũ tại:' 'The old database is not found at:')"
+        echo "  $dbold"
+        echo "$(t 'Thường là do ổ đĩa chưa được gắn. Hãy gắn ổ hoặc khởi động lại máy, rồi mở lại Sửa lỗi.' \
+                  'Usually its disk is not attached. Attach the disk or restart the machine, then open Repair again.')"
+        echo "$(t 'Đừng tự khởi động Immich và đừng tạo tài khoản mới.' 'Do not start Immich yourself and do not create a new account.')"
+        return 0
+    fi
+    cmds+=("cd '$APP_DIR'")
+    if [ -f "$rbdir/.env" ] && [ -f "$rbdir/docker-compose.yml" ]; then
+        cmds+=("sudo cp -p '$rbdir/.env' '$rbdir/docker-compose.yml' '$APP_DIR/'")
+    else
+        echo "$(t '⚠️  Không còn bản chụp cấu hình cũ. Mật khẩu và phiên bản trong .env có thể không khớp database cũ: hãy kiểm tra trước lệnh cuối.' \
+                  '⚠️  The old config snapshot is missing. The password and version in .env may not match the old database: check them before the last command.')"
+    fi
+    cmds+=("sudo docker compose down")
+    [ -e "$dbdir" ] && cmds+=("sudo mv -T '$dbdir' '$(restore_aside_name "$dbdir" "$(date +%Y%m%d-%H%M%S)")'")
+    cmds+=("sudo mv -T '$dbold' '$dbdir'" "sudo docker compose up -d")
+    echo "$(t 'Khôi phục thủ công: chạy lần lượt TỪNG lệnh (không gõ số thứ tự). Lệnh nào báo lỗi thì DỪNG, đừng chạy lệnh sau.' \
+              'Manual recovery: run the commands ONE BY ONE (without the numbers). If one fails, STOP and do not run the next.')"
+    for i in "${!cmds[@]}"; do printf '  %d) %s\n' "$((i + 1))" "${cmds[$i]}"; done
+}
+
+restore_docker_down_msg() {  # restore_docker_down_msg <dbold>
+    local old=""
+    [ -n "$1" ] && old=$(t "
+Database cũ vẫn ở tại:
+$1
+" "
+The old database is still at:
+$1
+")
+    log "RESTORE: Docker could not be started, rollback postponed, dbold=${1:-none}"
+    msg "$(t "Docker không khởi động được, nên công cụ DỪNG ở đây. Không database nào bị di chuyển.
+$old
+Hãy khởi động lại máy, rồi mở Sửa lỗi. Xem lỗi Docker:
+journalctl -u docker -n 50" \
+             "Docker could not be started, so the tool STOPS here. No database was moved.
+$old
+Restart the machine, then open Repair. Docker's own error:
+journalctl -u docker -n 50")" 17 78
+}
+
+restore_put_config_back() {  # restore_put_config_back <rbdir>
+    cp -p "$1/.env" "$1/docker-compose.yml" "${APP_DIR}/" \
+        && cmp -s "$1/.env" "${APP_DIR}/.env" && cmp -s "$1/docker-compose.yml" "${APP_DIR}/docker-compose.yml" || return 1
+    if [ -f "$1/${HWACCEL_FILE}" ] && ! cp -p "$1/${HWACCEL_FILE}" "${APP_DIR}/"; then
+        say_warn "$(t 'Không chép lại được cấu hình tăng tốc phần cứng' 'Could not copy the hardware acceleration config back'): ${HWACCEL_FILE}"
+    fi
+    return 0
+}
+
+# Move <dbold> to <dbdir> and prove that this very database arrived. mv -T never
+# nests: it fails when <dbdir> is a directory with anything in it.
+restore_put_db_back() {  # restore_put_db_back <dbdir> <dbold>
+    local id; id=$(restore_db_id "$2")
+    [ -f "$2/PG_VERSION" ] && mv -T "$2" "$1" \
+        && [ ! -e "$2" ] && [ -f "$1/PG_VERSION" ] && [ "$(restore_db_id "$1")" = "$id" ]
+}
+
+# The restore stopped right around the first move, with the original config still
+# in place and nothing loaded. Start Immich only on the original database.
+restore_undo_move() {  # restore_undo_move <dbdir> <dbold> <rbdir> <port>
+    if [ -e "$2" ]; then
+        restore_put_db_back "$1" "$2" || { restore_fatal "$1" "$2" "$3" "mv original-db"; return 1; }
+    elif [ ! -f "$1/PG_VERSION" ]; then
+        restore_fatal "$1" "$2" "$3" "mv original-db"; return 1
+    fi
+    restore_unmark || say_warn "$(t 'Không xoá được dấu phục hồi (ổ đầy?)' 'The recovery marker could not be cleared (disk full?)')"
+    say_ok "$(t 'Database cũ ở đúng chỗ' 'The old database is in place'): $1"
+    (cd "$APP_DIR" && docker compose up -d) >>"$LOG_FILE" 2>&1
+    verify_immich "$APP_DIR" "$4"
 }
 
 # Put the pre-restore state back. Every step must succeed before the next may
 # run; services are NEVER started unless the original database is back in
 # place — otherwise PostgreSQL would initialise an EMPTY database there.
 restore_rollback() {
-    local dbdir="$1" dbold="$2" rbdir="$3" ts="$4" port="$5" pg
-    say_bad "$(t 'KHÔI PHỤC THẤT BẠI — đang quay về trạng thái trước đó' 'RESTORE FAILED — returning to the previous state')"
+    local dbdir="$1" dbold="$2" rbdir="$3" ts="$4" port="$5" pg marked=false aside="" f kept
+    [ "$(state_get RESTORE_IN_PROGRESS)" = "1" ] && [ "$(state_get RESTORE_DBOLD)" = "$dbold" ] && marked=true
+    say_info "$(t 'Đang dọn phần khôi phục dở và trả lại trạng thái trước đó...' 'Setting the unfinished restore aside and returning to the previous state...')"
+
+    # Everything that can be checked is checked before anything is moved.
+    ensure_docker_running || { restore_docker_down_msg "$dbold"; return 1; }
+    if ! restore_expected_mount_ok "$dbdir"; then
+        msg "$(t 'Ổ đĩa chứa database CHƯA được gắn. Chưa di chuyển gì. Gắn ổ rồi mở Sửa lỗi.' \
+                 'The disk holding the database is NOT mounted. Nothing was moved. Attach it, then open Repair.')" 10 78
+        return 1
+    fi
+    if [ -n "$dbold" ] && [ ! -f "$dbold/PG_VERSION" ]; then
+        restore_fatal "$dbdir" "$dbold" "$rbdir" "$(t 'không thấy database cũ' 'the old database is not found')"; return 1
+    fi
+    # The config in use now may be the only copy of a later password or path.
+    kept="${rbdir}/replaced-${ts}"
+    for f in .env docker-compose.yml; do
+        [ -f "${APP_DIR}/$f" ] || continue
+        if ! { mkdir -p "$kept" && cp -p "${APP_DIR}/$f" "$kept/" && cmp -s "${APP_DIR}/$f" "$kept/$f"; }; then
+            restore_fatal "$dbdir" "$dbold" "$rbdir" "$(t 'không cất được cấu hình hiện tại, ổ đầy?' 'the current config could not be saved, disk full?')"; return 1
+        fi
+    done
+
     pg=$(svc_cid_all database immich_postgres)
-    if ! (cd "$APP_DIR" && docker compose down >/dev/null 2>&1) || ! docker info >/dev/null 2>&1; then
+    if ! (cd "$APP_DIR" && docker compose down) >>"$LOG_FILE" 2>&1; then
+        # The Compose file taken from the backup set may be the broken part: the
+        # previous one was valid, and it names the same project.
+        if ! restore_put_config_back "$rbdir" || ! (cd "$APP_DIR" && docker compose down) >>"$LOG_FILE" 2>&1; then
+            restore_fatal "$dbdir" "$dbold" "$rbdir" "$(t 'không dừng được Immich' 'Immich could not be stopped')"; return 1
+        fi
+    fi
+    if ! docker info >/dev/null 2>&1; then
         restore_fatal "$dbdir" "$dbold" "$rbdir" "$(t 'không chứng minh được Docker/Postgres đã dừng' 'could not prove Docker/Postgres stopped')"; return 1
     fi
     if [ -n "$pg" ] && docker inspect "$pg" >/dev/null 2>&1 \
        && [ "$(docker inspect -f '{{.State.Running}}' "$pg" 2>/dev/null)" = "true" ]; then
         restore_fatal "$dbdir" "$dbold" "$rbdir" "$(t 'Postgres vẫn chạy sau khi dừng' 'Postgres still running after stop')"; return 1
     fi
-    if [ -e "$dbdir" ]; then
-        mv "$dbdir" "${dbdir}.failed-${ts}" || { restore_fatal "$dbdir" "$dbold" "$rbdir" "mv failed-db"; return 1; }
-        say_info "$(t 'Database hỏng được giữ lại để kiểm tra tại' 'Failed database kept for inspection at'): ${dbdir}.failed-${ts}"
+    # rmdir only ever removes an EMPTY directory; anything else is renamed.
+    if [ -e "$dbdir" ] && ! rmdir "$dbdir" 2>/dev/null; then
+        aside=$(restore_aside_name "$dbdir" "$ts")
+        if ! { mv -T "$dbdir" "$aside" && [ -e "$aside" ] && [ ! -e "$dbdir" ]; }; then
+            restore_fatal "$dbdir" "$dbold" "$rbdir" "mv failed-db"; return 1
+        fi
+        say_info "$(t 'Phần khôi phục dở được giữ tại' 'The unfinished database is kept at'): $aside"
     fi
 
-    if ! { cp -p "$rbdir/.env" "$rbdir/docker-compose.yml" "${APP_DIR}/" \
-           && cmp -s "$rbdir/.env" "${APP_DIR}/.env" && cmp -s "$rbdir/docker-compose.yml" "${APP_DIR}/docker-compose.yml"; }; then
+    if ! restore_put_config_back "$rbdir"; then
         restore_fatal "$dbdir" "$dbold" "$rbdir" "config"; return 1
     fi
-    if [ -f "$rbdir/${HWACCEL_FILE}" ]; then cp -p "$rbdir/${HWACCEL_FILE}" "${APP_DIR}/"; fi
     say_ok "$(t 'Cấu hình cũ đã được khôi phục' 'Previous configuration restored')"
 
     if [ -z "$dbold" ]; then
-        # Disaster recovery started with no original database. There is nothing
-        # safe to restart after a failed restore, so preserve the failed DB for
-        # inspection and leave services stopped.
-        restore_unmark
-        msg "$(t 'Disaster recovery thất bại. Không có database cũ để quay lại; cấu hình đã được phục hồi và dịch vụ được giữ ở trạng thái dừng.' \
-                 'Disaster recovery failed. There was no original database to restore; configuration was restored and services were left stopped.')" 11 78
+        # There was no original database. The marker STAYS: without it, Repair
+        # would start PostgreSQL on an empty folder and all would look fine.
+        [ -n "$aside" ] && aside=$(t "
+Phần nạp dở được giữ tại:
+$aside
+" "
+The unfinished part is kept at:
+$aside
+")
+        msg "$(t "Khôi phục vào ổ mới CHƯA thành công. Không có database cũ để quay lại, nên Immich đang DỪNG.
+$aside
+Hãy vào Sao lưu & khôi phục và chạy lại Khôi phục (có thể chọn bộ sao lưu khác)." \
+                 "The restore onto the new disk did NOT succeed. There is no old database to return to, so Immich is STOPPED.
+$aside
+Open Backup & restore and run Restore again (you may pick another backup set).")" 16 78
         return 1
     fi
 
-    if ! { mv "$dbold" "$dbdir" && [ -f "$dbdir/PG_VERSION" ]; }; then
+    if ! restore_put_db_back "$dbdir" "$dbold"; then
         restore_fatal "$dbdir" "$dbold" "$rbdir" "mv original-db"; return 1
     fi
-    say_ok "$(t 'Database gốc đã về đúng chỗ' 'Original database is back in place')"
-    restore_unmark
-    (cd "$APP_DIR" && docker compose up -d)
-    firewall_sync_after_compose || true
+    say_ok "$(t 'Database đã về đúng chỗ' 'The database is back in place'): $dbdir"
+    restore_unmark || say_warn "$(t 'Không xoá được dấu phục hồi (ổ đầy?)' 'The recovery marker could not be cleared (disk full?)')"
+    (cd "$APP_DIR" && docker compose up -d) 2>&1 | tee -a "$LOG_FILE"
+    firewall_sync_after_compose || log "firewall sync after the rollback failed (the user was told)"
     if verify_immich "$APP_DIR" "$port"; then
-        msg "$(t 'Đã quay về trạng thái trước khi khôi phục. Hệ thống hoạt động như cũ.' \
-                 'Returned to the pre-restore state. The system works as before.')" 9 72
+        if [ "$marked" = true ]; then
+            msg "$(t 'Đã quay về trạng thái trước khi khôi phục. Hệ thống hoạt động như cũ.' \
+                     'Returned to the pre-restore state. The system works as before.')" 9 72
+        else
+            msg "$(t "Immich đang chạy với bản database cất ngày $(restore_copy_date "$dbold").
+
+Hãy mở Immich và xem ảnh có đủ không. Ảnh thêm sau ngày đó có thể không hiện, nhưng file ảnh vẫn còn trên ổ." \
+                     "Immich is running with the database copy set aside on $(restore_copy_date "$dbold").
+
+Open Immich and check that your photos are there. Photos added after that date may not appear, but the files are still on the disk.")" 13 76
+        fi
     else
         msg "$(t "Database và cấu hình cũ đã về đúng chỗ nhưng Immich chưa xác minh được.
 Xem: cd $APP_DIR && docker compose logs --tail 50" \
