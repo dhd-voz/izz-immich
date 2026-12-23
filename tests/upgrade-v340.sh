@@ -73,10 +73,18 @@ originals() { local id; for id in $(curl -sf "$B/search/metadata" -H "x-api-key:
 sums() { (cd "$W" && find "$@" -name '*.jpg' -exec sha256sum {} + | cut -d' ' -f1 | sort); }
 mk first 12; upload first
 is "photos uploaded" "$(total)" 12
-truncate -s 3G "$W/bk.img"; mkfs.ext4 -q "$W/bk.img"; mkdir -p /mnt/immich-backup; mount -o loop "$W/bk.img" /mnt/immich-backup || bad "mount"
+truncate -s 40G "$W/bk.img"; mkfs.ext4 -q "$W/bk.img"; mkdir -p /mnt/immich-backup; mount -o loop "$W/bk.img" /mnt/immich-backup || bad "mount"
 U=$(findmnt -no UUID /mnt/immich-backup)
 drive "" "state_set BACKUP_UUID $U; write_backup_script /opt/immich-app $U && backup_install_units && systemctl daemon-reload && systemctl enable --now izz-immich-backup.timer; echo RC=\$?"
 grep -q RC=0 "$W/out" || bad "backup setup"
+# A backup that really works, before item 8 is touched
+drive "" 'backup_run_now; echo RC=$?'; grep -q RC=0 "$W/out" && ok "a backup runs completely" || bad "backup run"
+FIRST_SET=$(ls -1d /mnt/immich-backup/sets/*/ 2>/dev/null | sort | tail -1); FIRST_SET=${FIRST_SET%/}
+[ -s "$FIRST_SET/immich-db.sql.gz" ] && grep -q '^db=ok' "$FIRST_SET/manifest" && grep -q '^library=ok' "$FIRST_SET/manifest" \
+    && grep -q '^config=ok' "$FIRST_SET/manifest" && ok "backup set is complete: $(basename "$FIRST_SET")" || bad "no complete backup set"
+df -BG --output=size,avail /mnt/immich-backup /
+free=$(df -BG --output=avail /mnt/immich-backup | tail -1 | tr -dc '0-9')
+[ "${free:-0}" -ge 20 ] && ok "backup disk has ${free}GB free" || bad "backup disk has only ${free}GB free"
 # What a person has already answered on a machine in daily use
 drive "" 'state_set LANG_UI vi; state_set ACCEPTED_TERMS "$TERMS_VERSION"; state_set QR_DECLINED 1'
 gate "photos and backup"
@@ -94,6 +102,8 @@ downs() { local i; for i in $(seq "$1"); do tmux send-keys -t izz Down; sleep 0.
 menus() {
     await 120 "Chuyển sang chế độ nâng cao" || return
     sleep 1; downs 6; key Enter
+    await 30 "Bạn chắc chắn?" || return
+    key Enter                      # Yes is the focused button
     await 60 "VIỆC THƯỜNG NGÀY" || return
     sleep 1; downs 9; key Enter
     await 90 "Đang chạy: $OLD" || return
@@ -130,6 +140,7 @@ st() { grep -m1 "^$1=" /var/lib/izz-immich/state | cut -d= -f2-; }
 [ -s /var/lib/izz-immich/state ] && [ -z "$(st UPDATE_IN_PROGRESS)" ] && ok "UPDATE_IN_PROGRESS is empty" || bad "UPDATE_IN_PROGRESS='$(st UPDATE_IN_PROGRESS)'"
 is "recorded update" "$(st LAST_UPDATE_TO)" "$NEW"
 SET=$(st LAST_UPDATE_BACKUP_SET); echo "pre-update backup set: $SET"
+[ "$SET" != "$FIRST_SET" ] && ok "the update made its own backup" || bad "the update reused the earlier set"
 m() { grep -m1 "^$1=" "$SET/manifest" | cut -d= -f2-; }
 is "backup set: version before the update" "$(m immich_version)" "$OLD"
 is "backup set: database" "$(m db)" ok; is "backup set: library" "$(m library)" ok; is "backup set: config" "$(m config)" ok
