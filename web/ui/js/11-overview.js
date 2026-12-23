@@ -6,9 +6,8 @@ const App = window.App, S = App.s, t = App.t, T = App.T, esc = App.esc, ic = App
 /* ---------- facts used in several places ---------- */
 const paired = () => !(S.session && S.session.paired === false);
 const installed = () => !!S.status && S.status.installed !== false;
-/* The overview hands its panel to the pairing or the installation page while one of them is due.
-   A page may say that it is not finished yet (holds), so that the end of the installation stays on screen. */
-const guest = () => { const v = App.views; return !paired() ? 'pair' : (S.status && S.status.installed === false) || (v.setup && v.setup.holds && v.setup.holds()) ? 'setup' : null; };
+/* The overview hands its panel to the pairing or the installation page while one of them is due. */
+const guest = () => !paired() ? 'pair' : S.status && S.status.installed === false ? 'setup' : null;
 const guestView = () => App.views[guest()] || null;
 const open = sev => App.issues().filter(i => i.severity === sev);
 const stuck = i => (i.blocked_by || []).some(c => App.issue(c));
@@ -99,9 +98,7 @@ App.region('controls', () => {
   add('again', 'refresh', t('Kiểm tra lại', 'Check again'), 'refresh');
   return `<ul>${c.join('')}</ul>`;
 });
-const start = (action, args) => App.start ? App.start(action, args || {}) : App.toast(t('Phần chạy việc chưa có trong bản này.', 'This build cannot run actions.'));
-App.on('start', a => start(a));
-App.on('fix', code => { const i = App.issue(code); if (i && i.action) start(i.action.id, i.action.args); });
+/* The actions start: and fix: belong to 20-issues.js and 21-jobs.js. */
 App.on('to-page', () => { const p = App.$('#page'); p.scrollIntoView({ block: 'start' }); p.focus({ preventScroll: true }); });
 
 /* ---------- instruments ---------- */
@@ -198,7 +195,7 @@ const PART = {
 };
 function partPanel(p) {
   const st = Scene.state(p);
-  return `<section class="pp"><h2>${st === 'ok' ? t('Không có việc gì cần làm ở đây', 'Nothing to do here') : st === 'off' ? t('Phần này chưa dùng', 'This part is not in use') : st === 'unknown' ? t('Chưa đo được phần này', 'This part could not be measured') : t('Phần này nên xem lại', 'This part deserves a look')}</h2>${PART[p](S.status)}</section>${notes(p)}`;
+  return `<section class="pp"><p class="pname"><b>${esc(Scene.name(p))}</b>${Scene.fact(p) ? ', ' + esc(Scene.fact(p)) : ''}</p><h2>${st === 'ok' ? t('Không có việc gì cần làm ở đây', 'Nothing to do here') : st === 'off' ? t('Phần này chưa dùng', 'This part is not in use') : st === 'unknown' ? t('Chưa đo được phần này', 'This part could not be measured') : t('Phần này nên xem lại', 'This part deserves a look')}</h2>${PART[p](S.status)}</section>${notes(p)}`;
 }
 const back = () => `<button type="button" class="btn line close-sheet" data-a="whole">${ic('close', 20)}${t('Đóng', 'Close')}</button>`;
 
@@ -208,8 +205,9 @@ App.view('home', {
   get part() { const v = guestView(); return (v && v.part) || null; },
   render() {
     const g = guestView(); if (g) return g.render();
-    if (!S.status) return S.offline && App.panelOffline ? App.panelOffline() : `<section><h2>${S.offline ? t('Chưa kết nối được', 'No connection') : t('Đang đo', 'Measuring')}</h2><p class="dim">${S.offline ? t('Kiểm tra máy chủ đang bật và đường kết nối còn mở. Trang tự thử lại.', 'Check that the server is on and the connection is open. This page keeps trying.') : t('Mất vài giây.', 'This takes a few seconds.')}</p></section>`;
-    if (App.unknown() && App.panelOffline) return App.panelOffline();
+    if (!S.status) return `<section><h2>${S.offline ? t('Chưa kết nối được', 'No connection') : t('Đang đo', 'Measuring')}</h2><p class="dim">${S.offline ? t('Kiểm tra máy chủ đang bật và đường kết nối còn mở. Trang tự thử lại.', 'Check that the server is on and the connection is open. This page keeps trying.') : t('Mất vài giây.', 'This takes a few seconds.')}</p></section>`;
+    /* Work goes on at the server while this page is cut off, so its progress stays on screen. */
+    if (App.panelIssues && App.unknown() && App.busy()) return App.panelIssues();
     const problems = App.issues().filter(i => i.severity !== 'info'), p = PART[S.sel] ? S.sel : null;
     if (App.unknown() && !problems.length) return `<section><h2>${t('Chưa có số đo mới', 'No fresh measurement')}</h2><p class="dim">${t('Immich có thể vẫn chạy bình thường. Trang này chỉ không đo được, nên không kết luận.', 'Immich may be running normally. This page cannot measure it, so it does not judge.')}</p></section>${notes()}${shortcuts()}`;
     if (p && !App.busy() && !problems.some(i => i.part === p)) return back() + partPanel(p);

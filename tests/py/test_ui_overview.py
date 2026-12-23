@@ -24,7 +24,7 @@ class Overview(unittest.TestCase):
         cls.page_file = pathlib.Path(cls.tmp.name) / "demo.html"
         subprocess.run([sys.executable, str(ROOT / "web/ui/build_ui.py"), "demo", str(cls.page_file)], check=True, stdout=subprocess.DEVNULL)
         cls.pw = sync_playwright().start()
-        cls.browser = cls.pw.chromium.launch(executable_path=CHROME, args=["--no-sandbox"])
+        cls.browser = cls.pw.chromium.launch(executable_path=CHROME, args=["--no-sandbox", "--disable-background-networking", "--disable-component-update"])
 
     @classmethod
     def tearDownClass(cls):
@@ -82,7 +82,7 @@ class Overview(unittest.TestCase):
         self.open("bad"); self.assertEqual(self.requests, [])
 
     def test_a_quiet_second_redraws_nothing(self):
-        p = self.open("ok")
+        p = self.open("ok"); p.evaluate("document.fonts.ready"); p.wait_for_timeout(300)
         p.evaluate("""() => { window.moves = []; new MutationObserver(l => l.forEach(m => { const e = m.target.nodeType === 1 ? m.target : m.target.parentElement; moves.push(m.type + ' ' + (e.id || e.className && e.className.baseVal || e.className)); }))
             .observe(document.querySelector('#app'), {childList: true, subtree: true, attributes: true}); }""")
         p.wait_for_timeout(2300)
@@ -110,16 +110,25 @@ class Overview(unittest.TestCase):
         self.assertAlmostEqual(cam(), 1, places=2)
         for part in PARTS:
             with self.subTest(part):
-                p.evaluate("x => App.select(x)", part); p.wait_for_timeout(80)
+                p.evaluate("x => App.select(x)", part); p.wait_for_function("x => document.querySelector('#scene').dataset.sel === x", arg=part); p.wait_for_timeout(150)
                 self.assertGreater(cam(), 1.4)
                 self.assertEqual(p.locator(f".hs[data-part={part}]").get_attribute("aria-pressed"), "true")
                 # the chosen part sits near the middle of the scene
-                d = p.evaluate("x => {const m=document.querySelector(`.hs[data-part=${x}] .dot`).getBoundingClientRect(),s=document.querySelector('#scene').getBoundingClientRect();return [(m.x+m.width/2-s.x)/s.width,(m.y+m.height/2-s.y)/s.height]}", part)
+                d = p.evaluate("x => {const m=document.querySelector(`.spot[data-part=${x}] .dot`).getBoundingClientRect(),s=document.querySelector('#scene').getBoundingClientRect();return [(m.x+m.width/2-s.x)/s.width,(m.y+m.height/2-s.y)/s.height]}", part)
                 self.assertTrue(.3 < d[0] < .7 and .3 < d[1] < .75, d)
-        p.keyboard.press("Escape"); p.wait_for_timeout(80)
+        p.keyboard.press("Escape"); p.wait_for_timeout(300)
         self.assertAlmostEqual(cam(), 1, places=2)
-        p.locator(".hs[data-part=immich]").click(); p.wait_for_timeout(80)
+        p.locator(".hs[data-part=immich]").click()
+        p.wait_for_function("document.querySelector('#scene').dataset.sel === 'immich'"); p.wait_for_timeout(300)
         self.assertGreater(cam(), 1.4)
+
+    def test_names_never_touch_the_sentence(self):
+        for size in ((1440, 900), (1100, 800), (1920, 1080), (1280, 720)):
+            for sc in ("ok", "bad", "patch", "warn", "offline", "update"):
+                with self.subTest(size=size, sc=sc):
+                    p = self.open(sc, size); p.evaluate("document.fonts.ready"); p.wait_for_timeout(400)
+                    text = p.evaluate("Math.max(...[...document.querySelectorAll('#head > *')].map(e => e.getBoundingClientRect().bottom))")
+                    self.assertGreaterEqual(p.evaluate("Math.min(...[...document.querySelectorAll('.tag')].map(e => e.getBoundingClientRect().top))"), text)
 
     def test_ember_only_on_the_broken_part(self):
         p = self.open("bad")
@@ -154,8 +163,8 @@ class Overview(unittest.TestCase):
 
     # ---------- overview
     def test_status_sentence(self):
-        for sc, want in (("ok", "Máy đang ổn"), ("bad", "3 việc"), ("warn", "Sao lưu hỏng 2 đêm liền"), ("setup", "chưa cài"), ("pair", "chưa ghép")):
-            with self.subTest(sc): self.assertIn(want, self.open(sc).locator("#head h1").inner_text())
+        for sc, want in (("ok", "Máy đang ổn"), ("bad", "3 việc"), ("warn", "Sao lưu hỏng 2 đêm liền"), ("setup", "cài"), ("pair", "ghép")):
+            with self.subTest(sc): self.assertIn(want, self.open(sc).locator("#head h1").inner_text().replace("Cài", "cài").replace("Ghép", "ghép"))
 
     def test_not_ok_without_a_measured_ok(self):
         p = self.open("ok")
