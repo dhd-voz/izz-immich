@@ -3667,12 +3667,12 @@ Keep the restored database? (No = roll back)')" 12 76 || restore_ok=false
         if [ -n "$dbold" ]; then
             msg "$(t "✅ KHÔI PHỤC THÀNH CÔNG (đã xác minh)
 
-Đăng nhập bằng tài khoản CŨ tại http://localhost:${port}
+Đăng nhập bằng tài khoản CŨ tại $(best_immich_url "$port")
 Database trước khi khôi phục vẫn giữ tại:
 $dbold" \
                     "✅ RESTORE VERIFIED
 
-Log in with your OLD account at http://localhost:${port}
+Log in with your OLD account at $(best_immich_url "$port")
 The pre-restore database is still kept at:
 $dbold")" 19 76
             if ask "$(t 'Mọi thứ ổn? Xoá bản database dự phòng để giải phóng chỗ?' 'Everything fine? Delete the rollback database to free space?')" 10 72; then
@@ -3683,10 +3683,10 @@ $dbold")" 19 76
         else
             msg "$(t "✅ DISASTER RECOVERY THÀNH CÔNG (đã xác minh)
 
-Dữ liệu đã được khôi phục vào đích mới tại http://localhost:${port}." \
+Dữ liệu đã được khôi phục vào đích mới tại $(best_immich_url "$port")." \
                     "✅ DISASTER RECOVERY VERIFIED
 
-Data was restored to the new target at http://localhost:${port}.")" 12 76
+Data was restored to the new target at $(best_immich_url "$port").")" 16 76
             rm -rf -- "$rbdir" 2>/dev/null || true
         fi
         pause_return; return
