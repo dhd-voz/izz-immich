@@ -5206,6 +5206,7 @@ module_update() {
         return 1
     }
     refuse_if_restore_interrupted || return 1
+    refuse_unsafe_db_start "$APP_DIR" || return 1
 
     if [ "$(state_get UPDATE_IN_PROGRESS)" = "1" ]; then
         local ut ub us
