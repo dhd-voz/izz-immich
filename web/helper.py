@@ -726,6 +726,8 @@ def main():
         sys.exit("helper: the user izz-web does not exist; run: sudo izz-immich web install")
     if user.pw_uid == 0:
         sys.exit("helper: izz-web must not be root")
+    if not os.path.isdir(Config.state_dir):
+        sys.exit(f"helper: {Config.state_dir} is missing; run: sudo izz-immich web install")
     os.umask(0o077)
     h = Helper(Config(web_uid=user.pw_uid, web_gid=user.pw_gid))
     s = h.bind()

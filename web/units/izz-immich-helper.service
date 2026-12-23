@@ -9,8 +9,6 @@ Description=izz-immich control panel (root helper)
 Type=notify
 User=root
 Group=izz-web
-# "+" runs outside the sandbox: the folder must exist before it can be made writable.
-ExecStartPre=+/usr/bin/install -d -m 0700 -o root -g root /var/lib/izz-immich
 ExecStart=/usr/bin/python3 -I /opt/izz-immich/web/helper.py
 Restart=on-failure
 RestartSec=3
@@ -22,7 +20,9 @@ RuntimeDirectoryMode=0755
 RuntimeDirectoryPreserve=yes
 StateDirectory=izz-immich-jobs
 StateDirectoryMode=0750
-ReadWritePaths=/var/lib/izz-immich
+# Made by izz-immich itself (root 0700). "-": when it is missing, helper.py says so
+# in plain words; without it systemd only reports 226/NAMESPACE.
+ReadWritePaths=-/var/lib/izz-immich
 UMask=0077
 MemoryMax=256M
 TasksMax=64
