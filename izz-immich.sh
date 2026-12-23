@@ -3419,7 +3419,7 @@ $dbold" \
 
 Log in with your OLD account at http://localhost:${port}
 The pre-restore database is still kept at:
-$dbold")" 15 76
+$dbold")" 19 76
             if ask "$(t 'Mọi thứ ổn? Xoá bản database dự phòng để giải phóng chỗ?' 'Everything fine? Delete the rollback database to free space?')" 10 72; then
                 if validate_data_path db "$dbold" >/dev/null 2>&1; then
                     rm -rf -- "$dbold" "$rbdir" && say_ok "$(t 'Đã xoá bản dự phòng' 'Rollback copy deleted')"
