@@ -1,0 +1,48 @@
+name: clients
+on:
+  push:
+    branches: [ci/clients, next]
+    paths: ['client/**', 'tests/client/**', '.github/workflows/clients.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Versions (Windows PowerShell must be 5.1)
+        shell: powershell
+        run: |
+          if ($PSVersionTable.PSVersion.Major -ne 5) { throw "expected Windows PowerShell 5.x, got $($PSVersionTable.PSVersion)" }
+          "::notice title=versions::powershell.exe $($PSVersionTable.PSVersion), pwsh $(pwsh -NoProfile -Command '$PSVersionTable.PSVersion.ToString()'), ssh $((Get-Command ssh).Source)"
+      - run: python -m pip install --quiet asyncssh==2.21.0
+      - name: Windows PowerShell 5.1, script file
+        run: python tests/client/run.py powershell
+      - name: Windows PowerShell 5.1, pasted text, real ~/.ssh
+        if: success() || failure()
+        run: python tests/client/run.py powershell --default-dir --paste
+      - name: PowerShell 7
+        if: success() || failure()
+        run: python tests/client/run.py pwsh
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: echo "::notice title=versions::$(/bin/bash --version | head -1), $(/bin/zsh --version)"
+      - run: python3 -m venv /tmp/venv && /tmp/venv/bin/pip install --quiet asyncssh==2.21.0
+      - name: pasted into bash 3.2
+        run: /tmp/venv/bin/python tests/client/run.py bash
+      - name: pasted into zsh, real ~/.ssh
+        if: success() || failure()
+        run: /tmp/venv/bin/python tests/client/run.py zsh --default-dir
+  ubuntu-real:
+    # Real sshd, real sudo, real systemd: the parts a fake server cannot prove.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Real server
+        run: sudo tests/client/real-server.sh "$USER"
