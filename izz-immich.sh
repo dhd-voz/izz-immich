@@ -961,6 +961,14 @@ health_snapshot() {
         if restore_interrupted; then
             H_TODO+=("$(restore_interrupted_hint)")
         fi
+        # Whatever answers on the port: without its database files nothing is fine.
+        db_start_state "$APP_DIR" || case "$DB_STATE" in
+            mount)   H_TODO+=("$(t "Ổ dữ liệu CHƯA được gắn tại $DB_STATE_AT. ĐỪNG tạo tài khoản mới trong Immich. Cắm lại ổ rồi khởi động lại máy" \
+                                   "The data disk is NOT mounted at $DB_STATE_AT. Do NOT create a new Immich account. Reconnect it and restart the computer")") ;;
+            missing) H_TODO+=("$(t "KHÔNG thấy database tại $DB_STATE_AT. ĐỪNG tạo tài khoản mới trong Immich. Vào Sửa lỗi" \
+                                   "Database NOT found at $DB_STATE_AT. Do NOT create a new Immich account. Open Repair")") ;;
+            unknown) H_TODO+=("$(t 'Không xác định được database nằm ở đâu. Vào Sửa lỗi' 'Could not determine where the database is. Open Repair')") ;;
+        esac
         if [ "$H_DOCKER" != up ]; then
             H_TODO+=("$(t 'Docker KHÔNG chạy nên Immich cũng dừng — vào Sửa lỗi' 'Docker is NOT running, so Immich is down too — open Repair')")
         elif [ "$H_IMMICH" = down ]; then
@@ -982,7 +990,12 @@ health_snapshot() {
             H_TODO+=("$(t "Quy trình '$pw' đang chờ KHỞI ĐỘNG LẠI máy" "The '$pw' workflow is waiting for a REBOOT")")
         fi
     fi
-    if [ "$IMMICH_INSTALLED" != true ] && [ -z "$pw" ]; then
+    local app_mp
+    if [ "$IMMICH_INSTALLED" != true ] && app_mp=$(data_mount_missing "$APP_DIR"); then
+        # The installation itself is on the missing disk: "not installed" is wrong.
+        H_TODO+=("$(t "Ổ chứa Immich CHƯA được gắn tại $app_mp. ĐỪNG cài lại. Cắm lại ổ rồi khởi động lại máy" \
+                       "The disk holding Immich is NOT mounted at $app_mp. Do NOT reinstall. Reconnect it and restart the computer")")
+    elif [ "$IMMICH_INSTALLED" != true ] && [ -z "$pw" ]; then
         H_TODO+=("$(t 'Chưa cài Immich — vào mục Cài đặt lần đầu' 'Immich not installed — run Initial Setup')")
     fi
     if [ "$H_DISK_FREE" -lt 20 ]; then
@@ -1079,11 +1092,235 @@ ensure_docker_running() {
     return 1
 }
 
-# refuse_unsafe_db_start <app_dir> — call before every "compose up" that
+# ---- Database start guard ------------------------------------------------------
+# The PostgreSQL image initialises a NEW, EMPTY database whenever its data
+# directory holds none. When the directory is empty because a disk is not
+# mounted, that hides every photo behind the "create admin" page. So the
+# database files are looked for BEFORE anything may start the container.
+
+# True when <dir> holds a PostgreSQL cluster: PG_VERSION at the top (up to 17) or
+# in <major>/docker (18 and later). -s is the test the image itself uses.
+db_dir_has_cluster() {
+    local d="${1%/}" f
+    [ -n "$d" ] || return 1
+    [ -s "$d/PG_VERSION" ] && return 0
+    for f in "$d"/[0-9]*/docker/PG_VERSION; do
+        [[ "${f#"$d"/}" =~ ^[0-9]+/docker/PG_VERSION$ ]] && [ -s "$f" ] && return 0
+    done
+    return 1
+}
+
+# Host directory PostgreSQL will use at the next start; returns 1 when unknown.
+# The resolved Compose file decides, because it may not use DB_DATA_LOCATION at
+# all; .env is the fallback. Neither needs a running Docker daemon.
+db_host_dir() {   # <app_dir>
+    local dir="$1" src p
+    src=$(cd "$dir" 2>/dev/null && docker compose config --format json 2>/dev/null | python3 -I -c '
+import json, sys
+try:
+    doc = json.load(sys.stdin)
+except ValueError:
+    sys.exit(0)
+for v in ((doc.get("services") or {}).get("database") or {}).get("volumes") or []:
+    if isinstance(v, dict) and str(v.get("target", "")).rstrip("/") in ("/var/lib/postgresql/data", "/var/lib/postgresql"):
+        src = v.get("source") or ""
+        if v.get("type") == "volume":
+            src = ((doc.get("volumes") or {}).get(src) or {}).get("name") or src
+        if src:
+            print(str(v.get("type")) + ":" + src)
+            break
+' 2>/dev/null) || src=""
+    case "$src" in
+        bind:/*)   p="${src#bind:}" ;;
+        volume:?*)
+            # Only Docker knows where a volume lives. Stopped daemon = unknown,
+            # with the volume named; a volume that does not exist = no database.
+            docker info >/dev/null 2>&1 || { printf 'docker volume %s' "${src#volume:}"; return 1; }
+            p=$(docker volume inspect -f '{{.Mountpoint}}' "${src#volume:}" 2>/dev/null) || p=""
+            [[ "$p" == /* ]] || p="/var/lib/docker/volumes/${src#volume:}/_data" ;;
+        *)
+            p=$(env_get DB_DATA_LOCATION "$dir/.env") || return 1
+            [ -n "$p" ] || return 1
+            [[ "$p" == /* ]] || p="${dir}/${p#./}" ;;
+    esac
+    printf '%s' "${p%/}"
+}
+
+# Prints the first mountpoint from /etc/fstab that should hold the application,
+# the photos or the database but is not mounted. Returns 1 when there is none.
+data_mount_missing() {   # <app_dir>
+    local APP_DIR="$1" p        # data_paths reads APP_DIR
+    while IFS= read -r p; do
+        [[ "$p" == /* ]] || continue
+        # Runs on every dashboard refresh: keep it off the screen and the log.
+        ( log() { :; }; restore_expected_mount_ok "$p" ) >/dev/null 2>&1 && continue
+        fstab_mount_ancestor "$p"
+        return 0
+    done < <(printf '%s\n' "$APP_DIR"; data_paths; db_host_dir "$APP_DIR"; echo)
+    return 1
+}
+
+# db_start_state <app_dir> — silent. Returns 0 when the existing database can be
+# started. Otherwise sets DB_STATE (mount | restore | missing | unknown) and
+# DB_STATE_AT (the path concerned).
+DB_STATE=""; DB_STATE_AT=""
+db_start_state() {
+    local APP_DIR="$1"          # restore_interrupted reads APP_DIR
+    # Mounts first: with a disk detached, every later answer would be wrong.
+    if DB_STATE_AT=$(data_mount_missing "$APP_DIR"); then DB_STATE=mount; return 1; fi
+    if restore_interrupted; then DB_STATE=restore; DB_STATE_AT="$RI_DBOLD"; return 1; fi
+    if ! DB_STATE_AT=$(db_host_dir "$APP_DIR"); then DB_STATE=unknown; return 1; fi
+    if ! db_dir_has_cluster "$DB_STATE_AT"; then DB_STATE=missing; return 1; fi
+    DB_STATE=ok
+}
+
+# Prints the first sign that this installation once held data. Returns 1 only
+# when every place could be checked and none has any.
+db_past_traces() {   # <app_dir> <db_dir>
+    local d f lib uuid
+    for d in "$2"?*; do
+        db_dir_has_cluster "$d" && { printf '%s' "$d"; return 0; }
+    done
+    for f in "$BACKUP_MOUNT"/sets/*/immich-db.sql.gz*; do
+        [ -e "$f" ] && { dirname "$f"; return 0; }
+    done
+    uuid=$(state_get BACKUP_UUID)
+    if [ -n "$uuid" ] && [ "$(findmnt -no UUID "$BACKUP_MOUNT" 2>/dev/null)" != "$uuid" ]; then
+        t 'Ổ sao lưu chưa được gắn, nên không rõ có bản sao lưu hay không' \
+          'The backup disk is not attached, so it is unknown whether a backup exists'
+        return 0
+    fi
+    lib=$(env_get UPLOAD_LOCATION "$1/.env") || lib=""
+    if [ -z "$lib" ]; then
+        t 'Không rõ thư viện ảnh nằm ở đâu' 'The location of the photo library is unknown'; return 0
+    fi
+    [[ "$lib" == /* ]] || lib="$1/${lib#./}"
+    for d in "$lib" "$BACKUP_MOUNT/library"; do
+        [ -d "$d" ] || continue
+        # Immich puts an empty ".immich" marker in each folder at first start.
+        f=$(find "$d" -type f ! -name .immich -print -quit 2>/dev/null) || f="$d"
+        [ -n "$f" ] && { printf '%s' "$f"; return 0; }
+    done
+    return 1
+}
+
+refuse_unmounted_data() {   # <app_dir> — explains and returns 1 when a disk is missing
+    local mp
+    mp=$(data_mount_missing "$1") || return 0
+    log "FAIL: refused to continue, not mounted: $mp"
+    msg "$(t "Ổ dữ liệu CHƯA được gắn tại:
+$mp
+
+Đã DỪNG, chưa đổi gì. Nếu chạy Immich lúc này, ảnh của bạn sẽ trông như biến mất.
+
+1. Kiểm tra dây cáp, cắm lại ổ.
+2. Khởi động lại máy, rồi mở lại công cụ này.
+Hoặc gắn bằng lệnh:  sudo mount '$mp'
+
+ĐỪNG tạo tài khoản mới trong Immich." \
+             "The data disk is NOT mounted at:
+$mp
+
+STOPPED, nothing was changed. If Immich ran now, your photos would seem to be gone.
+
+1. Check the cable and reconnect the disk.
+2. Restart the computer, then open this tool again.
+Or mount it with:  sudo mount '$mp'
+
+Do NOT create a new account in Immich.")" 18 78
+    return 1
+}
+
+# refuse_unsafe_db_start <app_dir> [ask] — call before every "compose up" that
 # expects an EXISTING database. Returns 1 (and explains) when starting
 # PostgreSQL now could initialise an empty database over missing data.
+# Only with "ask", and only without any trace of old data, may the user state
+# that there never were photos. The caller then declares "local DB_NEW_OK",
+# which carries that answer to its later checks and dies with the workflow.
 refuse_unsafe_db_start() {
-    return 0
+    local dir="$1" may_ask="${2:-}" past="" ans
+    local -a words=()
+    db_start_state "$dir" && return 0
+    if [ "$DB_STATE" = missing ] && [ "$may_ask" = ask ] && [ "${DB_NEW_OK:-}" = "$DB_STATE_AT" ]; then return 0; fi
+    log "FAIL: database start refused: $DB_STATE $DB_STATE_AT"
+    case "$DB_STATE" in
+        mount)   refuse_unmounted_data "$dir"; return 1 ;;
+        restore)
+            msg "$(t 'Lần KHÔI PHỤC trước chưa xong, database chưa ở đúng chỗ. Đã DỪNG, không khởi động Immich.
+
+Hãy vào Sửa lỗi trước. ĐỪNG tạo tài khoản mới trong Immich.' \
+                     'The previous RESTORE is not finished and the database is not in place. STOPPED, Immich was not started.
+
+Open Repair first. Do NOT create a new account in Immich.')" 13 78
+            return 1 ;;
+        unknown)
+            msg "$(t "Không xác định được database của Immich nằm ở đâu, nên DỪNG và không khởi động Immich.
+
+Hãy kiểm tra dòng DB_DATA_LOCATION trong:
+$dir/.env
+Nếu Docker đang tắt, hãy khởi động lại máy rồi thử lại." \
+                     "Could not determine where the Immich database is, so this STOPS and Immich was not started.
+
+Check the DB_DATA_LOCATION line in:
+$dir/.env
+If Docker is stopped, restart the computer and try again.")" 15 78
+            return 1 ;;
+    esac
+
+    if past=$(db_past_traces "$dir" "$DB_STATE_AT") || [ "$may_ask" != ask ]; then
+        msg "$(t "KHÔNG thấy database của Immich tại:
+$DB_STATE_AT
+${past:+
+Dấu vết dữ liệu cũ: $past
+}
+Đã DỪNG: khởi động lúc này sẽ tạo database trống, ảnh của bạn sẽ trông như biến mất.
+
+1. Database nằm trên ổ khác? Cắm lại ổ, khởi động lại máy.
+2. Có bản sao lưu? Chế độ nâng cao, Sao lưu & khôi phục, Khôi phục.
+3. Chưa từng có ảnh? Vào Sửa lỗi.
+
+ĐỪNG tạo tài khoản mới trong Immich." \
+                 "The Immich database was NOT found at:
+$DB_STATE_AT
+${past:+
+Trace of earlier data: $past
+}
+STOPPED: starting now would create an empty database and your photos would seem to be gone.
+
+1. Is the database on another disk? Reconnect it and restart the computer.
+2. Do you have a backup? Advanced mode, Backup & restore, Restore.
+3. Never had any photos? Open Repair.
+
+Do NOT create a new account in Immich.")" 22 80
+        return 1
+    fi
+
+    ans=$(whiptail --backtitle "$BACKTITLE" --title "$(t 'KHÔNG THẤY DATABASE' 'DATABASE NOT FOUND')" --inputbox \
+"$(t "Không có database tại:
+$DB_STATE_AT
+Cũng không thấy bản sao lưu hay ảnh nào.
+
+Máy này ĐÃ TỪNG có ảnh? Chọn Cancel, cắm lại ổ dữ liệu rồi khởi động lại máy.
+
+Chỉ khi Immich ở đây CHƯA TỪNG có ảnh: gõ câu sau để tạo database mới (không dấu cũng được):
+chưa từng có ảnh" \
+    "There is no database at:
+$DB_STATE_AT
+No backup and no photos were found either.
+
+Did this machine EVER have photos? Choose Cancel, reconnect the data disk and restart the computer.
+
+Only if Immich here NEVER had photos: type this to create a new database:
+never had photos")" 19 78 "" 3>&1 1>&2 2>&3) || return 1
+    read -r -a words <<< "${ans,,}"; ans="${words[*]:-}"      # case and extra spaces do not matter
+    case "$ans" in
+        'chưa từng có ảnh'|'chua tung co anh'|'never had photos')
+            DB_NEW_OK="$DB_STATE_AT"
+            log "user states there never were photos: new database allowed at $DB_STATE_AT"
+            return 0 ;;
+    esac
+    msg "$(t 'Câu gõ không khớp. Đã DỪNG, không tạo gì.' 'The text does not match. STOPPED, nothing was created.')" 9 66
+    return 1
 }
 
 verify_nvidia() {
@@ -1582,6 +1819,18 @@ preflight_setup() {
     return 0
 }
 
+# May this setup mode start PostgreSQL in <dir>? Only a fresh installation and a
+# half-finished setup that never had a database may create a new one.
+setup_db_guard() {   # <mode> <dir>
+    case "$1" in
+        fresh) refuse_unmounted_data "$2"; return $? ;;
+        adopt)
+            db_start_state "$2" && return 0
+            [ "$DB_STATE" = missing ] && ! db_past_traces "$2" "$DB_STATE_AT" >/dev/null && return 0 ;;
+    esac
+    refuse_unsafe_db_start "$2" ask
+}
+
 # adopt_database_traces <dir> — prints the first sign that this installation
 # once had a database, although none is in place now (disk not mounted, moved
 # aside, kept in a volume...). Returns 1 when there is no such sign.
@@ -1610,6 +1859,7 @@ adopt_database_traces() {
 }
 
 setup_wizard() {
+    local DB_NEW_OK=""
     local resume="${1:-}" mode="fresh" dir="$DEFAULT_APP_DIR" port="$DEFAULT_PORT" bind="" ver=""
 
     if [ "$resume" = "resume" ] && [ "$(state_get PENDING_WORKFLOW)" = "setup" ]; then
@@ -1625,6 +1875,7 @@ setup_wizard() {
         fi
         say_info "$(t "Tiếp tục cài đặt: $dir, cổng $port, chế độ $mode" "Resuming setup: $dir, port $port, mode $mode")"
     elif [ -f "${APP_DIR}/.env" ]; then
+        refuse_unmounted_data "$APP_DIR" || return 1
         if restore_interrupted; then module_repair; return; fi
         # Reinstalling used to overwrite .env — with it the only copy of the
         # database password — and to reset data paths to defaults, making the
@@ -1643,7 +1894,21 @@ setup_wizard() {
             *) return ;;
         esac
     else
-        local m
+        local m old_mp
+        if old_mp=$(data_mount_missing "$APP_DIR"); then
+            ask "$(t "Ổ chứa Immich cũ CHƯA được gắn tại:
+$old_mp
+
+Nên chọn No, cắm lại ổ rồi khởi động lại máy.
+
+Vẫn cài một Immich MỚI, trống, ở chỗ khác?" \
+                     "The disk holding the earlier Immich is NOT mounted at:
+$old_mp
+
+Better choose No, reconnect it and restart the computer.
+
+Install a NEW, empty Immich somewhere else anyway?")" 14 76 || return 1
+        fi
         m=$(whiptail --backtitle "$BACKTITLE" --title "CHẾ ĐỘ CÀI ĐẶT / SETUP MODE" \
             --menu "$(t 'Chọn chế độ cài đặt' 'Choose a setup mode'):\n\n$FOOTER_MSG" 16 78 2 \
             "1" "⚡ Nhanh — mặc định / Quick — defaults (${DEFAULT_APP_DIR}, :${DEFAULT_PORT})" \
@@ -1672,12 +1937,8 @@ setup_wizard() {
             if ask "$(t "Phát hiện cấu hình Immich đã có tại $dir. Có thể đây là lần cài trước bị gián đoạn hoặc một bản cài thật chưa được ghi trong state.\n\nTiếp tục bằng CHÍNH .env và docker-compose.yml hiện có, không ghi đè chúng?" \
                          "Existing Immich configuration found at $dir. This may be an interrupted setup or a real installation no longer recorded in state.\n\nContinue using the CURRENT .env and docker-compose.yml without overwriting them?")" 15 80; then
                 local adopt_db
-                adopt_db=$(env_get DB_DATA_LOCATION "$dir/.env")
-                [ -n "$adopt_db" ] && [[ "$adopt_db" != /* ]] && adopt_db="$dir/${adopt_db#./}"
-                if [ -n "$adopt_db" ]; then
-                    restore_expected_mount_ok "$adopt_db" || return 1
-                fi
-                if [ -n "$adopt_db" ] && [ -f "$adopt_db/PG_VERSION" ]; then
+                refuse_unmounted_data "$dir" || return 1
+                if adopt_db=$(db_host_dir "$dir") && db_dir_has_cluster "$adopt_db"; then
                     # This is an existing database, not merely generated config.
                     # Treat it as reinstall so a moving tag such as "release"
                     # can never cause an implicit one-way database upgrade.
@@ -1697,6 +1958,15 @@ setup_wizard() {
                      "STOPPED: $dir already contains data/incomplete configuration. Fresh install will not overwrite existing content.")" 11 78
             return 1
         fi
+    fi
+
+    if ! setup_db_guard "$mode" "$dir"; then
+        # Repair and Restore work on the registered folder: without this, an
+        # adopted installation could not follow the advice just shown.
+        if [ "$mode" != fresh ] && [ "$dir" != "$APP_DIR" ] && [ "$DB_STATE" != mount ]; then
+            state_set APP_DIR "$dir" || say_bad "state APP_DIR"
+        fi
+        return 1
     fi
 
     # A reinstall keeps the installed version; an upgrade is a separate,
@@ -1834,10 +2104,13 @@ item that finishes with the same folder and port.")" 14 74
         # committed only after successful verification below.
         if [[ "$ver" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             IMMICH_VERSION="$ver" pull_guarded "$dir" || { msg "$(t 'Tải image thất bại — .env và Compose hiện có chưa bị thay đổi.' 'Image pull failed — the existing .env and Compose files were not changed.')" 9 72; return 1; }
+            # Checked again: the download can take long enough to lose a disk.
+            setup_db_guard "$mode" "$dir" || return 1
             (cd "$dir" && IMMICH_VERSION="$ver" docker compose up -d --force-recreate) || {
                 say_bad "$(t 'Tái tạo container thất bại — cấu hình vẫn giữ nguyên' 'Container recreation failed — configuration is still unchanged')"; return 1; }
         else
             pull_guarded "$dir" || { msg "$(t 'Tải image thất bại — .env và Compose hiện có chưa bị thay đổi.' 'Image pull failed — the existing .env and Compose files were not changed.')" 9 72; return 1; }
+            setup_db_guard "$mode" "$dir" || return 1
             (cd "$dir" && docker compose up -d --force-recreate) || {
                 say_bad "$(t 'Tái tạo container thất bại — cấu hình vẫn giữ nguyên' 'Container recreation failed — configuration is still unchanged')"; return 1; }
         fi
@@ -1905,6 +2178,7 @@ item that finishes with the same folder and port.")" 14 74
 
     banner "$(t 'KHỞI ĐỘNG IMMICH' 'STARTING IMMICH')"
     pull_guarded "$dir" || { msg "$(t 'Tải image thất bại — xem nhật ký rồi chạy lại.' 'Image download failed — check the log and retry.')" 9 70; pause_return; return; }
+    setup_db_guard fresh "$dir" || return 1
     docker compose up -d
     firewall_sync_after_compose || true
 
@@ -4114,6 +4388,9 @@ set -u
 umask 077
 SNAP="${FW_SNAP}"
 APP_DIR="${APP_DIR}"
+STATE_FILE="${STATE_FILE}"
+LOG_FILE="${LOG_FILE}"
+LANG_UI="${LANG_UI}"
 R="\$SNAP/rollback-result"
 : > "\$R" || exit 1
 fail=0
@@ -4124,6 +4401,17 @@ systemctl stop izz-immich-firewall-sync.service >/dev/null 2>&1 || true
 rm -f "${FW_SYNC_TIMER}" "${FW_SYNC_SERVICE}" "${FW_SYNC_SCRIPT}" "${FW_SUBNET_HASH_FILE}"
 systemctl daemon-reload >/dev/null 2>&1 || true
 pkg_installed(){ [ "\$(dpkg-query -W -f='\${Status}' "\$1" 2>/dev/null)" = "install ok installed" ]; }
+# The tool's own database checks, copied verbatim so that both always agree.
+$(declare -f t log say_bad env_get state_get data_paths fstab_mount_ancestor restore_expected_mount_ok db_dir_has_cluster db_host_dir data_mount_missing)
+# Why PostgreSQL must not be started now; prints nothing when it may.
+db_unsafe(){
+    local at
+    if at=\$(data_mount_missing "\$APP_DIR"); then echo "data disk not mounted: \$at"
+    elif [ "\$(state_get RESTORE_IN_PROGRESS)" = 1 ]; then echo "a restore is unfinished"
+    elif ! at=\$(db_host_dir "\$APP_DIR"); then echo "database location unknown"
+    elif ! db_dir_has_cluster "\$at"; then echo "no database in \$at"
+    fi
+}
 mark(){ echo "\$1=\$2" >> "\$R"; [ "\$2" = ok ] || fail=1; }
 
 # UFW/package state. Snapshot was validated before the transaction.
@@ -4183,9 +4471,18 @@ fi
 # Compose is staged then atomically replaced; never truncate the live file.
 stagec="\$APP_DIR/.docker-compose.yml.izz-restore.\$\$"
 if cp -p "\$SNAP/compose.yml" "\$stagec" && cmp -s "\$SNAP/compose.yml" "\$stagec" \
-   && mv -f "\$stagec" "\$APP_DIR/docker-compose.yml" \
-   && (cd "\$APP_DIR" && docker compose up -d >/dev/null 2>&1); then
-    mark compose ok
+   && mv -f "\$stagec" "\$APP_DIR/docker-compose.yml"; then
+    # Nobody may be watching: undo the network change in any case, but never let
+    # PostgreSQL create an empty database. Not a rollback failure, so not marked.
+    why=\$(db_unsafe)
+    if [ -n "\$why" ]; then
+        mark compose ok; echo "start=skipped" >> "\$R"
+        logger -t izz-immich "network rollback: containers NOT started (\$why)"
+        log "WARN: network rollback: containers NOT started (\$why)"
+        echo "⚠️  \$(t 'Đã trả lại cấu hình mạng nhưng KHÔNG khởi động Immich. Hãy vào Sửa lỗi.' 'Network settings are back but Immich was NOT started. Open Repair.') (\$why)"
+    elif (cd "\$APP_DIR" && docker compose up -d >/dev/null 2>&1); then mark compose ok
+    else mark compose failed
+    fi
 else
     rm -f "\$stagec"; mark compose failed
 fi
@@ -4476,6 +4773,9 @@ Remove that mapping first (Remote access → Unpublish) and retry.")" 12 76
         return
     fi
 
+    # This transaction recreates containers; refuse while nothing is changed yet.
+    refuse_unsafe_db_start "$APP_DIR" || return 1
+
     # What this mode does NOT do must be said plainly: since Tailscale 1.64
     # tailscaled installs its own rule accepting everything on tailscale0
     # ahead of UFW (tailscale/tailscale#11717), so per-port UFW rules on that
@@ -4537,6 +4837,8 @@ Auto ROLLBACK in ${ROLLBACK_MIN} minutes unless confirmed. Continue?")" 24 80 ||
             failed=true
             why="$(t 'không đổi được cổng trong docker-compose.yml (cú pháp dài/biến?) — hãy tự đặt host_ip: 127.0.0.1' \
                      'could not change the port in docker-compose.yml (long syntax/variables?) — set host_ip: 127.0.0.1 yourself')"
+        elif ! db_start_state "$APP_DIR"; then
+            failed=true; why="$(t 'không thấy database hoặc ổ dữ liệu' 'the database or the data disk is missing'): $DB_STATE_AT"
         elif ! (cd "$APP_DIR" && docker compose config >/dev/null 2>&1 && docker compose up -d >>"$LOG_FILE" 2>&1); then
             failed=true; why="docker compose up"
         elif ! install_ufw_docker; then
@@ -5078,13 +5380,19 @@ pin_running_version() {
 }
 
 module_repair() {
-    local resume="${1:-}"
+    local resume="${1:-}" DB_NEW_OK=""
+    refuse_unmounted_data "$APP_DIR" || return 1       # .env itself may be on that disk
     [ -f "${APP_DIR}/.env" ] || { msg "$(t 'Không có .env — dùng Cài đặt lần đầu' 'No .env — use Initial Setup')" 9 70; return; }
     # Recreating containers on an empty database directory would initialise a
     # NEW database. Return to the old one first, or stop.
-    ensure_docker_running || true      # not installed / broken: install_docker_ce below decides
     if restore_interrupted; then restore_recover_interrupted; return; fi
-    refuse_unsafe_db_start "$APP_DIR" || return 1
+    # Starting the daemon also starts containers by their restart policy, so the
+    # files are checked before it. Only a named volume needs Docker for an answer.
+    if ! db_start_state "$APP_DIR" && ! { [ "$DB_STATE" = unknown ] && [ -n "$DB_STATE_AT" ]; }; then
+        refuse_unsafe_db_start "$APP_DIR" ask || return 1
+    fi
+    ensure_docker_running || true      # not installed / broken: install_docker_ce below decides
+    refuse_unsafe_db_start "$APP_DIR" ask || return 1
     # The installed version is read from the container, so a Docker that does
     # not start must be dealt with before anything is decided about versions.
     if ! chk_docker_ok; then
@@ -5194,6 +5502,7 @@ Continue?")" 20 80 || return
                  'Pulling the exact current version failed — containers left unchanged')" 9 74
         pause_return; return
     }
+    refuse_unsafe_db_start "$APP_DIR" ask || return 1  # the download may have taken long
     IMMICH_VERSION="$cur_ver" docker compose up -d --force-recreate
     firewall_sync_after_compose || true
     if verify_immich "$APP_DIR" "$port"; then
@@ -6907,6 +7216,7 @@ If it still does not boot, a Ubuntu USB is needed to run grub-install on it.'
 }
 
 migrate_recover() {
+    local DB_NEW_OK=""
     clear
     banner "$(t 'KHÔI PHỤC SAU KHI CHUYỂN MÁY' 'POST-MIGRATION RECOVERY')"
     local old_gpu="" old_boot="" gpu_changed=""
@@ -6984,6 +7294,9 @@ migrate_recover() {
                       'Legacy BIOS — no ESP. If the boot disk changed, run: sudo grub-install /dev/<disk> && sudo update-grub')"
     fi
 
+    # Installing the GPU driver restarts Docker, and Docker starts containers by
+    # their restart policy: the files must be proven to be there first.
+    refuse_unsafe_db_start "$APP_DIR" ask || return 1
     if [ "$GPU_TYPE" = "NVIDIA" ] && [ "$GPU_READY" != true ]; then
         if ask "$(t 'GPU NVIDIA chưa dùng được. Cài driver ngay?' 'NVIDIA GPU unusable. Install the driver now?')" 9 66; then
             if install_nvidia_stack; then
@@ -6993,6 +7306,9 @@ migrate_recover() {
             fi
         fi
     fi
+    # Before the restart policies come back: with those, Docker itself would
+    # start PostgreSQL at the next boot, whatever is decided here.
+    refuse_unsafe_db_start "$APP_DIR" ask || return 1
     if [ "$(state_get MIGRATE_NORESTART)" = "1" ]; then
         local cid name pol restore_pol_ok=true
         # Restore the exact pre-migration Compose file before starting services.
@@ -7026,6 +7342,7 @@ migrate_recover() {
     [ -f "${APP_DIR}/docker-compose.yml" ] && apply_hwaccel "$APP_DIR" "$gpu_changed"
 
     if cd "$APP_DIR" 2>/dev/null; then
+        refuse_unsafe_db_start "$APP_DIR" ask || return 1
         docker compose up -d
         firewall_sync_after_compose || true
         local port; port=$(get_current_port "$APP_DIR")
