@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import traceback
 import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -27,6 +28,22 @@ T = tempfile.mkdtemp(prefix="izzci")
 ST = os.path.join(T, "server")
 failures = []
 server = None
+# A redirected Windows console defaults to cp1252, which cannot print Vietnamese.
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
+
+def annotate(kind, text):
+    """One GitHub annotation: readable without access to the raw job log."""
+    text = text[-3800:].replace("%", "%25").replace("\r", "").replace("\n", "%0A")
+    print(f"::{kind} title={SHELL} default_dir={DEFAULT_DIR} paste={PASTE}::{text}", flush=True)
+
+
+def crashed(kind, value, tb):
+    log = read(os.path.join(ST, "server.log"))[-1200:]
+    annotate("error", "".join(traceback.format_exception(kind, value, tb))[-2400:] + "--- server\n" + log)
+
+
+sys.excepthook = crashed
 
 
 def read(path):
@@ -46,7 +63,7 @@ def write(path, text, mode=0o644, bom=False):
 def check(name, good, detail=""):
     print(("  ok   " if good else "  FAIL ") + name, flush=True)
     if not good:
-        failures.append(name + " | " + detail[-600:])
+        failures.append(name + " | " + detail[-400:])
 
 
 def posix(path):
@@ -85,7 +102,7 @@ def start_server():
         time.sleep(0.5)
         if "listening" in read(os.path.join(ST, "server.log")):
             return
-    raise SystemExit("fake server did not start:\n" + read(os.path.join(ST, "server.log")))
+    raise RuntimeError("fake server did not start:\n" + read(os.path.join(ST, "server.log")))
 
 
 def kill(proc):
@@ -257,10 +274,8 @@ finally:
         kill(server)
     print("--- server log\n" + read(os.path.join(ST, "server.log"))[-5000:])
 
-label = f"{SHELL} default_dir={DEFAULT_DIR} paste={PASTE}"
 if failures:
-    tail = "\n".join(failures) + "\n--- server\n" + read(os.path.join(ST, "server.log"))[-1200:]
-    print("::error title=" + label + "::" + tail[:3800].replace("%", "%25").replace("\r", "").replace("\n", "%0A"))
+    annotate("error", "\n".join(failures) + "\n--- server\n" + read(os.path.join(ST, "server.log"))[-1200:])
     sys.exit(1)
 versions = subprocess.run([shutil.which("ssh", path=ENV["PATH"]), "-V"], capture_output=True, text=True).stderr.strip()
-print(f"::notice title={label}::passed with {versions}")
+annotate("notice", "passed with " + versions)

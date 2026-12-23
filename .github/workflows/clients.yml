@@ -45,4 +45,4 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Real server
-        run: sudo tests/client/real-server.sh "$USER"
+        run: sudo IZZ_THROWAWAY_VM=1 tests/client/real-server.sh "$USER"
