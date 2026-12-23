@@ -381,7 +381,7 @@ v4_upgrade() {   # terminal: v4_upgrade <running> <target>
 v4_api_plan() {
     local cur; cur=$(get_running_version "$APP_DIR") || cur=""
     if ! v4_preflight "$cur" "$1"; then
-        api_refuse V4_NOT_READY "Chưa lên v4 được:"$'\n'"$(LANG_UI=vi v4_notes block)" "Cannot move to v4 yet:"$'\n'"$(LANG_UI=en v4_notes block)"; return 1
+        api_refuse V4_NOT_READY "Chưa lên v4 được:"$'\n'"$(LANG_UI="vi" v4_notes block)" "Cannot move to v4 yet:"$'\n'"$(LANG_UI="en" v4_notes block)"; return 1
     fi
     api_plan_json immich.update "Nâng Immich lên $1" "Move Immich to $1" "$(v4_notes_json change)" "$(v4_notes_json warn)" 30
 }
