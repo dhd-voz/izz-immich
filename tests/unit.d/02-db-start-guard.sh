@@ -51,6 +51,15 @@ fresh; echo '0|' > "$TT/ans"; o=$(run "$QUIET$UNMOUNTED"'module_repair; echo rc=
 half; echo '0|' > "$TT/ans"; o=$(run "$QUIET$UNMOUNTED"'module_repair; echo rc=$?'); not_started "repair, disk not mounted, old rollback copy"
 [ -f "$TT/app/postgres.rollback-20261201-010101/PG_VERSION" ] && ok "repair does not move a rollback copy under an unmounted mountpoint" || bad "rollback copy was moved" "$o"
 nodb; printf '0|\n0|\n' > "$TT/ans"; o=$(FAKE_DOCKER=down run "$QUIET"'systemctl(){ echo "SYSTEMCTL $*"; }; sleep(){ :; }; module_repair; echo rc=$?'); hasnt "repair does not start Docker on a missing database (restart policies)" "SYSTEMCTL start docker" "$o"
+# Docker is stopped and its containers carry "restart: always": starting the
+# daemon starts PostgreSQL at once, before any "compose up" of this tool.
+DAEMON='systemctl(){ case "$*" in "start docker"|"restart docker") echo DAEMON-STARTED >> "$TT/daemon"; [ -e "$TT/app/postgres/PG_VERSION" ] || { mkdir -p "$TT/app/postgres"; echo NEW > "$TT/app/postgres/PG_VERSION"; }; export FAKE_DOCKER=up;; esac; }; sleep(){ :; }; docker_pkg_broken(){ return 1; }; '
+daemon() { if [ -e "$TT/daemon" ]; then echo yes; else echo no; fi; }
+stays_off() { [ "$(daemon)" = no ] && ok "$1: Docker stays off" || bad "$1: Docker was started" "$o"; [ "$(cat "$TT/app/postgres/PG_VERSION" 2>/dev/null)" != NEW ] && ok "$1: no empty database appears" || bad "$1: an empty database was created"; }
+for k in missing empty; do nodb $k; printf '0|\n0|\n' > "$TT/ans"; o=$(FAKE_DOCKER=down run "$DAEMON"'module_repair'); stays_off "repair, Docker off, $k database"; done
+fresh; printf '0|\n0|\n' > "$TT/ans"; o=$(FAKE_DOCKER=down run "$DAEMON$UNMOUNTED"'module_repair'); stays_off "repair, Docker off, disk not mounted"
+fresh; sed -i '/^DB_DATA_LOCATION/d' "$TT/app/.env"; printf '0|\n0|\n' > "$TT/ans"; o=$(FAKE_DOCKER=down run "$DAEMON"'module_repair'); stays_off "repair, Docker off, unknown location"
+fresh; printf '0|\n0|\n' > "$TT/ans"; o=$(FAKE_DOCKER=down run "$DAEMON"'module_repair'); [ "$(daemon)" = yes ] && ok "repair, Docker off, healthy database: Docker is started" || bad "healthy database: Docker not started" "$o"
 fresh; echo '0|' > "$TT/ans"; o=$(run 'install_docker_ce(){ rm -r "$TT/app/postgres"; }; module_repair; echo rc=$?'); not_started "repair, database lost while working"
 
 # ---- A new database only when there never were photos -------------------------
@@ -87,6 +96,8 @@ o=$(run "$WIZ"'resume_pending; echo rc=$?'); not_started "resumed reinstall, mis
 # The state no longer knows the installation, the files are still there.
 ADOPT="$WIZ"'APP_DIR=/nonexistent; setup_wizard; echo rc=$?'
 forget() { printf 'ACCEPTED_TERMS=5\n' > "$TT/state/state"; printf '0|1\n0|\n0|\n0|\n' > "$TT/ans"; }
+for k in missing empty; do nodb $k; printf '0|2\n0|\n0|\n' > "$TT/ans"; o=$(FAKE_DOCKER=down run "$DAEMON"'preflight_setup(){ :; }; setup_wizard'); stays_off "reinstall, Docker off, $k database"; done
+nodb; eval_past photo; forget; o=$(FAKE_DOCKER=down run "$DAEMON"'preflight_setup(){ :; }; APP_DIR=/nonexistent; setup_wizard'); stays_off "adopting, Docker off, photos without database"
 nodb; forget; o=$(run "$ADOPT"); is_started "adopting a setup that never had a database"
 nodb empty; forget; o=$(run "$ADOPT"); is_started "adopting a setup with an empty database directory"
 half; forget; o=$(run "$ADOPT"); not_started "adopting an unfinished restore"; has "the adopted folder is remembered, so Repair can work on it" "APP_DIR=$TT/app" "$(cat "$TT/state/state")"
@@ -109,6 +120,8 @@ half; echo PENDING_WORKFLOW=migrate >> "$TT/state/state"; o=$(run "$MIG"'resume_
 fresh; o=$(run "$MIG$UNMOUNTED"'migrate_recover; echo rc=$?'); not_started "migration, disk not mounted"
 nodb; echo MIGRATE_NORESTART=1 >> "$TT/state/state"; cp "$TT/app/docker-compose.yml" "$TT/state/migration-compose.before"; echo 'cid1|immich_postgres|always' > "$TT/state/migration-restart-policies"
 o=$(run "$MIG"'migrate_recover; echo rc=$?'); hasnt "migration keeps automatic start off while the database is missing" "docker update" "$(cat "$TT/docker.log")"
+
+nodb; printf '0|\n0|\n' > "$TT/ans"; o=$(run "$MIG$DAEMON"'GPU_TYPE=NVIDIA; GPU_READY=false; install_nvidia_stack(){ systemctl restart docker; }; migrate_recover'); stays_off "migration, GPU driver step, missing database"
 
 # ---- Tailscale-only mode ------------------------------------------------------
 TSO='ts_require(){ :; }; TS_HOST=box.ts.net; ssh_origin(){ :; }; foreign_firewall(){ :; }; serve_root_target(){ :; }; ufw(){ echo "UFW $*"; }; pkg_installed(){ :; }; sleep(){ :; }
