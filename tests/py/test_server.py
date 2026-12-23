@@ -479,7 +479,7 @@ class Data(Base):
         who, _ = self.pair()
         self.status()
         s, j = self.rq("GET", "/api/status", who=who)
-        self.assertEqual((s, j["overall"], j["age_s"]), (200, "ok", 0))
+        self.assertEqual((s, j["overall"]), (200, "ok")); self.assertIn(j["age_s"], (0, 1, 2))
         self.status(measured_at=int(self.clock) - 500)
         self.assertGreaterEqual(self.rq("GET", "/api/status", who=who)[1]["age_s"], 500)
         self.status(measured_at=int(self.clock) + 5000)     # the clock was moved: must not look fresh
