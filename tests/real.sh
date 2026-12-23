@@ -48,6 +48,20 @@ v=$(q 'immich_latest_in_major 3'); [[ "$v" =~ ^v3\.[0-9]+\.[0-9]+$ ]] && ok "new
 g=$(q 'curl(){ case "$*" in *api.github.com*) return 22;; *) command curl "$@";; esac; }; immich_latest_in_major 3'); is_ver "same answer without the API" "$g" "$v"
 NEW=$v; gate "GitHub lookups"; end
 
+# The registry rate-limits shared runners now and then: fetch with retries first.
+pull_retry() { local i; for i in $(seq 8); do docker pull -q "$1" && return 0; sleep $((i*15)); done; return 1; }
+sec "fetch images"
+touch "$W/.env"   # the compose file names it as env_file
+for v in $OLD $NEW; do
+    curl -fsSL "https://github.com/immich-app/immich/releases/download/$v/docker-compose.yml" -o "$W/compose-$v.yml" || bad "compose $v"
+    for img in $(cd "$W" && IMMICH_VERSION=$v UPLOAD_LOCATION=/tmp/u DB_DATA_LOCATION=/tmp/d DB_PASSWORD=x DB_USERNAME=postgres DB_DATABASE_NAME=immich \
+                 docker compose -f "compose-$v.yml" config --images 2>/dev/null); do
+        pull_retry "$img" || bad "pull $img"
+    done
+    docker image inspect "ghcr.io/immich-app/immich-server:$v" >/dev/null 2>&1 || bad "server image $v missing"
+done
+pull_retry "$(sed -n 's/^IMMICH_CLI_IMAGE="\(.*\)"/\1/p' "$SRC")" || bad "pull immich-cli"
+gate "images"; end
 sec "fresh install (older version on purpose)"
 drive "" '0|1\n0|\n' "immich_install_version(){ printf $OLD; }; setup_wizard"
 is_ver "installed version" "$(ver)" "$OLD"; is "version is pinned in .env" "$(grep -m1 ^IMMICH_VERSION= /opt/immich-app/.env)" "IMMICH_VERSION=$OLD"

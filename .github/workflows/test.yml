@@ -13,6 +13,27 @@ jobs:
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq tmux whiptail shellcheck
       - run: tests/release-check.sh
       - run: sudo tests/unit.sh
+  # One real machine's road: released v3.4.0 + one-line fix, Immich v3.3.5 to v3.4.3.
+  upgrade-v340:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq whiptail imagemagick rsync tmux psmisc
+      - name: Released v3.4.0 with the one-line fix, checked by SHA-256
+        run: |
+          mkdir /tmp/v340
+          git show 445f258a292fb8176e3ae234665da157f4bddf30:izz-immich.sh > /tmp/v340/izz-immich.sh
+          sed -i '4211s/in=/input_ver=/' /tmp/v340/izz-immich.sh
+          echo "73004fe366471feba38bbc247caeca6f3c0658ee7ebc8c8ce03c4f03aaaef7bc  /tmp/v340/izz-immich.sh" | sha256sum -c
+      - run: sudo IZZ_THROWAWAY_VM=1 tests/upgrade-v340.sh /tmp/v340/izz-immich.sh
+      - name: Logs after a failure
+        if: failure()
+        run: |
+          sudo tail -n 150 /var/log/izz-immich.log || true
+          if [ -d /opt/immich-app ]; then cd /tmp && sudo docker compose --project-directory /opt/immich-app ps -a; sudo docker compose --project-directory /opt/immich-app logs --tail 80 immich-server database; fi
   real:
     runs-on: ubuntu-24.04
     timeout-minutes: 50
