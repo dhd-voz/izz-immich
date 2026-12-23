@@ -1,17 +1,17 @@
 # izz-immich
 
-**Immich Server Control Center — v3.4.0**
+**Immich Server Control Center — v3.4.1**
 
 [English](README.md) | [Tiếng Việt](README.vi.md)  
-[Technical Specification](TECHNICAL-SPECIFICATION.md) | [Đặc tả kỹ thuật](TECHNICAL-SPECIFICATION.vi.md)
+[Changelog](CHANGELOG.md) | [Technical Specification](TECHNICAL-SPECIFICATION.md) | [Đặc tả kỹ thuật](TECHNICAL-SPECIFICATION.vi.md)
 
 `izz-immich` is an interactive Bash-based control center for installing, updating, operating, protecting, backing up, restoring, repairing, and migrating an Immich server.
 
 It is designed for people who want the convenience of a guided terminal interface while keeping the important safety checks visible. The tool runs with root privileges, so its design favors **verification, rollback, and fail-closed behavior** over silently guessing when the system state is unclear.
 
-> **Document version:** 3.4.0  
-> **Applies to:** izz-immich v3.4.0  
-> **Last updated:** 2026-09-30
+> **Document version:** 3.4.1  
+> **Applies to:** izz-immich v3.4.1  
+> **Last updated:** 2026-12-23
 
 ## What it can do
 
@@ -94,12 +94,13 @@ The tool also keeps UFW/Docker subnet rules synchronized when Docker networks ch
 
 ### 8. Controlled Immich update
 
-Advanced Mode now includes a dedicated **Update Immich** workflow. Update is kept separate from Repair/Reinstall so a maintenance action cannot silently become a database upgrade.
+Both modes include a dedicated **Update Immich** workflow. Update is kept separate from Repair/Reinstall so a maintenance action cannot silently become a database upgrade.
 
 Before starting a newer Immich release, the workflow:
 
 - determines the exact currently running version;
-- resolves the latest stable upstream release;
+- finds the newest stable release **of the Immich generation you already run** (v3 stays on v3);
+- refuses Immich v4 and later, which this release has not been tested with;
 - requires Immich to be healthy before upgrade;
 - creates a fresh backup and requires `db=ok`, `library=ok`, and `config=ok`;
 - verifies that the backup set belongs to the current Immich version;
@@ -110,7 +111,7 @@ Before starting a newer Immich release, the workflow:
 
 If verification fails after the target has started, izz-immich deliberately **does not auto-downgrade**. The target remains pinned and the pre-upgrade recovery point is retained for Repair or Backup & Restore.
 
-**Known issue in v3.4.0:** the menu option for manually entering an exact target version has an input-variable defect. Use the **Latest stable** option until this is corrected.
+**Immich v3.4.3 or later is strongly recommended:** it fixes a critical flaw that allowed code execution through an uploaded file. The dashboard warns when an older version is running.
 
 ### 9. Repair and safe reinstall
 
@@ -118,7 +119,7 @@ Repair validates Docker, containers, Compose configuration, GPU runtime, and Imm
 
 Repair no longer permits a moving tag such as `release` to be pulled when an exact installed version cannot be proven. It either pins/reuses the exact existing version or stops. If an Update is incomplete, Repair keeps the Update target pinned and never attempts an automatic downgrade.
 
-A reinstall preserves the existing `.env`, data paths, port, custom Compose graph, and—when it can be resolved—the currently installed Immich version. If the version cannot be resolved, reinstall still warns explicitly before any user-authorized use of the latest release.
+A reinstall preserves the existing `.env`, data paths, port, custom Compose graph, and—when it can be resolved—the currently installed Immich version. If the version cannot be resolved, reinstall stops instead of risking a one-way database upgrade.
 
 ### 10. Server migration
 
@@ -187,13 +188,16 @@ chmod +x izz-immich.sh
 sudo ./izz-immich.sh
 ```
 
-For a future public GitHub repository at the source URL embedded in the tool, a raw-download workflow can also be used:
+Or download it from GitHub and check the file before running it:
 
 ```bash
 curl -fsSLO https://raw.githubusercontent.com/dhd-voz/izz-immich/main/izz-immich.sh
-chmod +x izz-immich.sh
-sudo ./izz-immich.sh
+curl -fsSLO https://raw.githubusercontent.com/dhd-voz/izz-immich/main/SHA256SUMS
+sha256sum --ignore-missing -c SHA256SUMS
+sudo bash izz-immich.sh
 ```
+
+The third line must print `izz-immich.sh: OK`. This detects a damaged or incomplete download; it cannot protect you if the repository itself is taken over.
 
 Always review the script before running it as root.
 
@@ -214,7 +218,8 @@ The interface supports both English and Vietnamese.
 - Disaster Recovery intentionally refuses configurations whose PostgreSQL ownership mapping cannot be handled safely, such as unsupported explicit non-root database users or Docker rootless/user-namespace cases.
 - Network-security rollback requires a valid snapshot. The tool refuses to invent an “original state” when it cannot prove one.
 - Immich Update requires a fresh complete pre-upgrade backup. Once the target version has started, database migrations may make downgrade unsafe; izz-immich therefore does not auto-downgrade.
-- **Known v3.4.0 issue:** manual entry of an exact Update target version is currently defective; use **Latest stable** until fixed.
+- **Immich v4 is not supported yet.** Immich does not backport fixes to v3, so support for v4 is the next priority.
+- **Restore refuses to run over a plain SSH session.** Open the tool inside `tmux`, so that a dropped connection cannot leave the database half-loaded.
 - Back up important data before performing destructive operations.
 
 For the full architecture, safety model, assumptions, and failure behavior, read [TECHNICAL-SPECIFICATION.md](TECHNICAL-SPECIFICATION.md).

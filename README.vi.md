@@ -1,17 +1,17 @@
 ﻿# izz-immich
 
-**Trung tâm Điều khiển Máy chủ Immich — v3.4.0**
+**Trung tâm Điều khiển Máy chủ Immich — v3.4.1**
 
 [English](README.md) | [Tiếng Việt](README.vi.md)  
-[Technical Specification](TECHNICAL-SPECIFICATION.md) | [Đặc tả kỹ thuật](TECHNICAL-SPECIFICATION.vi.md)
+[Lịch sử thay đổi](CHANGELOG.md) | [Technical Specification](TECHNICAL-SPECIFICATION.md) | [Đặc tả kỹ thuật](TECHNICAL-SPECIFICATION.vi.md)
 
 `izz-immich` là công cụ quản trị tương tác viết bằng Bash để cài đặt, cập nhật, vận hành, bảo vệ, sao lưu, khôi phục, sửa lỗi và chuyển máy chủ Immich.
 
 Mục tiêu của công cụ là cung cấp giao diện Terminal dễ sử dụng nhưng vẫn giữ các bước kiểm tra an toàn quan trọng ở trạng thái minh bạch. Vì công cụ chạy với quyền root, thiết kế ưu tiên **xác minh, khả năng hoàn tác và dừng an toàn khi trạng thái không rõ ràng (fail-closed)** thay vì tự phỏng đoán.
 
-> **Phiên bản tài liệu:** 3.4.0  
-> **Áp dụng cho:** izz-immich v3.4.0  
-> **Cập nhật:** 2026-09-30
+> **Phiên bản tài liệu:** 3.4.1  
+> **Áp dụng cho:** izz-immich v3.4.1  
+> **Cập nhật:** 2026-12-23
 
 ## Công cụ có thể làm gì?
 
@@ -94,12 +94,13 @@ Công cụ cũng đồng bộ rule UFW/Docker khi Docker subnet thay đổi.
 
 ### 8. Cập nhật Immich có kiểm soát
 
-Advanced Mode hiện có workflow **Cập nhật Immich** riêng. Update được tách khỏi Repair/Reinstall để một thao tác bảo trì không thể âm thầm biến thành nâng cấp database.
+Cả hai chế độ đều có mục **Cập nhật Immich** riêng. Update được tách khỏi Repair/Reinstall để một thao tác bảo trì không thể âm thầm biến thành nâng cấp database.
 
 Trước khi khởi động phiên bản Immich mới hơn, workflow sẽ:
 
 - xác định chính xác phiên bản đang chạy;
-- xác định bản stable mới nhất từ upstream;
+- tìm bản stable mới nhất **trong đúng thế hệ Immich bạn đang dùng** (đang ở v3 thì vẫn ở v3);
+- từ chối Immich v4 trở lên, vì bản này chưa được thử với v4;
 - yêu cầu Immich đang ở trạng thái khỏe trước khi nâng cấp;
 - tạo một backup mới và bắt buộc `db=ok`, `library=ok`, `config=ok`;
 - xác minh backup set thuộc đúng phiên bản Immich hiện tại;
@@ -110,7 +111,7 @@ Trước khi khởi động phiên bản Immich mới hơn, workflow sẽ:
 
 Nếu target đã được start nhưng verification thất bại, izz-immich chủ động **không auto-downgrade**. Target vẫn được pin và recovery point trước nâng cấp được giữ để dùng với Repair hoặc Backup & Restore.
 
-**Known issue của v3.4.0:** lựa chọn nhập target version thủ công hiện có lỗi biến đầu vào. Hãy dùng lựa chọn **Latest stable** cho tới khi lỗi này được sửa.
+**Rất nên dùng Immich từ v3.4.3:** bản này vá một lỗi nghiêm trọng cho phép chạy mã qua tệp tải lên. Bảng trạng thái sẽ cảnh báo nếu bạn đang chạy bản cũ hơn.
 
 ### 9. Repair và Reinstall an toàn
 
@@ -118,7 +119,7 @@ Repair kiểm tra Docker, container, Compose, GPU runtime và khả năng truy c
 
 Repair không còn cho phép pull moving tag như `release` khi không thể chứng minh exact version đang cài. Công cụ sẽ pin/dùng lại đúng version hiện hữu hoặc dừng. Nếu một Update chưa được xác minh, Repair tiếp tục giữ Update target và không tự downgrade.
 
-Khi Reinstall, công cụ giữ `.env`, đường dẫn dữ liệu, cổng, Compose tùy biến và—khi xác định được—phiên bản Immich đang dùng. Nếu không xác định được version, Reinstall vẫn cảnh báo rõ trước khi cho phép người dùng chủ động chọn bản mới nhất.
+Khi Reinstall, công cụ giữ `.env`, đường dẫn dữ liệu, cổng, Compose tùy biến và—khi xác định được—phiên bản Immich đang dùng. Nếu không xác định được version, Reinstall dừng lại thay vì mạo hiểm nâng cấp database một chiều.
 
 ### 10. Chuyển sang máy chủ khác
 
@@ -187,13 +188,16 @@ chmod +x izz-immich.sh
 sudo ./izz-immich.sh
 ```
 
-Khi repository chính thức được đăng tại địa chỉ Source đã nhúng trong công cụ, có thể dùng:
+Hoặc tải từ GitHub và kiểm tra tệp trước khi chạy:
 
 ```bash
 curl -fsSLO https://raw.githubusercontent.com/dhd-voz/izz-immich/main/izz-immich.sh
-chmod +x izz-immich.sh
-sudo ./izz-immich.sh
+curl -fsSLO https://raw.githubusercontent.com/dhd-voz/izz-immich/main/SHA256SUMS
+sha256sum --ignore-missing -c SHA256SUMS
+sudo bash izz-immich.sh
 ```
+
+Dòng thứ ba phải in ra `izz-immich.sh: OK`. Bước này phát hiện tệp tải về bị hỏng hoặc thiếu; nó không bảo vệ được bạn nếu chính kho mã bị chiếm.
 
 Nên đọc script trước khi chạy với quyền root.
 
@@ -214,7 +218,8 @@ Giao diện hỗ trợ đầy đủ tiếng Việt và tiếng Anh.
 - Disaster Recovery chủ động từ chối cấu hình mà ownership PostgreSQL không thể được xác định an toàn, ví dụ explicit non-root user không được hỗ trợ hoặc Docker rootless/user namespace.
 - Hoàn tác bảo mật mạng cần snapshot hợp lệ. Công cụ không tự tạo ra một “trạng thái gốc” khi không thể chứng minh trạng thái đó.
 - Update Immich bắt buộc tạo một backup mới và đầy đủ trước khi nâng cấp. Sau khi target version đã start, database migration có thể làm downgrade không an toàn; vì vậy izz-immich không tự downgrade.
-- **Known issue của v3.4.0:** nhập thủ công exact target version trong Update hiện bị lỗi; hãy dùng **Latest stable** cho tới khi được sửa.
+- **Chưa hỗ trợ Immich v4.** Immich không vá ngược cho v3, nên hỗ trợ v4 là việc ưu tiên kế tiếp.
+- **Khôi phục không chạy trong phiên SSH thường.** Hãy mở công cụ trong `tmux`, để rớt mạng không làm database bị nạp dở.
 - Hãy sao lưu dữ liệu quan trọng trước các thao tác phá hủy.
 
 Để xem kiến trúc, mô hình an toàn, giả định và failure behavior đầy đủ, đọc [TECHNICAL-SPECIFICATION.vi.md](TECHNICAL-SPECIFICATION.vi.md).

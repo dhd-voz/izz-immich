@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Fake docker for unit tests. FAKE_DOCKER=up|down, FAKE_IMMICH=up|down|partial
+# FAKE_VERSION = version label of the server container.
+a="$*"
+[ -n "${FAKE_LOG:-}" ] && echo "docker $a [IMMICH_VERSION=${IMMICH_VERSION:-}]" >> "$FAKE_LOG"
+[ "${FAKE_DOCKER:-up}" = down ] && exit 1
+case "$a" in
+  info*) echo ok ;;
+  "compose version"*) echo "v2" ;;
+  "compose config --services") printf 'immich-server\nimmich-machine-learning\nredis\ndatabase\n' ;;
+  "compose port"*) echo "127.0.0.1:2283" ;;
+  "compose ps --status running --services")
+      case "${FAKE_IMMICH:-up}" in
+        up) printf 'immich-server\nimmich-machine-learning\nredis\ndatabase\n' ;;
+        partial) printf 'redis\n' ;;
+      esac ;;
+  "compose ps --all -q immich-server") echo cid1 ;;
+  inspect*Labels*) echo "${FAKE_VERSION:-v3.4.3}" ;;
+  inspect*) exit 1 ;;
+  *) exit 0 ;;
+esac

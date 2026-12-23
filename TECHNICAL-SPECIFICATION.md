@@ -1,11 +1,11 @@
-# izz-immich v3.4.0 — Technical Specification
+# izz-immich v3.4.1 — Technical Specification
 
 [English](TECHNICAL-SPECIFICATION.md) | [Tiếng Việt](TECHNICAL-SPECIFICATION.vi.md)  
 [User README](README.md) | [README tiếng Việt](README.vi.md)
 
-> **Document version:** 3.4.0  
-> **Applies to:** izz-immich v3.4.0  
-> **Last updated:** 2026-09-30  
+> **Document version:** 3.4.1  
+> **Applies to:** izz-immich v3.4.1  
+> **Last updated:** 2026-12-23  
 > **Implementation:** single Bash program, root execution, interactive TUI
 
 ## 1. Purpose and scope
@@ -14,13 +14,13 @@
 
 The primary design goal is to make destructive host-level operations **observable and reversible where practical**, and to **fail closed** when the tool cannot prove that a dangerous assumption is true.
 
-This document describes the behavior implemented by v3.4.0. It intentionally records constraints and non-goals in addition to features.
+This document describes the behavior implemented by v3.4.1. It intentionally records constraints and non-goals in addition to features.
 
 ## 2. Supported platform policy
 
 ### 2.1 Full-mutation platform
 
-Ubuntu 24.04 LTS is the only platform on which v3.4.0 allows package/repository/driver mutation automatically.
+Ubuntu 24.04 LTS is the only platform on which v3.4.1 allows package/repository/driver mutation automatically.
 
 On this platform, the tool may:
 
@@ -197,6 +197,8 @@ A forced reinstall:
 - uses a temporary environment override for the version when necessary;
 - commits a persistent exact version pin only after the recreated deployment verifies successfully.
 
+If the installed version cannot be determined, reinstall stops: following a moving tag could upgrade the database one-way.
+
 A reinstall is therefore intentionally distinct from an upgrade.
 
 ## 9. Hardware acceleration
@@ -257,6 +259,8 @@ This protects against filesystems that may otherwise attempt journal/log recover
 ### 10.4 API key handling
 
 The API key can optionally be saved under the private state directory with mode 600.
+
+A saved key is offered by its last four characters and is never placed on a command line, where other local users could read it.
 
 It is passed to the `immich-cli` container by environment rather than embedded in a persistent command file.
 
@@ -420,6 +424,14 @@ Restore rollback is ordered. Services are not intentionally restarted unless the
 
 If rollback itself cannot be completed safely, the workflow stops and prints manual-recovery instructions rather than starting PostgreSQL against an empty/incorrect directory.
 
+### 13.8 Interrupted restore
+
+Before the old database is moved aside, a marker (`RESTORE_IN_PROGRESS`, `RESTORE_DBDIR`, `RESTORE_DBOLD`, `RESTORE_RBDIR`) is written. It is cleared only when the restore has verified or the original database is back in place. While it exists, or when an empty database directory sits next to a `*.rollback-*` copy left by an older release, Update refuses to run and Repair offers to return to the old database instead of recreating containers. The unfinished database is renamed, never deleted.
+
+Restore refuses to start when the process descends from `sshd`, because a dropped connection would kill it. Under `tmux` or `screen` it runs normally.
+
+A verified restore also clears any unverified Update, so a later Repair cannot upgrade the restored database again.
+
 ## 14. Network security transaction
 
 ### 14.1 Tailscale-only mode
@@ -464,7 +476,7 @@ Use Tailscale ACLs/grants for restrictions inside the tailnet.
 
 Maintainer-selected immutable references are embedded in the source for privileged external dependencies.
 
-v3.4.0 pins:
+v3.4.1 pins:
 
 - `apfs-fuse` by Git commit;
 - `immich-cli` by OCI digest;
@@ -477,7 +489,7 @@ A new dependency version is intended to be an explicit source/release change, no
 
 ## 16. Immich Update
 
-v3.4.0 introduces an explicit Update workflow. Update is intentionally separated from Repair and Reinstall.
+v3.4.0 introduced an explicit Update workflow. Update is intentionally separated from Repair and Reinstall.
 
 The governing rule is:
 
@@ -494,7 +506,7 @@ Update requires:
 - a healthy Immich service that answers its local HTTP health check;
 - no previous `UPDATE_IN_PROGRESS` recovery marker.
 
-The latest stable release is discovered by resolving GitHub's `/releases/latest` redirect. Stable targets are restricted to exact `vMAJOR.MINOR.PATCH` tags; moving tags such as `release` or `latest`, prereleases, and downgrades are rejected by the update validation logic.
+The newest release is looked up **within one major**, from the GitHub tags API or, when its quota is used up, from the repository's git endpoint; each candidate must have a published release page. `/releases/latest` is not used because it always points at the newest major. Stable targets are restricted to exact `vMAJOR.MINOR.PATCH` tags; moving tags such as `release` or `latest`, prereleases, and downgrades are rejected by the update validation logic.
 
 ### 16.2 Mandatory pre-upgrade recovery point
 
@@ -559,17 +571,15 @@ The operator is directed either to Repair the pinned target or to use Backup & R
 
 This is deliberate: image/config rollback alone is not treated as a safe database downgrade.
 
-### 16.6 Known v3.4.0 implementation issue
+### 16.6 Supported Immich generation
 
-The `module_update()` branch for manually entering an exact target version currently contains an input-variable mismatch: the dialog result is assigned to `in` while the target is read from `input_ver`.
-
-As a result, the **manual exact-version entry path is not functional in v3.4.0**. The **Latest stable** selection path is not affected. Documentation records this defect rather than treating the intended manual path as working behavior.
+`IMMICH_MAX_MAJOR` (3) is the newest major this release was tested with. Update, fresh install, adopt and reinstall never move past it, whether the target is offered or typed. `IMMICH_SECURITY_FLOOR` (v3.4.3) is the oldest release without a known critical flaw; the dashboard warns below it, and a fresh install falls back to it when GitHub cannot be read.
 
 ## 17. Repair
 
 Repair is the preferred response when an existing installation is unhealthy.
 
-In v3.4.0, Repair is version-preserving by design:
+In v3.4.1, Repair is version-preserving by design:
 
 - when an exact version can be resolved from the existing server container, Repair normalizes `.env` to that exact version before pulling;
 - when an exact version already exists in `.env`, it is reused;
@@ -705,9 +715,13 @@ Other apt/dpkg hosts are intentionally conservative until explicitly validated b
 
 Once a target release may have migrated the database, izz-immich does not treat starting an older image as a safe rollback. Recovery is based on the pre-upgrade backup set rather than automatic image downgrade.
 
-### 23.8 Manual exact-version Update entry is defective in v3.4.0
+### 23.8 Immich v4 is not supported
 
-The manual target-version dialog has a variable-assignment defect in this release. Use the Latest stable path until the implementation is corrected.
+Immich v4 changes the default database image and the Compose layout. Installations already on v4 can use the dashboard, but Update declines to act on them.
+
+### 23.9 Interrupted restore
+
+The recovery marker covers a killed process or a power cut. Returning to the old database is offered by Repair and is not automatic. Versions up to v3.4.0 do not know the marker: do not go back to them while a restore is unfinished.
 
 ## 24. Operational security assumptions
 
@@ -723,7 +737,7 @@ The design assumes:
 
 ## 25. Versioning and documentation discipline
 
-This specification is tied to **v3.4.0**.
+This specification is tied to **v3.4.1**.
 
 Future functional or safety changes should update:
 

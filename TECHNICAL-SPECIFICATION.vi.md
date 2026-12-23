@@ -1,11 +1,11 @@
-﻿# izz-immich v3.4.0 — Đặc tả Kỹ thuật
+﻿# izz-immich v3.4.1 — Đặc tả Kỹ thuật
 
 [English](TECHNICAL-SPECIFICATION.md) | [Tiếng Việt](TECHNICAL-SPECIFICATION.vi.md)  
 [README English](README.md) | [README tiếng Việt](README.vi.md)
 
-> **Phiên bản tài liệu:** 3.4.0  
-> **Áp dụng cho:** izz-immich v3.4.0  
-> **Cập nhật:** 2026-09-30  
+> **Phiên bản tài liệu:** 3.4.1  
+> **Áp dụng cho:** izz-immich v3.4.1  
+> **Cập nhật:** 2026-12-23  
 > **Triển khai:** một chương trình Bash, chạy quyền root, giao diện TUI tương tác
 
 ## 1. Mục tiêu và phạm vi
@@ -14,13 +14,13 @@
 
 Mục tiêu thiết kế chính là làm cho các thao tác phá hủy ở cấp host **có thể quan sát và hoàn tác khi thực tế cho phép**, đồng thời **dừng an toàn (fail-closed)** khi công cụ không thể chứng minh một giả định nguy hiểm là đúng.
 
-Tài liệu này mô tả hành vi của v3.4.0 và chủ động ghi cả giới hạn/non-goal thay vì chỉ liệt kê tính năng.
+Tài liệu này mô tả hành vi của v3.4.1 và chủ động ghi cả giới hạn/non-goal thay vì chỉ liệt kê tính năng.
 
 ## 2. Chính sách nền tảng hỗ trợ
 
 ### 2.1 Nền tảng được phép thay đổi hệ thống đầy đủ
 
-Ubuntu 24.04 LTS là nền tảng duy nhất mà v3.4.0 tự động cho phép thay đổi package/repository/driver.
+Ubuntu 24.04 LTS là nền tảng duy nhất mà v3.4.1 tự động cho phép thay đổi package/repository/driver.
 
 Trên nền tảng này, công cụ có thể:
 
@@ -199,6 +199,8 @@ Forced reinstall:
 - dùng environment override tạm thời cho version khi cần;
 - chỉ commit persistent exact version pin sau khi deployment recreate verify thành công.
 
+Nếu không xác định được version đang cài, reinstall dừng lại: đi theo moving tag có thể nâng cấp database một chiều.
+
 Reinstall vì vậy được tách rõ khỏi Upgrade.
 
 ## 9. Hardware acceleration
@@ -259,6 +261,8 @@ Bảo vệ theo nhiều lớp:
 ### 10.4 API key
 
 API key có thể được lưu tùy chọn trong private state directory với mode 600.
+
+Key đã lưu chỉ hiện 4 ký tự cuối để hỏi lại, và không bao giờ nằm trên dòng lệnh, nơi người dùng khác trên máy đọc được.
 
 Key được truyền vào container `immich-cli` bằng environment thay vì ghi trong command file lâu dài.
 
@@ -422,6 +426,14 @@ Restore rollback có thứ tự. Service không được cố ý start lại n�
 
 Nếu rollback không thể hoàn thành an toàn, workflow dừng và in manual-recovery instruction thay vì start PostgreSQL trên empty/wrong directory.
 
+### 13.8 Restore bị ngắt giữa chừng
+
+Trước khi chuyển database cũ, công cụ ghi một dấu (`RESTORE_IN_PROGRESS`, `RESTORE_DBDIR`, `RESTORE_DBOLD`, `RESTORE_RBDIR`). Dấu chỉ được xoá khi restore đã verify hoặc database gốc đã về chỗ cũ. Khi còn dấu, hoặc khi thư mục database trống nằm cạnh bản `*.rollback-*` do phiên bản cũ để lại, Update từ chối chạy và Repair đề nghị quay lại database cũ thay vì tạo lại container. Database dở được đổi tên, không bị xoá.
+
+Restore từ chối bắt đầu khi tiến trình là con cháu của `sshd`, vì rớt kết nối sẽ giết nó. Trong `tmux` hoặc `screen` thì chạy bình thường.
+
+Restore đã verify cũng xoá dấu Update chưa hoàn tất, để Repair sau đó không nâng cấp database lần nữa.
+
 ## 14. Network security transaction
 
 ### 14.1 Chế độ Tailscale-only
@@ -466,7 +478,7 @@ Dùng Tailscale ACL/grants nếu cần restriction bên trong tailnet.
 
 Các dependency ngoài chạy quyền cao dùng immutable reference do maintainer lựa chọn.
 
-v3.4.0 pin:
+v3.4.1 pin:
 
 - `apfs-fuse` bằng Git commit;
 - `immich-cli` bằng OCI digest;
@@ -496,7 +508,7 @@ Update yêu cầu:
 - Immich đang healthy và trả lời local HTTP health check;
 - không có recovery marker `UPDATE_IN_PROGRESS` từ lần Update trước.
 
-Latest stable được xác định bằng redirect `/releases/latest` của GitHub. Target stable bị giới hạn ở exact tag dạng `vMAJOR.MINOR.PATCH`; moving tag như `release`/`latest`, prerelease và downgrade đều bị từ chối bởi validation logic.
+Bản mới nhất được tìm **trong cùng một major**, qua GitHub tags API hoặc, khi hết hạn mức, qua git endpoint của kho mã; mỗi ứng viên phải có trang release. Không dùng `/releases/latest` vì nó luôn trỏ tới major mới nhất. Target stable bị giới hạn ở exact tag dạng `vMAJOR.MINOR.PATCH`; moving tag như `release`/`latest`, prerelease và downgrade đều bị từ chối bởi validation logic.
 
 ### 16.2 Recovery point bắt buộc trước nâng cấp
 
@@ -561,17 +573,15 @@ Operator được hướng tới Repair target đang pin hoặc dùng Backup & R
 
 Đây là chủ đích: rollback image/config đơn thuần không được xem là database downgrade an toàn.
 
-### 16.6 Known issue của v3.4.0
+### 16.6 Thế hệ Immich được hỗ trợ
 
-Nhánh `module_update()` dùng để nhập exact target version thủ công hiện có mismatch biến đầu vào: kết quả dialog được gán vào `in` nhưng target lại đọc từ `input_ver`.
-
-Vì vậy **đường nhập exact version thủ công không hoạt động trong v3.4.0**. Lựa chọn **Latest stable** không bị ảnh hưởng. Tài liệu ghi rõ defect này thay vì mô tả intended manual path như một chức năng đang hoạt động.
+`IMMICH_MAX_MAJOR` (3) là major mới nhất bản này đã được thử. Update, cài mới, adopt và reinstall không bao giờ vượt qua nó, dù target được gợi ý hay nhập tay. `IMMICH_SECURITY_FLOOR` (v3.4.3) là bản cũ nhất không còn lỗ hổng nghiêm trọng đã biết; dashboard cảnh báo khi thấp hơn, và cài mới dùng bản này khi không đọc được GitHub.
 
 ## 17. Repair
 
 Repair là hướng được khuyến nghị khi installation hiện hữu bị lỗi.
 
-Trong v3.4.0, Repair được thiết kế để giữ version:
+Trong v3.4.1, Repair được thiết kế để giữ version:
 
 - nếu resolve được exact version từ server container hiện hữu, Repair normalize `.env` về đúng version đó trước khi pull;
 - nếu `.env` đã chứa exact version, version đó được dùng lại;
@@ -707,9 +717,13 @@ Các host apt/dpkg khác được xử lý bảo thủ cho đến khi project va
 
 Sau khi target release có thể đã migrate database, izz-immich không coi việc start image cũ là rollback an toàn. Recovery dựa trên pre-upgrade backup set thay vì automatic image downgrade.
 
-### 23.8 Nhập exact target version thủ công bị lỗi trong v3.4.0
+### 23.8 Chưa hỗ trợ Immich v4
 
-Manual target-version dialog có defect về biến input trong release này. Hãy dùng Latest stable cho tới khi implementation được sửa.
+Immich v4 đổi image database mặc định và cấu trúc Compose. Máy đang chạy v4 vẫn xem được dashboard, nhưng Update từ chối thao tác.
+
+### 23.9 Restore bị ngắt giữa chừng
+
+Dấu phục hồi bao phủ trường hợp tiến trình bị kill hoặc mất điện. Việc quay lại database cũ do Repair đề nghị, không tự động. Các bản tới v3.4.0 không biết dấu này: đừng quay về chúng khi restore còn dở.
 
 ## 24. Giả định an toàn vận hành
 
@@ -725,7 +739,7 @@ Thiết kế giả định:
 
 ## 25. Versioning và kỷ luật tài liệu
 
-Đặc tả này gắn với **v3.4.0**.
+Đặc tả này gắn với **v3.4.1**.
 
 Thay đổi chức năng/an toàn trong tương lai nên cập nhật đồng thời:
 

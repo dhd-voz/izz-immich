@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+case "$*" in
+  *avail,target*) p="${!#}"; printf 'Avail Mounted on\n %sG %s\n' "${FAKE_FREE:-200}" "$p" ;;
+  *output=avail*) printf 'Avail\n %sG\n' "${FAKE_BKFREE:-500}" ;;
+  *) exec /usr/bin/df "$@" ;;
+esac

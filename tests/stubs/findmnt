@@ -1,0 +1,2 @@
+#!/usr/bin/env bash
+case "$*" in *UUID*) echo "${FAKE_UUID:-u-1}" ;; *) exec /usr/bin/findmnt "$@" ;; esac

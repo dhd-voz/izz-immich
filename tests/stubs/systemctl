@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+case "$*" in
+  *"is-enabled"*|*"is-active"*) [ "${FAKE_TIMER:-on}" = on ] ;;
+  *"show -p Result"*) echo "${FAKE_SVC_RESULT:-success}" ;;
+  *"show -p ExecMainStartTimestamp"*) [ -n "${FAKE_SVC_START:-}" ] && date -d "@$FAKE_SVC_START" ;;
+  *) exit 0 ;;
+esac

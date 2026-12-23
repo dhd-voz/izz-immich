@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # =============================================================================
 #  izz-immich — Immich Server Control Center
-#  Version : 3.4.0
+#  Version : 3.4.1
 #  Author  : DHD@VOZ
 #  Home    : https://izz-immich.dhd-690.workers.dev
 #  Source  : https://github.com/dhd-voz/izz-immich
@@ -23,12 +23,19 @@ set -uo pipefail
 umask 077
 export TERM="${TERM:-xterm-256color}"
 
-VERSION="3.4.0"
+VERSION="3.4.1"
 TERMS_VERSION="5"          # bump when the disclaimer or the risk scope changes
 PROJECT_URL="https://izz-immich.dhd-690.workers.dev"
 REPO_URL="https://github.com/dhd-voz/izz-immich"
 ISSUES_URL="${REPO_URL}/issues"
 IMMICH_UPSTREAM_REPO="https://github.com/immich-app/immich"
+# Highest Immich MAJOR this release has been tested with. Nothing in this tool
+# may move an installation past it: a new major changes the database image and
+# the Compose layout, and Immich does not support downgrades.
+IMMICH_MAX_MAJOR=3
+# First release with every security fix known when this version was published.
+# v3.4.3 fixes a critical remote code execution through uploaded files.
+IMMICH_SECURITY_FLOOR="v3.4.3"
 
 DEFAULT_APP_DIR="/opt/immich-app"
 DEFAULT_PORT="2283"
@@ -100,8 +107,8 @@ banner() {
     echo "╚══════════════════════════════════════════════════════════════╝"
 }
 
-msg()  { whiptail --backtitle "$BACKTITLE" --msgbox "$1\n\n$FOOTER_MSG" "${2:-12}" "${3:-72}" 3>&1 1>&2 2>&3; }
-ask()  { whiptail --backtitle "$BACKTITLE" --yesno  "$1\n\n$FOOTER_MSG" "${2:-12}" "${3:-72}" 3>&1 1>&2 2>&3; }
+msg()  { whiptail --backtitle "$BACKTITLE" --msgbox "$1" "${2:-12}" "${3:-72}" 3>&1 1>&2 2>&3; }
+ask()  { whiptail --backtitle "$BACKTITLE" --yesno  "$1" "${2:-12}" "${3:-72}" 3>&1 1>&2 2>&3; }
 
 pause_return() {
     echo ""
@@ -728,15 +735,42 @@ version_target_relation() {
     if [ -n "$cpre" ]; then printf 'newer'; else printf 'same'; fi
 }
 
-# GitHub /releases/latest excludes prereleases. Resolve its redirect instead of
-# depending on the unauthenticated GitHub API rate limit.
-immich_latest_stable_version() {
-    local url tag
-    url=$(curl -fsSL --connect-timeout 10 --max-time 30 \
-          -o /dev/null -w '%{url_effective}' "${IMMICH_UPSTREAM_REPO}/releases/latest" 2>/dev/null) || return 1
-    tag="${url##*/}"
-    is_stable_immich_version "$tag" || return 1
-    printf '%s' "$tag"
+# Newest stable release of ONE major. "releases/latest" is useless here: it
+# always points at the newest major. Tags come from the GitHub API, or from the
+# git endpoint when the unauthenticated API quota is used up. A tag alone is not
+# a release, so each candidate must also have a published release page.
+immich_latest_in_major() {
+    local major="${1:-}" raw="" tags v n=0
+    [[ "$major" =~ ^[0-9]+$ ]] || return 1
+    raw=$(curl -fsSL --connect-timeout 10 --max-time 30 \
+          "https://api.github.com/repos/immich-app/immich/git/matching-refs/tags/v${major}." 2>/dev/null) || raw=""
+    tags=$(grep -oE "refs/tags/v${major}\.[0-9]+\.[0-9]+\"" <<< "$raw" | tr -d '"') || tags=""
+    if [ -z "$tags" ]; then
+        raw=$(curl -fsSL --connect-timeout 10 --max-time 60 \
+              "${IMMICH_UPSTREAM_REPO}.git/info/refs?service=git-upload-pack" 2>/dev/null | tr -d '\000') || raw=""
+        tags=$(grep -aoE "refs/tags/v${major}\.[0-9]+\.[0-9]+$" <<< "$raw") || tags=""
+    fi
+    [ -n "$tags" ] || return 1
+    while IFS= read -r v; do
+        v="${v#refs/tags/}"
+        is_stable_immich_version "$v" || continue
+        n=$((n + 1)); [ "$n" -gt 5 ] && return 1
+        immich_release_exists "$v" && { printf '%s' "$v"; return 0; }
+    done < <(sort -t/ -k3 -Vr <<< "$tags")
+    return 1
+}
+
+immich_major() { local m="${1#v}"; m="${m%%.*}"; [[ "$m" =~ ^[0-9]+$ ]] && printf '%s' "$m"; }
+
+# Version for a brand-new installation: newest release of the tested major,
+# never older than the security floor. Offline lookups fall back to the floor.
+immich_install_version() {
+    local v
+    v=$(immich_latest_in_major "$IMMICH_MAX_MAJOR") || v=""
+    if [ -z "$v" ] || [ "$(version_target_relation "$v" "$IMMICH_SECURITY_FLOOR")" = newer ]; then
+        v="$IMMICH_SECURITY_FLOOR"
+    fi
+    printf '%s' "$v"
 }
 
 immich_release_exists() {
@@ -762,7 +796,7 @@ health_snapshot() {
     scan_hardware
 
     H_DOCKER="down"; H_IMMICH="down"; H_BACKUP="off"; H_BACKUP_AGE=""
-    H_DISK_FREE=0; H_DISK_WHERE="/"; H_SERVE=0; H_TODO=(); H_BK_FREE=""
+    H_DISK_FREE=0; H_DISK_WHERE="/"; H_SERVE=0; H_TODO=(); H_BK_FREE=""; H_DISK="ok"
 
     command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1 && H_DOCKER="up"
 
@@ -777,15 +811,19 @@ health_snapshot() {
     fi
 
     local p line free tgt min=999999
-    for p in "$APP_DIR" $(data_paths 2>/dev/null); do
+    local -a dpaths=(); mapfile -t dpaths < <(data_paths 2>/dev/null)
+    for p in "$APP_DIR" ${dpaths[@]+"${dpaths[@]}"}; do
         [ -e "$p" ] || continue
         line=$(df -BG --output=avail,target "$p" 2>/dev/null | tail -1) || continue
         free=$(to_int "$(awk '{gsub("G","",$1); print $1}' <<< "$line")")
-        tgt=$(awk '{print $2}' <<< "$line")
+        tgt=$(sed -E 's/^[[:space:]]*[0-9]+G[[:space:]]+//' <<< "$line")
         if [ "$free" -lt "$min" ]; then min="$free"; H_DISK_WHERE="$tgt"; fi
     done
     [ "$min" -eq 999999 ] && min=$(to_int "$(df -BG --output=avail / 2>/dev/null | tail -1 | tr -dc '0-9')")
     H_DISK_FREE="$min"
+    if [ "$H_DISK_FREE" -lt 5 ]; then H_DISK="down"
+    elif [ "$H_DISK_FREE" -lt 20 ]; then H_DISK="warn"
+    else H_DISK="ok"; fi
 
     # Backup health is accepted only from the configured physical disk. A
     # status file found on some other filesystem at the same mountpoint is not
@@ -809,10 +847,11 @@ health_snapshot() {
             elif [ -z "$res" ]; then
                 H_BACKUP="unknown"
             elif [ -n "$svc_result" ] && [ "$svc_result" != "success" ] \
-              && { [ "$svc_epoch" -eq 0 ] || [ "$ts" -lt "$svc_epoch" ] || [ "$res" != "partial" ]; }; then
-                # Failure after the last status write (syntax/ExecStart/etc.)
-                # must not be hidden by an older status file. A current-run
-                # partial intentionally exits non-zero and is shown as partial.
+              && { [ "$svc_epoch" -eq 0 ] || [ "$ts" -lt "$svc_epoch" ]; }; then
+                # The unit failed AFTER the last status write (syntax,
+                # ExecStart...): an older status file must not hide that. A
+                # status written since that start is the newer evidence, whether
+                # it came from the unit itself or from a later manual run.
                 H_BACKUP="failed"
             else
                 H_BACKUP_AGE=$(( ( $(date +%s) - ts ) / 3600 ))
@@ -829,7 +868,23 @@ health_snapshot() {
     [ "$TS_OK" = true ] && H_SERVE=$(tailscale serve status 2>/dev/null | count_matches "^https://")
 
     # ---- Things the user should do ----------------------------------------
-    local pw; pw=$(state_get PENDING_WORKFLOW)
+    local pw rv_now; pw=$(state_get PENDING_WORKFLOW)
+    # Most urgent first: small terminals only show the top entries.
+    if [ "$IMMICH_INSTALLED" = true ]; then
+        if restore_interrupted; then
+            H_TODO+=("$(t 'Lần KHÔI PHỤC trước bị ngắt giữa chừng. ĐỪNG tạo tài khoản mới trong Immich — vào Sửa lỗi để quay lại database cũ' \
+                          'A previous RESTORE was interrupted. Do NOT create a new Immich account — open Repair to return to the old database')")
+        fi
+        if [ "$H_DOCKER" != up ]; then
+            H_TODO+=("$(t 'Docker KHÔNG chạy nên Immich cũng dừng — vào Sửa lỗi' 'Docker is NOT running, so Immich is down too — open Repair')")
+        elif [ "$H_IMMICH" = down ]; then
+            H_TODO+=("$(t 'Immich ĐÃ DỪNG — vào Sửa lỗi. Ảnh vẫn nằm trên ổ' 'Immich is STOPPED — open Repair. Your photos are still on the disk')")
+        elif rv_now=$(get_running_version "$APP_DIR" 2>/dev/null) \
+          && [ "$(version_target_relation "$rv_now" "$IMMICH_SECURITY_FLOOR")" = newer ]; then
+            H_TODO+=("$(t "Immich $rv_now THIẾU bản vá bảo mật nghiêm trọng (cần từ $IMMICH_SECURITY_FLOOR) — vào Cập nhật Immich" \
+                          "Immich $rv_now LACKS a critical security fix ($IMMICH_SECURITY_FLOOR or later needed) — open Update Immich")")
+        fi
+    fi
     if [ "$(state_get UPDATE_IN_PROGRESS)" = "1" ]; then
         H_TODO+=("$(t "Update Immich chưa được xác minh — target $(state_get UPDATE_TARGET_VERSION); chạy Repair hoặc Restore recovery point"                        "Immich Update is unverified — target $(state_get UPDATE_TARGET_VERSION); run Repair or restore the recovery point")")
     fi
@@ -1148,10 +1203,12 @@ install_nvidia_stack() {
 # Release URL matching the installed Immich version (full semver only).
 immich_release_url() {
     local v; v=$(env_get IMMICH_VERSION "$APP_DIR/.env")
+    is_stable_immich_version "$v" || v=$(get_running_version "$APP_DIR" 2>/dev/null) || v=""
     if [[ "$v" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
         echo "https://github.com/immich-app/immich/releases/download/${v}/$1"
     else
-        echo "https://github.com/immich-app/immich/releases/latest/download/$1"
+        # Version unknown: never hand out files of an untested newer major.
+        echo "https://github.com/immich-app/immich/releases/download/${IMMICH_SECURITY_FLOOR}/$1"
     fi
 }
 
@@ -1358,6 +1415,7 @@ setup_wizard() {
         fi
         say_info "$(t "Tiếp tục cài đặt: $dir, cổng $port, chế độ $mode" "Resuming setup: $dir, port $port, mode $mode")"
     elif [ -f "${APP_DIR}/.env" ]; then
+        if restore_interrupted; then module_repair; return; fi
         # Reinstalling used to overwrite .env — with it the only copy of the
         # database password — and to reset data paths to defaults, making the
         # library "disappear". An existing install is routed to Repair; a forced
@@ -1382,7 +1440,7 @@ setup_wizard() {
             "2" "⚙️  Tuỳ chỉnh / Custom (thư mục, cổng / folder, port)" 3>&1 1>&2 2>&3) || return
         if [ "$m" = "2" ]; then
             local in
-            input_ver=$(whiptail --backtitle "$BACKTITLE" --inputbox "$(t 'Thư mục cài đặt (dành riêng cho Immich):' 'Install directory (dedicated to Immich):')" 10 70 "$dir" 3>&1 1>&2 2>&3) || return
+            in=$(whiptail --backtitle "$BACKTITLE" --inputbox "$(t 'Thư mục cài đặt (dành riêng cho Immich):' 'Install directory (dedicated to Immich):')" 10 70 "$dir" 3>&1 1>&2 2>&3) || return
             clear; validate_app_dir "$in" || { pause_return; return; }
             dir="$VALID_DIR"
             in=$(whiptail --backtitle "$BACKTITLE" --inputbox "$(t 'Cổng (1–65535):' 'Port (1–65535):')" 10 66 "$port" 3>&1 1>&2 2>&3) || return
@@ -1437,18 +1495,25 @@ setup_wizard() {
         ver=$(env_get IMMICH_VERSION "${dir}/.env")
         if ! [[ "$ver" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then ver=$(get_running_version "$dir") || ver=""; fi
         if ! [[ "$ver" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            ask "$(t 'Không xác định được phiên bản Immich đang dùng.
-Cài lại bằng bản MỚI NHẤT sẽ NÂNG CẤP database (một chiều).
+            # A database exists but nothing proves its version. A moving tag
+            # could migrate it one-way into an untested major: refuse.
+            msg "$(t 'Không xác định được phiên bản Immich đang dùng, nên DỪNG: cài lại lúc này có thể nâng cấp database một chiều.
 
-Vẫn dùng bản mới nhất?' \
-                      'Could not determine the installed Immich version.
-Reinstalling with the LATEST release will UPGRADE the database (one-way).
+Hãy ghi đúng phiên bản vào dòng IMMICH_VERSION trong file .env (ví dụ v3.4.3) rồi thử lại. Phiên bản cũ có ghi trong từng bộ sao lưu.' \
+                     'Could not determine the installed Immich version, so this STOPS: reinstalling now could upgrade the database one-way.
 
-Use the latest release anyway?')" 13 74 || return
-            ver=""
+Put the exact version on the IMMICH_VERSION line of the .env file (for example v3.4.3) and try again. Each backup set records its version.')" 15 78
+            return 1
         fi
         port_is_loopback_only "$port" && bind="127.0.0.1:"
         grep -q "127.0.0.1:${port}:2283" "${dir}/docker-compose.yml" 2>/dev/null && bind="127.0.0.1:"
+    fi
+
+    # Adopting an unfinished setup (no database yet): an exact pin is respected,
+    # a moving tag is replaced by the version a fresh install would get.
+    if [ "$mode" = "adopt" ]; then
+        ver=$(env_get IMMICH_VERSION "${dir}/.env")
+        is_exact_immich_version "$ver" || ver=$(immich_install_version)
     fi
 
     if [ "$resume" != "resume" ]; then
@@ -1526,7 +1591,7 @@ item that finishes with the same folder and port.")" 14 74
         fi
         firewall_sync_after_compose || true
         if verify_immich "$dir" "$port"; then
-            if [ "$mode" = "reinstall" ]; then
+            if [ "$mode" = "reinstall" ] || [ "$mode" = "adopt" ]; then
                 local actual_ver
                 actual_ver=$(get_running_version "$dir" 2>/dev/null) || actual_ver=""
                 [ -z "$actual_ver" ] && [[ "$ver" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] && actual_ver="$ver"
@@ -1562,8 +1627,9 @@ item that finishes with the same folder and port.")" 14 74
     chmod 700 "$dir"
 
     local base_url tc="$WORK_DIR/compose.dl" te="$WORK_DIR/env.dl"
-    if [ -n "$ver" ]; then base_url="https://github.com/immich-app/immich/releases/download/${ver}"
-    else base_url="https://github.com/immich-app/immich/releases/latest/download"; fi
+    [ -n "$ver" ] || ver=$(immich_install_version)
+    say_info "$(t 'Phiên bản Immich sẽ cài' 'Immich version to install'): $ver"
+    base_url="https://github.com/immich-app/immich/releases/download/${ver}"
     curl -fsSL --connect-timeout 15 --max-time 120 -o "$tc" "$base_url/docker-compose.yml" && [ -s "$tc" ] \
         || { msg "$(t 'Tải docker-compose.yml thất bại' 'Failed to download docker-compose.yml')" 8 66; pause_return; return; }
     curl -fsSL --connect-timeout 15 --max-time 120 -o "$te" "$base_url/example.env" && [ -s "$te" ] \
@@ -1572,6 +1638,7 @@ item that finishes with the same folder and port.")" 14 74
     # Reinstall returned earlier and never reaches this block. From here on,
     # configuration is strictly a fresh install into the already-validated
     # empty directory.
+    env_set IMMICH_VERSION   "$ver" "$te" || { say_bad "IMMICH_VERSION"; pause_return; return; }
     env_set UPLOAD_LOCATION  "${dir}/library"  "$te" || { say_bad "UPLOAD_LOCATION"; pause_return; return; }
     env_set DB_DATA_LOCATION "${dir}/postgres" "$te" || { say_bad "DB_DATA_LOCATION"; pause_return; return; }
     env_set DB_PASSWORD      "$(openssl rand -hex 16)" "$te" || { say_bad "DB_PASSWORD"; pause_return; return; }
@@ -2040,8 +2107,16 @@ build_source_list() {
 get_api_key() {
     local saved=""
     [ -f "$API_KEY_FILE" ] && saved=$(<"$API_KEY_FILE")
-    # Shown in clear text on purpose: a mistyped key is far more likely than a
-    # shoulder-surfer, and a hidden field makes typos impossible to spot.
+    # A saved key is never passed to whiptail: command-line arguments are
+    # readable by every local user through "ps".
+    if [[ "$saved" =~ ^[A-Za-z0-9+/=_-]{8,}$ ]] \
+       && ask "$(t "Dùng API key đã lưu (kết thúc bằng …${saved: -4})?\n\nChọn No để nhập key khác." \
+                   "Use the saved API key (ending in …${saved: -4})?\n\nChoose No to enter another one.")" 11 70; then
+        API_KEY="$saved"
+        return 0
+    fi
+    # Typing is shown in clear text on purpose: a mistyped key is far more
+    # likely than a shoulder-surfer, and hidden fields make typos invisible.
     API_KEY=$(whiptail --backtitle "$BACKTITLE" --title "API KEY" --inputbox \
         "$(t 'Nhập API Key của Immich:
 (Web UI → Account Settings → API Keys → New API Key)
@@ -2050,7 +2125,7 @@ Key hiển thị rõ để bạn kiểm tra và sửa nếu gõ nhầm.' \
             'Enter your Immich API key:
 (Web UI → Account Settings → API Keys → New API Key)
 
-The key is shown so you can verify it and fix typos.')" 14 76 "$saved" 3>&1 1>&2 2>&3) || return 1
+The key is shown so you can verify it and fix typos.')" 14 76 "" 3>&1 1>&2 2>&3) || return 1
     [ -z "$API_KEY" ] && return 1
     if ! [[ "$API_KEY" =~ ^[A-Za-z0-9+/=_-]+$ ]]; then
         msg "$(t 'API key chứa ký tự không hợp lệ' 'The API key contains invalid characters')" 8 62
@@ -2546,7 +2621,9 @@ apply_port_binding() {
 restore_list_sets() {
     RS_ITEMS=()
     local d m v db lib cfg
-    for d in $(ls -1d "${BACKUP_MOUNT}/sets/"*/ 2>/dev/null | sort -r | head -15); do
+    for d in $(ls -1d "${BACKUP_MOUNT}/sets/"*/ 2>/dev/null | sort -r); do
+        # Count only USABLE sets: a run of failures must not hide a good one.
+        [ ${#RS_ITEMS[@]} -ge 30 ] && break
         d="${d%/}"; m="$d/manifest"
         [ -f "$d/immich-db.sql.gz" ] || continue
         v=$(grep -m1 '^immich_version=' "$m" 2>/dev/null | cut -d= -f2)
@@ -2558,8 +2635,132 @@ restore_list_sets() {
     done
 }
 
+# True when losing the SSH connection would kill this process: some ancestor is
+# sshd. Under tmux or screen the parent chain ends at their server instead, so
+# those are recognised without asking them. The chain also survives sudo, which
+# strips SSH_CONNECTION and SSH_TTY.
+dies_with_ssh() {
+    local p="$$" name ppid n=0
+    while [[ "$p" =~ ^[0-9]+$ ]] && [ "$p" -gt 1 ] && [ "$n" -lt 64 ]; do
+        name=$(awk '/^Name:/{sub(/^Name:[[:space:]]*/, ""); print; exit}' "/proc/$p/status" 2>/dev/null) || return 1
+        case "$name" in sshd*) return 0 ;; esac
+        ppid=$(awk '/^PPid:/{print $2; exit}' "/proc/$p/status" 2>/dev/null) || return 1
+        p="$ppid"; n=$((n + 1))
+    done
+    return 1
+}
+
+# ---- Interrupted restore -----------------------------------------------------
+# Between moving the old database aside and verifying the new one, a dropped
+# connection or a power cut leaves an empty or half-loaded database directory.
+# Starting Immich on it shows the "create admin" page as if all photos were
+# gone. The marker is written BEFORE the move and cleared only once either
+# database is verified in place.
+restore_mark() {   # restore_mark <dbdir> <dbold> <rbdir>
+    state_write_pairs RESTORE_DBDIR "$1" RESTORE_DBOLD "$2" RESTORE_RBDIR "$3" RESTORE_IN_PROGRESS "1"
+}
+restore_unmark() {
+    state_write_pairs RESTORE_IN_PROGRESS "" RESTORE_DBDIR "" RESTORE_DBOLD "" RESTORE_RBDIR ""
+}
+
+# Sets RI_DBDIR, RI_DBOLD, RI_RBDIR. Also recognises a restore interrupted under
+# v3.4.0 or older, which left no marker: no database, but a rollback copy.
+restore_interrupted() {
+    RI_DBDIR=""; RI_DBOLD=""; RI_RBDIR=""
+    local db d
+    if [ "$(state_get RESTORE_IN_PROGRESS)" = "1" ]; then
+        RI_DBDIR=$(state_get RESTORE_DBDIR); RI_DBOLD=$(state_get RESTORE_DBOLD); RI_RBDIR=$(state_get RESTORE_RBDIR)
+        # Moved back by hand, or stopped before the move: nothing is pending.
+        if [ -n "$RI_DBOLD" ] && [ ! -e "$RI_DBOLD" ] && [ -f "$RI_DBDIR/PG_VERSION" ]; then
+            restore_unmark
+            return 1
+        fi
+        return 0
+    fi
+    db=$(env_get DB_DATA_LOCATION "${APP_DIR}/.env"); [ -n "$db" ] || return 1
+    [[ "$db" == /* ]] || db="${APP_DIR}/${db#./}"
+    db="${db%/}"
+    [ -f "$db/PG_VERSION" ] && return 1
+    [ -e "$db" ] && [ -n "$(ls -A "$db" 2>/dev/null)" ] && return 1
+    while IFS= read -r d; do
+        [ -f "$d/PG_VERSION" ] || continue
+        RI_DBDIR="$db"; RI_DBOLD="$d"; RI_RBDIR="${STATE_DIR}/restore-rollback-${d##*.rollback-}"
+        return 0
+    done < <(compgen -G "${db}.rollback-*" | sort -r)
+    return 1
+}
+
+refuse_if_restore_interrupted() {
+    restore_interrupted || return 0
+    msg "$(t 'Lần KHÔI PHỤC trước bị ngắt giữa chừng, database chưa ở đúng chỗ.
+
+Hãy vào Sửa lỗi trước. ĐỪNG tạo tài khoản mới nếu Immich hiện trang tạo quản trị viên: ảnh của bạn vẫn còn.' \
+             'A previous RESTORE was interrupted and the database is not in place.
+
+Open Repair first. Do NOT create a new account if Immich shows the create-admin page: your photos are still there.')" 13 78
+    return 1
+}
+
+# Offered by Repair. Nothing is deleted: the unfinished database is renamed.
+restore_recover_interrupted() {
+    if [ -z "$RI_DBOLD" ]; then
+        msg "$(t 'Lần khôi phục vào ổ mới bị ngắt giữa chừng. Không có database cũ để quay lại.
+
+Hãy vào Sao lưu & khôi phục và chạy lại Khôi phục.' \
+                 'A restore onto a new disk was interrupted. There is no old database to return to.
+
+Open Backup & restore and run Restore again.')" 12 76
+        return 1
+    fi
+    if [ ! -f "$RI_DBOLD/PG_VERSION" ] || [ ! -f "$RI_RBDIR/.env" ] || [ ! -f "$RI_RBDIR/docker-compose.yml" ]; then
+        clear
+        restore_fatal "$RI_DBDIR" "$RI_DBOLD" "$RI_RBDIR" "$(t 'thiếu bản chụp cấu hình hoặc database cũ' 'the config snapshot or the old database is missing')"
+        pause_return; return 1
+    fi
+    ask "$(t "Lần KHÔI PHỤC trước bị ngắt giữa chừng.
+
+Database trước khi khôi phục vẫn còn nguyên tại:
+$RI_DBOLD
+
+Quay lại database đó và khởi động Immich?
+(Không xoá gì: phần khôi phục dở được đổi tên và giữ lại.)" \
+            "A previous RESTORE was interrupted.
+
+The database from before the restore is still intact at:
+$RI_DBOLD
+
+Return to it and start Immich?
+(Nothing is deleted: the unfinished database is renamed and kept.)")" 17 80 || return 1
+    clear
+    restore_rollback "$RI_DBDIR" "$RI_DBOLD" "$RI_RBDIR" "$(date +%Y%m%d-%H%M%S)" "$(get_current_port "$APP_DIR")"
+    pause_return
+}
+
 restore_run() {
     [ -f "${APP_DIR}/.env" ] || { msg "$(t 'Chưa cài Immich' 'Immich is not installed')" 8 60; return; }
+    if dies_with_ssh; then
+        msg "$(t "Bạn đang kết nối qua SSH. Nếu rớt mạng giữa lúc khôi phục, database sẽ bị bỏ dở, nên công cụ DỪNG ở đây.
+
+Hãy thoát ra và mở lại trong tmux (vẫn chạy khi rớt mạng):
+
+  sudo apt install tmux
+  tmux new -s izz
+  sudo $0
+
+Rớt mạng thì SSH lại và gõ:  tmux attach -t izz" \
+                 "You are connected over SSH. A dropped connection during a restore would leave the database half-loaded, so the tool STOPS here.
+
+Quit and reopen it inside tmux (which survives disconnects):
+
+  sudo apt install tmux
+  tmux new -s izz
+  sudo $0
+
+After a disconnect, log in again and type:  tmux attach -t izz")" 19 78
+        return 1
+    fi
+    # A disaster-recovery restore (no old database) may simply be run again.
+    if restore_interrupted && [ -n "$RI_DBOLD" ]; then refuse_if_restore_interrupted; return 1; fi
     restore_list_sets
     [ ${#RS_ITEMS[@]} -eq 0 ] && { msg "$(t 'Không có bộ sao lưu hợp lệ nào' 'No valid backup set found')" 8 64; return; }
 
@@ -2774,11 +2975,16 @@ file.")" "$(t 'khoiphuc' 'restore')" || return
     fi
 
     dbold=""
+    [ "$db_had_data" = true ] && dbold="${dbdir}.rollback-${ts}"
+    if ! restore_mark "$dbdir" "$dbold" "$rbdir"; then
+        say_bad "$(t 'Không ghi được dấu phục hồi — chưa thay đổi gì, khởi động lại Immich' 'Could not write the recovery marker — nothing changed, starting Immich again')"
+        docker compose up -d >>"$LOG_FILE" 2>&1; pause_return; return 1
+    fi
     if [ "$db_had_data" = true ]; then
-        dbold="${dbdir}.rollback-${ts}"
         if ! { mv "$dbdir" "$dbold" && [ -f "$dbold/PG_VERSION" ]; }; then
             say_bad "$(t 'Không chuyển được database cũ — không thay đổi gì' 'Could not move the old database — nothing changed')"
             [ -d "$dbold" ] && [ ! -e "$dbdir" ] && mv "$dbold" "$dbdir"
+            [ -f "$dbdir/PG_VERSION" ] && restore_unmark
             docker compose up -d; pause_return; return
         fi
         if ! mkdir -p "$dbdir" \
@@ -2788,6 +2994,8 @@ file.")" "$(t 'khoiphuc' 'restore')" || return
                          'Could not create the new database directory with the original ownership — rolling back')"
             [ -d "$dbdir" ] && rmdir "$dbdir" 2>/dev/null || true
             mv "$dbold" "$dbdir" 2>/dev/null || true
+            [ -f "$dbdir/PG_VERSION" ] || { restore_fatal "$dbdir" "$dbold" "$rbdir" "mv original-db"; pause_return; return 1; }
+            restore_unmark
             docker compose up -d >/dev/null 2>&1 || true
             pause_return; return
         fi
@@ -2798,6 +3006,7 @@ file.")" "$(t 'khoiphuc' 'restore')" || return
         # be overwritten.
         if [ -e "$dbdir" ] && [ -n "$(ls -A "$dbdir" 2>/dev/null)" ]; then
             say_bad "$(t 'Đích database không còn trống — dừng trước khi ghi dữ liệu' 'Database target is no longer empty — stopping before writing data')"
+            restore_unmark
             pause_return; return
         fi
         mkdir -p "$dbdir" || { say_bad "mkdir $dbdir"; pause_return; return; }
@@ -2901,6 +3110,14 @@ Keep the restored database? (No = roll back)')" 12 76 || restore_ok=false
     fi
 
     if [ "$restore_ok" = true ]; then
+        restore_unmark || say_warn "$(t 'Khôi phục xong nhưng không xoá được dấu phục hồi' 'Restore finished but the recovery marker could not be cleared')"
+        # Going back to a backup ends any unverified Update. Keeping its marker
+        # would make Repair pin the newer target and upgrade the database again.
+        if [ "$(state_get UPDATE_IN_PROGRESS)" = "1" ]; then
+            state_write_pairs UPDATE_IN_PROGRESS "" UPDATE_STAGE "" UPDATE_FROM_VERSION "" \
+                              UPDATE_TARGET_VERSION "" UPDATE_BACKUP_SET "" \
+                || say_warn "$(t 'Không xoá được dấu Update cũ — đừng chạy Sửa lỗi trước khi kiểm tra' 'Could not clear the old Update marker — check before running Repair')"
+        fi
         if [ -n "$dbold" ]; then
             msg "$(t "✅ KHÔI PHỤC THÀNH CÔNG (đã xác minh)
 
@@ -2991,7 +3208,8 @@ cleanup_report() {
     banner "$(t 'RÀ SOÁT DUNG LƯỢNG (chỉ đọc)' 'DISK AUDIT (read-only)')"
     echo "$(t 'Các filesystem chứa dữ liệu Immich:' 'Filesystems holding Immich data:')"
     local p
-    for p in "$APP_DIR" $(data_paths 2>/dev/null); do [ -e "$p" ] && df -h "$p" | tail -1; done | sort -u
+    local -a dpaths=(); mapfile -t dpaths < <(data_paths 2>/dev/null)
+    for p in "$APP_DIR" ${dpaths[@]+"${dpaths[@]}"}; do [ -e "$p" ] && df -h "$p" | tail -1; done | sort -u
     echo ""
     hr; echo " $(t 'Thư mục lớn nhất' 'Largest directories')"; hr
     du -xh --max-depth=1 / 2>/dev/null | sort -rh | head -12
@@ -3012,7 +3230,7 @@ cleanup_report() {
     done
     echo ""
     hr; echo " 🔴 $(t 'DỮ LIỆU THẬT — KHÔNG XOÁ' 'REAL DATA — DO NOT DELETE')"; hr
-    for p in $(data_paths 2>/dev/null) /opt/beszel /opt/dockhand; do
+    for p in ${dpaths[@]+"${dpaths[@]}"} /opt/beszel /opt/dockhand; do
         [ -d "$p" ] && printf "  🔴 %-40s %s\n" "$p" "$(du -sh "$p" 2>/dev/null | cut -f1)"
     done
     pause_return
@@ -4138,6 +4356,7 @@ module_update() {
         msg "$(t 'Chưa cài Immich' 'Immich is not installed')" 8 60
         return 1
     }
+    refuse_if_restore_interrupted || return 1
 
     if [ "$(state_get UPDATE_IN_PROGRESS)" = "1" ]; then
         local ut ub us
@@ -4180,36 +4399,52 @@ Run Repair first; if rollback is required, use Backup & Restore.")" 18 82
         return 1
     fi
 
-    latest=$(immich_latest_stable_version 2>/dev/null) || latest=""
-    local -a items=()
-    if is_stable_immich_version "$latest"; then
-        items+=("1" "$(t "Bản stable mới nhất: $latest" "Latest stable: $latest")")
+    local cmaj next=""
+    cmaj=$(immich_major "$current")
+    if [ "$cmaj" -gt "$IMMICH_MAX_MAJOR" ]; then
+        msg "$(t "Bạn đang chạy Immich $current. Bản izz-immich này mới được thử tới Immich v${IMMICH_MAX_MAJOR}, nên không cập nhật giúp được.
+
+Hãy cập nhật izz-immich, hoặc làm theo hướng dẫn chính thức:
+https://docs.immich.app/install/upgrading/" \
+                 "You are running Immich $current. This izz-immich release is only tested up to Immich v${IMMICH_MAX_MAJOR} and cannot update it.
+
+Update izz-immich, or follow the official guide:
+https://docs.immich.app/install/upgrading/")" 13 78
+        return 1
     fi
+
+    say_info "$(t 'Đang tìm phiên bản mới...' 'Looking for new versions...')"
+    latest=$(immich_latest_in_major "$cmaj") || latest=""
+    [ "$cmaj" -lt "$IMMICH_MAX_MAJOR" ] && { next=$(immich_latest_in_major "$IMMICH_MAX_MAJOR") || next=""; }
+    local -a items=()
+    [ -n "$latest" ] && items+=("1" "$(t "Bản mới nhất của Immich v${cmaj}: $latest (nên chọn)" "Newest Immich v${cmaj}: $latest (recommended)")")
+    [ -n "$next" ]   && items+=("3" "$(t "Lên thế hệ mới v${IMMICH_MAX_MAJOR}: $next (đọc kỹ thay đổi)" "Next generation v${IMMICH_MAX_MAJOR}: $next (read the changes)")")
     items+=("2" "$(t 'Nhập một phiên bản stable cụ thể' 'Enter an exact stable version')")
 
     choice=$(whiptail --backtitle "$BACKTITLE" --title "$(t 'CẬP NHẬT IMMICH' 'UPDATE IMMICH')" \
         --menu "$(t "Đang chạy: $current
 
-Update chỉ chấp nhận tag stable chính xác dạng vMAJOR.MINOR.PATCH.
-Không dùng 'release', 'latest' hoặc RC." \
+Chỉ nhận phiên bản chính xác dạng v3.4.3.
+Immich v$((IMMICH_MAX_MAJOR + 1)) trở lên CHƯA được hỗ trợ trong bản izz-immich này." \
                     "Running: $current
 
-Update accepts only an exact stable vMAJOR.MINOR.PATCH tag.
-Moving tags ('release'/'latest') and RCs are not accepted.")\n\n$FOOTER_MSG" 19 82 5 \
+Only an exact version such as v3.4.3 is accepted.
+Immich v$((IMMICH_MAX_MAJOR + 1)) and later are NOT supported by this izz-immich release.")\n\n$FOOTER_MSG" 19 82 5 \
         "${items[@]}" 3>&1 1>&2 2>&3) || return
 
     case "$choice" in
         1)
             [ -n "$latest" ] || {
-                msg "$(t 'Không lấy được bản stable mới nhất từ GitHub.' \
-                         'Could not resolve the latest stable release from GitHub.')" 9 70
+                msg "$(t 'Không lấy được danh sách phiên bản từ GitHub.' \
+                         'Could not read the version list from GitHub.')" 9 70
                 return 1
             }
             target="$latest"
             ;;
+        3) target="$next" ;;
         2)
-            in=$(whiptail --backtitle "$BACKTITLE" --title "$(t 'PHIÊN BẢN MỤC TIÊU' 'TARGET VERSION')" \
-                --inputbox "$(t 'Nhập ví dụ: v3.1.0' 'Example: v3.1.0')\n\n$FOOTER_MSG" 11 70 "" 3>&1 1>&2 2>&3) || return
+            input_ver=$(whiptail --backtitle "$BACKTITLE" --title "$(t 'PHIÊN BẢN MỤC TIÊU' 'TARGET VERSION')" \
+                --inputbox "$(t 'Nhập ví dụ: v3.4.3' 'Example: v3.4.3')\n\n$FOOTER_MSG" 11 70 "" 3>&1 1>&2 2>&3) || return
             target="$input_ver"; [[ "$target" == v* ]] || target="v${target}"
             ;;
         *) return ;;
@@ -4220,6 +4455,15 @@ Moving tags ('release'/'latest') and RCs are not accepted.")\n\n$FOOTER_MSG" 19 
 Chỉ chấp nhận stable vMAJOR.MINOR.PATCH." \
                  "Invalid version: $target
 Only stable vMAJOR.MINOR.PATCH is accepted.")" 10 72
+        return 1
+    fi
+    if [ "$(immich_major "$target")" -gt "$IMMICH_MAX_MAJOR" ]; then
+        msg "$(t "Chưa hỗ trợ lên $target.
+
+Immich v$((IMMICH_MAX_MAJOR + 1)) đổi cấu hình và phiên bản database, và không quay lại được. Bản izz-immich này chưa được thử với nó nên dừng lại để bảo vệ dữ liệu của bạn. Bản sau sẽ hỗ trợ." \
+                 "Updating to $target is not supported yet.
+
+Immich v$((IMMICH_MAX_MAJOR + 1)) changes the configuration and the database version, and there is no way back. This izz-immich release has not been tested with it and stops to protect your data. A later release will support it.")" 14 78
         return 1
     fi
     if ! immich_release_exists "$target"; then
@@ -4276,6 +4520,9 @@ pin_running_version() {
 module_repair() {
     local resume="${1:-}"
     [ -f "${APP_DIR}/.env" ] || { msg "$(t 'Không có .env — dùng Cài đặt lần đầu' 'No .env — use Initial Setup')" 9 70; return; }
+    # Recreating containers on an empty database directory would initialise a
+    # NEW database. Return to the old one first, or stop.
+    if restore_interrupted; then restore_recover_interrupted; return; fi
     local port cur_ver env_ver running_ver upd=false upd_target upd_from upd_set actual
     port=$(get_current_port "$APP_DIR")
     env_ver=$(env_get IMMICH_VERSION "${APP_DIR}/.env"); env_ver="${env_ver:-}"
@@ -4535,22 +4782,31 @@ HTMLFOOT
 make_desktop_link() {   # name url label comment
     local u desk f
     u="${SUDO_USER:-root}"
-    desk=$(sudo -u "$u" xdg-user-dir DESKTOP 2>/dev/null) || desk="$(real_user_home)/Desktop"
-    mkdir -p "$desk"
+    desk=$(sudo -u "$u" xdg-user-dir DESKTOP 2>/dev/null) || desk=""
+    [ -n "$desk" ] || desk="$(real_user_home)/Desktop"
     f="${desk}/$1.desktop"
-    cat > "$f" <<EOF
-[Desktop Entry]
-Version=1.0
-Type=Link
-Name=$3
-Comment=$4
-Icon=applications-internet
-URL=$2
-EOF
-    chmod 755 "$f"
-    chown "$u:$u" "$f" 2>/dev/null || true
+    # Root must not write, chmod or chown inside a folder the user controls: a
+    # planted symlink would redirect that to any system file. Everything below
+    # runs with the user's own rights.
+    if ! printf '[Desktop Entry]\nVersion=1.0\nType=Link\nName=%s\nComment=%s\nIcon=applications-internet\nURL=%s\n' "$3" "$4" "$2" \
+         | write_as_user "$u" "$f" 755; then
+        say_bad "$(t 'Không tạo được lối tắt' 'Could not create the shortcut'): $f"
+        return 1
+    fi
     sudo -u "$u" gio set "$f" metadata::trusted true 2>/dev/null || true
     say_ok "$f"
+}
+
+# write_as_user <user> <file> <mode> — stdin becomes <file>, using only that
+# user's rights. Written to a new temporary name, then renamed: a rename
+# replaces a symlink instead of following it.
+write_as_user() {
+    sudo -u "$1" sh -c '
+        umask 077
+        d=$(dirname -- "$1"); mkdir -p -- "$d" || exit 1
+        tmp=$(mktemp -- "$d/.izz.XXXXXX") || exit 1
+        cat > "$tmp" && chmod "$2" "$tmp" && mv -fT -- "$tmp" "$1" || { rm -f -- "$tmp"; exit 1; }
+    ' sh "$2" "$3"
 }
 
 module_shortcuts() {
@@ -4614,6 +4870,23 @@ report_body() {
     tail -80 "$LOG_FILE" 2>/dev/null
 }
 
+# Second layer behind the allowlist above. Loopback and wildcard addresses stay
+# readable because they matter for support and identify nobody.
+redact_report() {
+    sed -E \
+        -e 's/("[A-Za-z_]*(password|passwd|secret|token|key)[A-Za-z_]*"[[:space:]]*:[[:space:]]*)"[^"]*"/\1"<redacted>"/Ig' \
+        -e 's/(PASSWORD|PASSWD|SECRET|TOKEN|API_?KEY|[A-Z_]*KEY)[[:space:]]*[=:][[:space:]]*[^[:space:]]+/\1=<redacted>/Ig' \
+        -e 's#(https?://)[^/@[:space:]]+:[^/@[:space:]]+@#\1<redacted>@#g' \
+        -e 's/(Bearer|x-api-key:?)[[:space:]]+[A-Za-z0-9._~+\/=-]+/\1 <redacted>/Ig' \
+        -e 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+/<email>/g' \
+        -e 's/[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.ts\.net/<tailnet-host>/Ig' \
+        -e 's/([0-9a-f]{1,4}:){3,7}(:?[0-9a-f]{1,4}){1,5}/<ipv6-or-mac>/Ig' \
+        -e 's/(^|[^0-9.])127\.0\.0\.1([^0-9.]|$)/\1@LOOP@\2/g; s/(^|[^0-9.])0\.0\.0\.0([^0-9.]|$)/\1@ANY@\2/g' \
+        -e 's/(^|[^0-9.])100\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}/\1<tailscale-ip>/g' \
+        -e 's/(^|[^0-9.v])[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}/\1<ip>/g' \
+        -e 's/@LOOP@/127.0.0.1/g; s/@ANY@/0.0.0.0/g'
+}
+
 module_diagnostics() {
     local c
     c=$(whiptail --backtitle "$BACKTITLE" --title "$(t 'CHẨN ĐOÁN' 'DIAGNOSTICS')" \
@@ -4626,6 +4899,11 @@ module_diagnostics() {
          banner "$(t 'KIỂM TRA TOÀN HỆ THỐNG' 'FULL SYSTEM CHECK')"
          echo "izz-immich v${VERSION}  |  $(lsb_release -ds 2>/dev/null)  |  boot: $(boot_mode)"
          echo "CPU $CPU_CORES | RAM ${RAM_GB}GB | $HAS_SSD | GPU: $HAS_GPU"
+         health_snapshot
+         if [ ${#H_TODO[@]} -gt 0 ]; then
+             echo ""; hr; echo " $(t 'Việc cần làm' 'Things to do')"; hr
+             printf '  • %s\n' "${H_TODO[@]}"
+         fi
          echo ""; hr; echo " Docker"; hr; verify_docker || true
          case "$GPU_TYPE" in
              NVIDIA)    echo ""; hr; echo " GPU (NVIDIA)"; hr; verify_nvidia || true ;;
@@ -4646,7 +4924,8 @@ module_diagnostics() {
             echo "  $(t 'Chưa cài' 'Not installed')"
          fi
          echo ""; hr; echo " $(t 'Dung lượng dữ liệu' 'Data storage')"; hr
-         local p; for p in "$APP_DIR" $(data_paths 2>/dev/null); do [ -e "$p" ] && df -h "$p" | tail -1; done | sort -u
+         local p; local -a dpaths=(); mapfile -t dpaths < <(data_paths 2>/dev/null)
+         for p in "$APP_DIR" ${dpaths[@]+"${dpaths[@]}"}; do [ -e "$p" ] && df -h "$p" | tail -1; done | sort -u
          echo ""; hr; echo " $(t 'Sao lưu' 'Backup')"; hr
          echo "$(t 'Trạng thái' 'State'): $H_BACKUP   $(t 'ổ sao lưu còn' 'backup disk free'): ${H_BK_FREE:-?}GB"
          sed 's/^/  /' "${BACKUP_MOUNT}/.izz-last-status" 2>/dev/null
@@ -4655,13 +4934,9 @@ module_diagnostics() {
          local home rpt
          home=$(real_user_home); [ -d "$home" ] || home="/root"
          rpt="${home}/izz-immich-report-$(date +%Y%m%d-%H%M%S).txt"
-         report_body 2>&1 | sed -E \
-             -e 's/(PASSWORD|PASSWD|SECRET|TOKEN|API_?KEY|[A-Z_]*KEY)[[:space:]]*[=:][[:space:]]*[^[:space:]]+/\1=<redacted>/Ig' \
-             -e 's#(https?://)[^/@[:space:]]+:[^/@[:space:]]+@#\1<redacted>@#g' \
-             -e 's/(Bearer|x-api-key:?)[[:space:]]+[A-Za-z0-9._~+\/=-]+/\1 <redacted>/Ig' \
-             -e 's/100\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}/<tailscale-ip>/g' \
-             > "$rpt"
-         chown "${SUDO_USER:-root}:" "$rpt" 2>/dev/null || true
+         if ! report_body 2>&1 | redact_report | write_as_user "${SUDO_USER:-root}" "$rpt" 600; then
+             say_bad "$(t 'Không ghi được báo cáo' 'Could not write the report'): $rpt"; pause_return; return 1
+         fi
          say_ok "$(t 'Đã tạo báo cáo' 'Report created'): $rpt"
          echo ""
          say_info "$(t 'Cấu hình chỉ xuất các khoá được phép; log được che thêm. Vẫn hãy ĐỌC LẠI trước khi gửi.' \
@@ -4701,10 +4976,40 @@ build_dashboard() {
     [ "$H_IMMICH" = none ] || imm_txt="${imm_txt}  —  :${H_PORT}"
     DASH="$(dot "$H_DOCKER")  Docker        $(state_label "$H_DOCKER")
 $(dot "$H_IMMICH")  Immich        ${imm_txt}
-$(dot ok)  $(t 'Ổ đĩa' 'Disk')          $(t 'còn' 'free') ${H_DISK_FREE}GB  (${H_DISK_WHERE})
+$(dot "$H_DISK")  $(t 'Ổ đĩa' 'Disk')          $(t 'còn' 'free') ${H_DISK_FREE}GB  (${H_DISK_WHERE})
 $(dot "$H_BACKUP")  $(t 'Sao lưu' 'Backup')       ${bk_txt}
 $(dot "$([ "$GPU_READY" = true ] && echo up || echo down)")  GPU           ${HAS_GPU}
 $(dot "$([ "$TS_OK" = true ] && echo up || echo down)")  $(t 'Từ xa' 'Remote')        ${ts_txt}${todo_txt}"
+
+    # Compact form for small windows: whiptail silently cuts long text, and the
+    # part it cuts is the to-do list.
+    local n=${#H_TODO[@]}
+    DASH_SMALL="$(dot "$H_DOCKER") Docker  $(dot "$H_IMMICH") Immich  $(dot "$H_DISK") $(t 'Ổ' 'Disk') ${H_DISK_FREE}GB  $(dot "$H_BACKUP") $(t 'Sao lưu' 'Backup')"
+    if [ "$n" -eq 0 ]; then DASH_SMALL="${DASH_SMALL}\n✅ $(t 'Mọi thứ đang hoạt động tốt' 'Everything looks healthy')"
+    else
+        DASH_SMALL="${DASH_SMALL}\n⚠️  ${H_TODO[0]}"
+        [ "$n" -gt 1 ] && DASH_SMALL="${DASH_SMALL}\n$(t "… và $((n - 1)) việc khác: xem Kiểm tra/Chẩn đoán" "… and $((n - 1)) more: see the health check")"
+    fi
+}
+
+# menu_fit <height> <width> <list rows> — sets MF_H MF_W MF_N MF_TEXT to what
+# the current terminal can really show.
+menu_fit() {
+    local rows cols
+    read -r rows cols < <(stty size < /dev/tty 2>/dev/null) || true
+    [[ "${rows:-}" =~ ^[0-9]+$ ]] && [ "$rows" -gt 0 ] || rows=24
+    [[ "${cols:-}" =~ ^[0-9]+$ ]] && [ "$cols" -gt 0 ] || cols=80
+    MF_H="$1"; MF_W="$2"; MF_N="$3"; MF_TEXT="$DASH"
+    # Text needs its own lines plus 7 for the frame, the title and the buttons.
+    local need; need=$(( $(printf '%b\n' "$DASH" | wc -l) + MF_N + 8 ))
+    [ "$need" -gt "$MF_H" ] && MF_H="$need"
+    if [ "$rows" -lt $((MF_H + 1)) ] || [ "$cols" -lt $((MF_W + 2)) ]; then
+        MF_TEXT="$DASH_SMALL"
+        [ $((rows - 1)) -lt "$MF_H" ] && MF_H=$((rows - 1))
+        [ $((cols - 2)) -lt "$MF_W" ] && MF_W=$((cols - 2))
+        [ $((MF_H - 13)) -lt "$MF_N" ] && MF_N=$((MF_H - 13))
+        [ "$MF_N" -lt 3 ] && MF_N=3
+    fi
 }
 
 menu_simple() {
@@ -4713,13 +5018,23 @@ menu_simple() {
         local c pw; pw=$(state_get PENDING_WORKFLOW)
         local -a extra=()
         [ -n "$pw" ] && extra=("R" "▶️  $(t "Tiếp tục quy trình đang dở: $pw" "Resume pending workflow: $pw")")
+        # The home user IS the administrator: what the to-do list asks for must
+        # be reachable from here.
+        local -a care=()
+        if [ "$IMMICH_INSTALLED" = true ]; then
+            care=("5" "🔄 $(t 'Sửa lỗi' 'Repair')" "6" "⬆️  $(t 'Cập nhật Immich' 'Update Immich')")
+        else
+            care=("7" "🚀 $(t 'Cài đặt lần đầu' 'Initial setup')")
+        fi
+        menu_fit 30 86 $((7 + ${#extra[@]} / 2))
         c=$(whiptail --backtitle "$BACKTITLE" --title "izz-immich v${VERSION}" \
-            --menu "${DASH}\n" 28 86 6 \
+            --menu "${MF_TEXT}\n" "$MF_H" "$MF_W" "$MF_N" \
             ${extra[@]+"${extra[@]}"} \
             "1" "📥 $(t 'Đưa ảnh & video vào Immich' 'Add photos & videos to Immich')" \
             "2" "🔗 $(t 'Mở Immich / các đường truy cập' 'Open Immich / access links')" \
             "3" "💾 $(t 'Sao lưu ngay' 'Back up now')" \
             "4" "🔍 $(t 'Kiểm tra tình trạng máy' 'Check machine health')" \
+            "${care[@]}" \
             "9" "⚙️  $(t 'Chuyển sang chế độ nâng cao' 'Switch to advanced mode')" 3>&1 1>&2 2>&3) || { clear; exit 0; }
         case "$c" in
             R) run_locked resume_pending ;;
@@ -4732,9 +5047,15 @@ menu_simple() {
                pause_return ;;
             3) clear
                if [ -x /usr/local/bin/izz-immich-backup.sh ]; then backup_run_now
-               else msg "$(t 'Chưa thiết lập sao lưu — nhờ người quản trị bật giúp' 'Backup not configured — ask your admin')" 9 72; fi
+               elif ask "$(t 'Chưa thiết lập sao lưu. Thiết lập ngay?\n\nCần một ổ đĩa riêng, khác ổ đang chứa ảnh.' \
+                             'Backup is not set up yet. Set it up now?\n\nIt needs a separate disk, not the one holding your photos.')" 11 72; then
+                   run_locked backup_setup_core && backup_run_now
+               fi
                pause_return ;;
             4) module_diagnostics ;;
+            5) run_locked module_repair ;;
+            6) module_update ;;
+            7) run_locked setup_wizard ;;
             9) if ask "$(t 'Chế độ nâng cao có các chức năng có thể làm hỏng hệ thống nếu dùng sai
 (cài lại, đổi tường lửa, khôi phục dữ liệu).
 
@@ -4755,8 +5076,9 @@ menu_advanced() {
         local c pw; pw=$(state_get PENDING_WORKFLOW)
         local -a extra=()
         [ -n "$pw" ] && extra=("R" "▶️  $(t "Tiếp tục quy trình đang dở: $pw" "Resume pending workflow: $pw")")
+        menu_fit 34 88 16
         c=$(whiptail --backtitle "$BACKTITLE" --title "izz-immich v${VERSION} — $(t 'NÂNG CAO' 'ADVANCED')" \
-            --menu "${DASH}\n" 33 88 16 \
+            --menu "${MF_TEXT}\n" "$MF_H" "$MF_W" "$MF_N" \
             ${extra[@]+"${extra[@]}"} \
             "" "── 📅 $(t 'VIỆC THƯỜNG NGÀY' 'EVERYDAY') ──────────────────" \
             "1" "📥 $(t 'Đưa ảnh & video vào Immich' 'Add photos & videos')" \
@@ -5001,7 +5323,8 @@ pull_guarded() {
 # one of these dies together with the originals when that disk fails.
 data_disks() {
     local p src
-    for p in "$APP_DIR" $(data_paths 2>/dev/null); do
+    local -a dpaths=(); mapfile -t dpaths < <(data_paths 2>/dev/null)
+    for p in "$APP_DIR" ${dpaths[@]+"${dpaths[@]}"}; do
         [ -e "$p" ] || continue
         src=$(findmnt -no SOURCE -T "$p" 2>/dev/null) || continue
         src="${src%%\[*}"
@@ -5712,6 +6035,7 @@ restore_rollback() {
         # Disaster recovery started with no original database. There is nothing
         # safe to restart after a failed restore, so preserve the failed DB for
         # inspection and leave services stopped.
+        restore_unmark
         msg "$(t 'Disaster recovery thất bại. Không có database cũ để quay lại; cấu hình đã được phục hồi và dịch vụ được giữ ở trạng thái dừng.' \
                  'Disaster recovery failed. There was no original database to restore; configuration was restored and services were left stopped.')" 11 78
         return 1
@@ -5721,6 +6045,7 @@ restore_rollback() {
         restore_fatal "$dbdir" "$dbold" "$rbdir" "mv original-db"; return 1
     fi
     say_ok "$(t 'Database gốc đã về đúng chỗ' 'Original database is back in place')"
+    restore_unmark
     (cd "$APP_DIR" && docker compose up -d)
     firewall_sync_after_compose || true
     if verify_immich "$APP_DIR" "$port"; then

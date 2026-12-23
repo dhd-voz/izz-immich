@@ -1,0 +1,28 @@
+name: test
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  unit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq tmux whiptail shellcheck
+      - run: tests/release-check.sh
+      - run: sudo tests/unit.sh
+  real:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache; df -h /
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq whiptail imagemagick rsync
+      - name: Published immich-cli digests
+        run: |
+          for t in v3.4.3 v3.4.0; do docker buildx imagetools inspect "ghcr.io/immich-app/immich-cli:$t" 2>&1 | sed -n '1,4p'; done
+          docker buildx imagetools inspect "$(sed -n 's/^IMMICH_CLI_IMAGE="\(.*\)"/\1/p' izz-immich.sh)" --format '{{json .Image}}' | grep -oE '"org.opencontainers.image.(version|created)":"[^"]*"' | sort -u || true
+      - run: sudo IZZ_THROWAWAY_VM=1 tests/real.sh

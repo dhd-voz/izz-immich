@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# FAKE_TAGS: space separated release tags known to "GitHub". FAKE_API=down
+# simulates an exhausted API quota. FAKE_PING=no: Immich does not answer.
+a="$*"
+case "$a" in
+  *api.github.com*matching-refs*)
+      [ "${FAKE_API:-up}" = down ] && exit 22
+      for t in ${FAKE_TAGS:-}; do case "$a" in *"/${t%%.*}."*) printf '{"ref": "refs/tags/%s"},\n' "$t";; esac; done ;;
+  *info/refs*)
+      [ "${FAKE_GIT:-up}" = down ] && exit 22
+      for t in ${FAKE_TAGS:-}; do printf '0000abc refs/tags/%s\n0000abc refs/tags/%s^{}\n' "$t" "$t"; done ;;
+  *releases/tag/*)
+      t="${a##*/tag/}"; for r in ${FAKE_RELEASES:-${FAKE_TAGS:-}}; do [ "$r" = "$t" ] && { printf 200; exit 0; }; done; printf 404 ;;
+  *ping*) [ "${FAKE_PING:-yes}" = yes ] && echo '{"res":"pong"}' || exit 7 ;;
+  *) exit 7 ;;
+esac

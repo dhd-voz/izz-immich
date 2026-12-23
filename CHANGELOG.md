@@ -1,0 +1,57 @@
+# Changelog / Lịch sử thay đổi
+
+## v3.4.1
+
+### Tiếng Việt
+
+**Nên cập nhật ngay nếu bạn đang dùng v3.4.0.** Bản này chỉ sửa lỗi và vá bảo mật.
+
+**Sửa lỗi**
+- Cài đặt "Tuỳ chỉnh" không còn làm công cụ tự thoát sau khi nhập thư mục.
+- Nhập tay phiên bản khi cập nhật Immich đã hoạt động.
+- Bảng trạng thái không còn báo "Mọi thứ đang hoạt động tốt" khi Docker hoặc Immich đã dừng. Đèn ổ đĩa đổi theo dung lượng thật.
+- Sao lưu lại bằng tay thành công thì báo lỗi cũ biến mất. Bộ sao lưu tốt không còn bị ẩn sau nhiều lần hỏng.
+- Bảng trạng thái hiện được trên cửa sổ nhỏ 80×24. Đường dẫn có dấu cách được theo dõi đúng.
+- Chế độ đơn giản có thêm Cài đặt, Sửa lỗi, Cập nhật và thiết lập sao lưu.
+
+**Bảo vệ dữ liệu**
+- Chỉ cập nhật trong thế hệ Immich v3. Immich v4 đổi database và không quay lại được, nên tạm thời bị chặn cho tới khi được thử xong.
+- Cảnh báo khi Immich cũ hơn v3.4.3, bản vá một lỗi nghiêm trọng cho phép chạy mã qua tệp tải lên.
+- Khôi phục bị ngắt giữa chừng được nhận ra, và Sửa lỗi đưa bạn về database cũ. Không xoá gì.
+- Khôi phục từ chối chạy trong phiên SSH thường, vì rớt mạng sẽ làm database bị nạp dở. Hãy dùng `tmux`.
+- Khôi phục về bản cũ sau một lần cập nhật lỗi không còn bị Sửa lỗi nâng cấp lại.
+
+**Bảo mật**
+- Tạo lối tắt và báo cáo không còn ghi bằng quyền root vào thư mục người dùng. Trước đây có thể bị lợi dụng để ghi đè tệp hệ thống.
+- API key đã lưu không còn lộ qua danh sách tiến trình.
+- Báo cáo che thêm email, tên máy, địa chỉ IP và mật khẩu dạng JSON.
+- `SHA256SUMS` có lại dòng của `izz-immich.sh`.
+
+**Chưa có trong bản này:** hỗ trợ Immich v4, chữ ký số cho bản phát hành, sao lưu giữ nhiều phiên bản của ảnh.
+
+### English
+
+**Update now if you use v3.4.0.** This release only fixes bugs and security issues.
+
+**Fixes**
+- "Custom" setup no longer quits the tool after you type a folder.
+- Typing an exact version in Update Immich works.
+- The dashboard no longer says "Everything looks healthy" when Docker or Immich is stopped. The disk light follows the real free space.
+- A successful manual backup clears an older failure. Good backup sets are no longer hidden behind many failed ones.
+- The dashboard is readable in an 80×24 window. Paths containing spaces are monitored.
+- Simple mode gains Setup, Repair, Update and backup setup.
+
+**Data protection**
+- Updates stay within Immich v3. Immich v4 changes the database with no way back and is blocked until it has been tested.
+- A warning appears below Immich v3.4.3, which fixes a critical flaw allowing code execution through an uploaded file.
+- An interrupted restore is recognised, and Repair returns you to the old database. Nothing is deleted.
+- Restore refuses to run in a plain SSH session, where a dropped connection would leave the database half-loaded. Use `tmux`.
+- After restoring an older version, Repair no longer upgrades the database again.
+
+**Security**
+- Shortcuts and reports are no longer written into user folders as root, which could be abused to overwrite system files.
+- A saved API key is no longer visible in the process list.
+- Reports also hide e-mail addresses, host names, IP addresses and JSON passwords.
+- `SHA256SUMS` lists `izz-immich.sh` again.
+
+**Not in this release:** Immich v4 support, signed releases, versioned photo backups.
