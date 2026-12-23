@@ -79,7 +79,7 @@ live() { fw; echo FW_MODE=tailscale-only >> "$TT/state/state"; run "$F docker_su
 o=$(live); hasnt "firewall in order: no complaint" "ường lửa" "$o"
 for c in 'echo off > "$TT/ufw";' 'echo open > "$TT/ufw";' ': > "$TT/nochain";'; do o=$(live "$c"); has "dashboard sees the real firewall: $c" "KHÔNG còn đúng" "$o"; hasnt "  not healthy" "$HEALTHY" "$o"; done
 o=$(live 'echo broken > "$TT/ufw";'); has "unreadable is said to be unknown" "Không kiểm được tường lửa" "$o"
-fw; echo broken > "$TT/ufw"; o=$(run "$F"' pkg_installed(){ :; }; mkdir -p "$TT/none"; serve_root_target(){ :; }; [ -d /etc/ufw ] || { echo skip rc=1; exit; }; fw_snapshot; echo rc=$?'); has "no snapshot from an unreadable firewall" rc=1 "$o"
+for c in "on active rc=0" "off inactive rc=0" "broken rc=1"; do fw; echo "${c%% *}" > "$TT/ufw"; o=$(run "$F ufw_state_word; echo rc=\$?"); eq "snapshot reads '${c%% *}' as '${c#* }', whatever the language" "${c#* }" "$(xargs <<< "$o")"; done
 
 echo "== pinned downloads (04)"
 P2='export PATH="$TT/bin:$PATH"; UFW_DOCKER_BIN="$TT/ufw-docker"; curl(){ local o; while [ $# -gt 0 ]; do [ "$1" = -o ] && o="$2"; shift; done; printf "#!/bin/sh\necho RAN >> $TT/ran\n" > "$o"; }

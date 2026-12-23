@@ -3717,12 +3717,7 @@ fw_snapshot() {
         [ "$(cat "$tmp/ufw-dir-had")" = yes ] && [ "$(cat "$tmp/default-ufw-had")" = yes ] \
             || { rm -rf "$tmp"; return 1; }
         echo yes > "$tmp/ufw-installed" || { rm -rf "$tmp"; return 1; }
-        # Unreadable is not "inactive": undo would then leave the firewall off.
-        case "$(ufw_status | head -1)" in
-            "Status: active")   echo active > "$tmp/ufw-state" ;;
-            "Status: inactive") echo inactive > "$tmp/ufw-state" ;;
-            *) rm -rf "$tmp"; return 1 ;;
-        esac
+        ufw_state_word > "$tmp/ufw-state" || { rm -rf "$tmp"; return 1; }
     else
         printf 'no\n' > "$tmp/ufw-installed" || { rm -rf "$tmp"; return 1; }
         printf 'inactive\n' > "$tmp/ufw-state" || { rm -rf "$tmp"; return 1; }
@@ -4119,6 +4114,11 @@ fw_confirm_keep() {
 # ufw translates its output, so under a French or German locale "Status: active"
 # never appears. Python's gettext looks at LANGUAGE before LC_ALL.
 ufw_status() { LC_ALL=C LANGUAGE=C ufw status "$@" 2>/dev/null; }
+# Unreadable is not "inactive": undo would then leave the firewall off.
+ufw_state_word() {
+    local st; st=$(ufw_status)
+    case "${st%%$'\n'*}" in "Status: active") echo active ;; "Status: inactive") echo inactive ;; *) return 1 ;; esac
+}
 
 # fw_live_check [port] — is Tailscale-only mode REALLY in force, whatever the
 # stored flag says? 0 yes, 1 no, 2 not measurable. FW_LIVE_WHY names the reason.
