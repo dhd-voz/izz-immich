@@ -398,24 +398,106 @@ confirm_danger() {
     return 0
 }
 
+# ---- Addresses for people who are not sitting at the server ----------------
+# True when "localhost" would mean the reader's own computer or phone: an SSH
+# session (also with X forwarding), or a machine without a desktop.
+session_is_remote() {
+    [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] || return 0
+    dies_with_ssh
+}
+
+# IPv4 address of this machine on the home network. Taken from the interface of
+# the default route, so the address of a Docker bridge is never returned.
+lan_ip() {
+    local dev
+    dev=$(ip -4 route show default 2>/dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -1)
+    [ -n "$dev" ] || return 1
+    ip -4 -o addr show dev "$dev" scope global 2>/dev/null \
+        | awk -v d="$dev" '$2 == d { sub(/\/.*/, "", $4); print $4; exit }'
+}
+
+# Address for devices in the user's Tailscale network, only when it can work:
+# "tailscale serve" publishes THIS port, or the port itself listens there.
+immich_tailscale_url() {
+    local port="$1" u a
+    [ "$TS_OK" = true ] || return 1
+    u=$(tailscale serve status 2>/dev/null | awk -v a="http://127.0.0.1:$port" -v b="http://localhost:$port" '
+        /^https:\/\// { u=$1; next }
+        !done && index($0, "|-- / proxy ") == 1 && ($NF == a || $NF == b) { print u; done=1 }')
+    if [ -z "$u" ] && [ -n "$TS_HOST" ]; then
+        a=$(port_local_addrs "$port")
+        if grep -qE '^(0\.0\.0\.0|\*|\[::\]):' <<< "$a" || grep -qE "$TAILNET_RE" <<< "$a"; then
+            u="http://${TS_HOST}:${port}"
+        fi
+    fi
+    [ -n "$u" ] && printf '%s' "$u"
+}
+
+# user@host for a sample ssh command: the address this session already reached,
+# else the one that suits the network the admin comes from.
+ssh_login_hint() {
+    local u="${SUDO_USER:-}" h
+    [ -n "$u" ] || u=$(logname 2>/dev/null) || u=root
+    h=$(awk '{print $3}' <<< "${SSH_CONNECTION:-}")
+    if [ -z "$h" ] && [ "$TS_OK" = true ] && [[ "$(ssh_origin):" =~ $TAILNET_RE ]]; then h="${TS_HOST:-$TS_IP}"; fi
+    [ -n "$h" ] || h=$(lan_ip) || h=""
+    [ -n "$h" ] || h="$(t '<địa-chỉ-máy-chủ>' '<server-address>')"
+    printf '%s@%s' "$u" "$h"
+}
+
+# best_immich_url <port> — the address the reader can really open.
+# Returns 0 with one URL, or 1 with instructions (several lines) when Immich is
+# reachable only from the server itself. Never turn the second case into a QR.
+best_immich_url() {
+    local port="$1" url a
+    if ! session_is_remote; then printf 'http://localhost:%s' "$port"; return 0; fi
+    url=$(immich_tailscale_url "$port") && { printf '%s' "$url"; return 0; }
+    if port_is_lan_open "$port"; then
+        a=$(port_local_addrs "$port" | grep -vE "$LOOPBACK_RE" | grep -vE "$TAILNET_RE")
+        if grep -qE '^(0\.0\.0\.0|\*|\[::\]):' <<< "$a"; then a=$(lan_ip) || a=""
+        else a="${a%%$'\n'*}"; a="${a%:*}"; fi
+        [ -n "$a" ] && { printf 'http://%s:%s' "$a" "$port"; return 0; }
+    fi
+    printf '%s' "$(t "http://localhost:${port} (chỉ mở được ngay trên máy chủ)
+Từ máy khác: chạy lệnh dưới đây và để cửa sổ đó mở, rồi vào
+http://localhost:${port} trên máy đó.
+  ssh -L ${port}:127.0.0.1:${port} $(ssh_login_hint)" \
+                     "http://localhost:${port} (opens only on the server itself)
+From another computer: run this command, keep its window open, then
+visit http://localhost:${port} on that computer.
+  ssh -L ${port}:127.0.0.1:${port} $(ssh_login_hint)")"
+    return 1
+}
+
 # Launch the browser as the REAL user. Descriptors 7 and 9 carry the
 # operation and global locks; a browser that inherited them would keep the
 # tool "already running" long after it exited.
 open_url() {
-    local url="$1" label="$2" hint="${3:-}"
+    local url="$1" label="$2" hint="${3:-}" remote=false qr=true p
+    session_is_remote && remote=true
+    if [ "$remote" = true ]; then
+        case "$url" in
+            http://localhost:*|http://127.0.0.1:*)
+                p="${url#http://*:}"
+                url=$(best_immich_url "${p%%/*}") || qr=false ;;
+            file://*)
+                url="${url} $(t '(chỉ mở được ngay trên máy chủ)' '(opens only on the server itself)')"; qr=false ;;
+        esac
+    fi
     echo ""
     echo "  🔗 ${label}"
-    echo "     ${url}"
+    printf '%s\n' "$url" | sed 's/^/     /'
     [ -n "$hint" ] && echo "     → ${hint}"
 
-    if [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
+    if [ "$remote" = true ]; then
+        [ "$qr" = true ] || return 0
         if command -v qrencode >/dev/null 2>&1; then
             echo ""
             qrencode -t ANSI256 -m 2 "$url" 2>/dev/null || true
             echo "     $(t 'Quét mã QR bằng điện thoại' 'Scan the QR code with your phone')"
         else
-            echo "     $(t 'Chạy qua SSH — mở URL trên trình duyệt của bạn' \
-                           'Running over SSH — open the URL in your own browser')"
+            echo "     $(t 'Mở địa chỉ này trên máy tính hoặc điện thoại của bạn' \
+                           'Open this address on your own computer or phone')"
         fi
         return 0
     fi
@@ -773,6 +855,11 @@ immich_install_version() {
     printf '%s' "$v"
 }
 
+# True only when this version is known to contain every security fix.
+has_security_floor() {
+    case "$(version_target_relation "$1" "$IMMICH_SECURITY_FLOOR")" in same|older) return 0 ;; *) return 1 ;; esac
+}
+
 immich_release_exists() {
     local v="${1:-}" code
     is_stable_immich_version "$v" || return 1
@@ -977,9 +1064,16 @@ ensure_docker_running() {
     command -v docker >/dev/null 2>&1 || return 1
     docker info >/dev/null 2>&1 && return 0
     say_info "$(t 'Docker đang tắt — đang khởi động lại...' 'Docker is stopped — starting it...')"
+    # After several crashes systemd refuses every new start until its counter is
+    # cleared. Results go to the log: only "docker info" below decides.
+    systemctl reset-failed docker.service docker.socket >>"$LOG_FILE" 2>&1
     systemctl start docker >>"$LOG_FILE" 2>&1
     for i in $(seq 1 30); do
         docker info >/dev/null 2>&1 && { say_ok "$(t 'Docker đã chạy lại' 'Docker is running again')"; return 0; }
+        # systemd has given up, or has nothing it may start: waiting cannot help.
+        case "$(systemctl show -p LoadState -p ActiveState docker.service 2>/dev/null)" in
+            *ActiveState=failed*|*LoadState=masked*|*LoadState=not-found*) break ;;
+        esac
         sleep 2
     done
     say_bad "$(t 'Docker không khởi động được — xem: journalctl -u docker -n 50' 'Docker did not start — see: journalctl -u docker -n 50')"
@@ -1095,9 +1189,76 @@ docker_inventory() {
     fi
 }
 
+# Can reinstalling help? Only when files are missing or damaged. A bad
+# daemon.json, a full disk or a masked service survives a reinstall, and
+# removing packages on the way would add risk for nothing.
+docker_pkg_broken() {
+    local p st engine=false
+    command -v dockerd >/dev/null 2>&1 && command -v containerd >/dev/null 2>&1 || return 0
+    for p in docker-ce docker.io docker-ce-cli containerd.io containerd runc; do
+        st=$(dpkg-query -W -f='${db:Status-Status}' "$p" 2>/dev/null) || continue
+        case "$st" in
+            installed) ;;
+            not-installed|config-files) continue ;;
+            *) return 0 ;;                        # half-installed, half-configured...
+        esac
+        case "$p" in docker-ce|docker.io) engine=true ;; esac
+        # Programs and unit files only: manual pages may be left out on purpose,
+        # and an edited configuration file (marked "c") is not damage.
+        grep -qE '^(missing|..5......) +/(usr/)?(s?bin|lib|libexec)/' <<< "$(dpkg --verify "$p" 2>/dev/null)" && return 0
+    done
+    [ "$engine" = false ]
+}
+
+# The packages are sound but the daemon does not start: show the cause instead
+# of reinstalling. DOCKER_WHY carries a short reason into the caller's dialog,
+# because a dialog covers what was printed before it.
+DOCKER_WHY=""
+docker_explain_no_start() {
+    local conf=/etc/docker/daemon.json free
+    DOCKER_WHY="$(t 'Gói Docker còn nguyên nên cài lại không giúp được.' 'The Docker packages are intact, so reinstalling would not help.')"
+    if grep -q masked <<< "$(systemctl show -p LoadState docker.service 2>/dev/null)"; then
+        DOCKER_WHY+="
+$(t 'Dịch vụ Docker đang bị khoá. Mở khoá: sudo systemctl unmask docker' 'The Docker service is masked. Unmask it: sudo systemctl unmask docker')"
+    fi
+    if [ -f "$conf" ] && cmd_has '--validate' dockerd --help && ! dockerd --validate --config-file "$conf" >>"$LOG_FILE" 2>&1; then
+        DOCKER_WHY+="
+$(t "File cấu hình bị lỗi: $conf" "The configuration file is invalid: $conf")"
+    fi
+    free=$(df -BM --output=avail /var/lib/docker 2>/dev/null | tail -1 | tr -dc '0-9')
+    if [ -n "$free" ] && [ "$free" -lt 500 ]; then
+        DOCKER_WHY+="
+$(t "Ổ chứa Docker chỉ còn ${free}MB trống." "The disk holding Docker has only ${free}MB free.")"
+    fi
+    DOCKER_WHY+="
+$(t 'Xem nguyên nhân: sudo journalctl -u docker -n 50' 'See the cause: sudo journalctl -u docker -n 50')"
+    say_bad "$DOCKER_WHY"
+    journalctl -u docker -n 15 --no-pager 2>&1 | tee -a "$LOG_FILE"
+}
+docker_ready() { ensure_docker_running && chk_docker_ok; }
+
 install_docker_ce() {
+    local -a inst=(install -y)
     banner "$(t 'KIỂM TRA DOCKER' 'CHECKING DOCKER')"
+    DOCKER_WHY=""
     docker_inventory
+
+    # Stopped is not damaged: start it before thinking about packages.
+    if [ "$DK_WORKS" = false ] && [ "$DK_SNAP" = false ] \
+       && command -v docker >/dev/null 2>&1 && ! docker info >/dev/null 2>&1; then
+        if ensure_docker_running; then
+            docker_inventory
+        elif docker_pkg_broken; then
+            say_warn "$(t 'Gói Docker bị thiếu hoặc hỏng, cần cài lại. Ảnh và database không bị đụng tới.' \
+                          'Docker packages are missing or damaged and must be reinstalled. Photos and the database are not touched.')"
+            # Without this apt answers "already the newest version" and leaves
+            # the damaged files as they are.
+            inst+=(--reinstall)
+        else
+            docker_explain_no_start
+            return 1
+        fi
+    fi
 
     if [ "$DK_WORKS" = true ] && [ "$DK_SNAP" = false ]; then
         say_ok "$(t 'Dùng Docker đang hoạt động sẵn có — không cài lại' 'Using the existing working Docker — not reinstalling')"
@@ -1154,8 +1315,8 @@ Switch to the official Docker CE?")" 22 78 || return 1
     apt_get update
 
     run_step "$(t 'Cài Docker CE' 'Install Docker CE')" \
-        apt_get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin \
-        ::: chk_docker_ok || return 1
+        apt_get "${inst[@]}" docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin \
+        ::: docker_ready || return 1
 
     local real_user="${SUDO_USER:-}"
     if [ -n "$real_user" ] && ! id -nG "$real_user" 2>/dev/null | tr ' ' '\n' | grep -qx docker; then
@@ -1422,6 +1583,33 @@ preflight_setup() {
     return 0
 }
 
+# adopt_database_traces <dir> — prints the first sign that this installation
+# once had a database, although none is in place now (disk not mounted, moved
+# aside, kept in a volume...). Returns 1 when there is no such sign.
+adopt_database_traces() {
+    local dir="$1" db raw up s f
+    raw=$(env_get DB_DATA_LOCATION "$dir/.env"); db="$raw"
+    if [ -n "$db" ]; then
+        [[ "$db" == /* ]] || db="$dir/${db#./}"
+        db="${db%/}"
+        [ -d "$db" ] && [ -n "$(ls -A "$db" 2>/dev/null)" ] && { printf '%s' "$db"; return 0; }
+        f=$(compgen -G "${db}.rollback-*" | head -1); [ -n "$f" ] || f=$(compgen -G "${db}.failed-*" | head -1)
+        [ -n "$f" ] && { printf '%s' "$f"; return 0; }
+    fi
+    # Early Immich releases kept the database in a named volume.
+    f=$(docker volume ls -q 2>/dev/null | grep -xF -e immich_pgdata -e "immich_${raw:-pgdata}" | head -1)
+    [ -n "$f" ] && { printf 'docker volume %s' "$f"; return 0; }
+    # The server writes into these folders only after it has used its database.
+    up=$(env_get UPLOAD_LOCATION "$dir/.env"); [ -n "$up" ] || return 1
+    [[ "$up" == /* ]] || up="$dir/${up#./}"
+    for s in upload library thumbs encoded-video profile backups; do
+        [ -d "$up/$s" ] || continue
+        f=$(find "$up/$s" -type f -print -quit 2>/dev/null)
+        [ -n "$f" ] && { printf '%s' "$up/$s"; return 0; }
+    done
+    return 1
+}
+
 setup_wizard() {
     local resume="${1:-}" mode="fresh" dir="$DEFAULT_APP_DIR" port="$DEFAULT_PORT" bind="" ver=""
 
@@ -1532,11 +1720,53 @@ Put the exact version on the IMMICH_VERSION line of the .env file (for example v
         grep -q "127.0.0.1:${port}:2283" "${dir}/docker-compose.yml" 2>/dev/null && bind="127.0.0.1:"
     fi
 
-    # Adopting an unfinished setup (no database yet): an exact pin is respected,
-    # a moving tag is replaced by the version a fresh install would get.
+    # Adopting an unfinished setup (no database in place). Immich cannot go back
+    # to an older version, so an existing container decides, then an exact pin.
+    # Only an installation that never ran gets the version of a fresh install.
     if [ "$mode" = "adopt" ]; then
-        ver=$(env_get IMMICH_VERSION "${dir}/.env")
-        is_exact_immich_version "$ver" || ver=$(immich_install_version)
+        local pin run_ver="" trace="" why=""
+        pin=$(env_get IMMICH_VERSION "${dir}/.env"); ver="$pin"
+        if command -v docker >/dev/null 2>&1 && ! ensure_docker_running; then
+            # Even an exact pin proves nothing here: a newer container may exist.
+            msg "$(t 'DỪNG, chưa thay đổi gì.
+
+Docker không chạy nên không biết ở đây đang có phiên bản Immich nào. Hãy sửa Docker trước rồi thử lại.
+
+Xem nguyên nhân: sudo journalctl -u docker -n 50' \
+                     'STOPPED, nothing was changed.
+
+Docker is not running, so it is unknown which Immich version is installed here. Fix Docker first, then try again.
+
+See the cause: sudo journalctl -u docker -n 50')" 14 76
+            return 1
+        elif run_ver=$(APP_DIR="$dir" get_running_version "$dir"); then
+            ver="$run_ver"
+            # Anything but vX.Y.Z is pulled through the tag in .env below, so
+            # the two must agree.
+            is_stable_immich_version "$ver" || [ "$ver" = "$pin" ] \
+                || why="$(t "Container Immich đang là $ver nhưng file .env ghi '${pin:-trống}'." "The Immich container is $ver but .env says '${pin:-empty}'.")"
+        elif [ -n "$(APP_DIR="$dir" svc_cid_all immich-server immich_server)" ]; then
+            why="$(t 'Đã có container Immich nhưng không đọc được phiên bản của nó.' 'An Immich container exists but its version cannot be read.')"
+        elif ! is_exact_immich_version "$pin"; then
+            if trace=$(adopt_database_traces "$dir"); then
+                why="$(t "Ở đây từng có database Immich nhưng không rõ phiên bản. Dấu vết: $trace" "There was an Immich database here, but its version is unknown. Trace: $trace")"
+            else
+                ver=$(immich_install_version)
+            fi
+        fi
+        if [ -n "$why" ]; then
+            msg "$(t "DỪNG, chưa thay đổi gì.
+
+$why
+
+Chạy sai phiên bản có thể làm hỏng database. Khi đã biết đúng phiên bản, hãy ghi vào dòng IMMICH_VERSION trong file $dir/.env (ví dụ v3.4.3) rồi thử lại. Phiên bản cũ có ghi trong từng bộ sao lưu." \
+                     "STOPPED, nothing was changed.
+
+$why
+
+Running the wrong version can damage the database. Once you know the exact version, put it on the IMMICH_VERSION line of $dir/.env (for example v3.4.3) and try again. Each backup set records its version.")" 18 78
+            return 1
+        fi
     fi
 
     if [ "$resume" != "resume" ]; then
@@ -1563,7 +1793,7 @@ Start?")" 18 78 || return
     clear
     log "=== SETUP mode=$mode dir=$dir port=$port ver=${ver:-latest} resume=${resume:-no} ==="
     preflight_setup || { pause_return; return; }
-    install_docker_ce || { msg "$(t 'Cài Docker THẤT BẠI' 'Docker installation FAILED')\n$LOG_FILE" 10 66; pause_return; return; }
+    install_docker_ce || { msg "$(t 'Cài Docker THẤT BẠI' 'Docker installation FAILED')\n${DOCKER_WHY:+$DOCKER_WHY\n}$LOG_FILE" 15 76; pause_return; return; }
 
     if [ "$GPU_TYPE" = "NVIDIA" ] && [ "$GPU_READY" = false ]; then
         if install_nvidia_stack; then
@@ -1687,8 +1917,9 @@ item that finishes with the same folder and port.")" 14 74
             pause_return; return 1
         }
         APP_DIR="$dir"
-        local hint relogin=""
+        local hint relogin="" imm_url
         hint=$(gpu_manual_hint)
+        imm_url=$(best_immich_url "$port")
         [ "$NEED_RELOGIN" = true ] && relogin="$(t '
 
 ⚠️  Đăng xuất rồi đăng nhập lại để dùng docker không cần sudo.' '
@@ -1696,16 +1927,16 @@ item that finishes with the same folder and port.")" 14 74
 ⚠️  Log out and back in to use docker without sudo.')"
         msg "$(t "✅ CÀI ĐẶT THÀNH CÔNG (đã xác minh)
 
-Immich: http://localhost:${port}
+Immich: ${imm_url}
 Tăng tốc: ${HAS_GPU}${relogin}
 
 💾 Tiếp theo: thiết lập SAO LƯU trong nhóm Quản trị." \
                 "✅ INSTALLATION VERIFIED
 
-Immich: http://localhost:${port}
+Immich: ${imm_url}
 Acceleration: ${HAS_GPU}${relogin}
 
-💾 Next: set up BACKUP from the Administration group.")" 18 78
+💾 Next: set up BACKUP from the Administration group.")" 20 78
         clear
         banner "$(t 'BƯỚC TIẾP THEO' 'NEXT STEPS')"
         [ "$mode" = "fresh" ] && open_url "http://localhost:${port}" "Immich" "$(t 'Tạo tài khoản quản trị đầu tiên' 'Create the first admin account')"
@@ -2469,6 +2700,7 @@ APP_DIR="${app_dir}"
 BACKUP_MOUNT="${BACKUP_MOUNT}"
 BACKUP_UUID="${uuid}"
 LOCK="${OP_LOCK}"
+STATE_FILE="${STATE_FILE}"
 KEEP_DAYS=14
 MIN_OK=${MIN_OK_SETS}
 LOG="\${BACKUP_MOUNT}/backup.log"
@@ -2489,6 +2721,19 @@ status(){  # result db library config — written atomically and VERIFIED
 # the dashboard's staleness check still catches repeated skips).
 exec 7>"\$LOCK"
 flock -n 7 || { echo "another izz-immich operation is running — skipped"; exit 75; }
+
+# An interrupted restore leaves an empty or half-loaded database. Saving that
+# as a good set would push the real backups out through retention. The state
+# file is only searched, never sourced. A skip leaves the last status as it is.
+if [ -e "\$STATE_FILE" ]; then
+    MARK=\$(grep -m1 '^RESTORE_IN_PROGRESS=' "\$STATE_FILE"); rc=\$?
+    [ "\$rc" -le 1 ] || { echo "Không đọc được / cannot read \$STATE_FILE"; exit 1; }
+    if [ "\${MARK#*=}" = 1 ]; then
+        echo "Bỏ qua sao lưu: lần KHÔI PHỤC trước bị ngắt giữa chừng, database chưa đúng. Hãy mở izz-immich và vào Sửa lỗi."
+        echo "Backup skipped: a previous RESTORE was interrupted and the database is not right. Open izz-immich and run Repair."
+        exit 75
+    fi
+fi
 
 # The right mountpoint is not enough: the RIGHT DISK must be mounted there.
 [ "\$(findmnt -no UUID "\$BACKUP_MOUNT" 2>/dev/null)" = "\$BACKUP_UUID" ] \\
@@ -2614,6 +2859,16 @@ backup_candidates() {
 }
 
 
+# Code 75 has two causes; naming the wrong one would send the user away.
+backup_skipped_reason() {
+    if [ "$(state_get RESTORE_IN_PROGRESS)" = 1 ]; then
+        say_warn "$(t 'CHƯA sao lưu: lần KHÔI PHỤC trước bị ngắt giữa chừng. Hãy vào Sửa lỗi trước.' \
+                      'NOT backed up: a previous RESTORE was interrupted. Open Repair first.')"
+    else
+        say_warn "$(t 'Đang có thao tác khác chạy — bỏ qua lần này' 'Another operation is running — skipped')"
+    fi
+}
+
 backup_run_now() {
     [ -x /usr/local/bin/izz-immich-backup.sh ] || { say_bad "$(t 'Chưa thiết lập sao lưu' 'Backup not configured')"; return 1; }
     local rc
@@ -2623,7 +2878,7 @@ backup_run_now() {
         0)  say_ok "$(t 'Sao lưu THÀNH CÔNG (đủ database, thư viện, cấu hình)' 'Backup SUCCEEDED (database, library and config)')" ;;
         76) say_warn "$(t 'Sao lưu KHÔNG ĐẦY ĐỦ — database thành công nhưng library/config có lỗi' 'Backup INCOMPLETE — database succeeded but library/config had errors')"
             tail -15 "${BACKUP_MOUNT}/backup.log" 2>/dev/null ;;
-        75) say_warn "$(t 'Đang có thao tác khác chạy — bỏ qua lần này' 'Another operation is running — skipped')" ;;
+        75) backup_skipped_reason ;;
         *)  say_bad "$(t 'Sao lưu THẤT BẠI — xem nhật ký' 'Backup FAILED — see the log')"
             tail -15 "${BACKUP_MOUNT}/backup.log" 2>/dev/null ;;
     esac
@@ -2659,14 +2914,14 @@ restore_list_sets() {
 }
 
 # True when losing the SSH connection would kill this process: some ancestor is
-# sshd. Under tmux or screen the parent chain ends at their server instead, so
+# sshd, or tailscaled, which serves Tailscale SSH without any sshd. Under tmux or screen the parent chain ends at their server instead, so
 # those are recognised without asking them. The chain also survives sudo, which
 # strips SSH_CONNECTION and SSH_TTY.
 dies_with_ssh() {
     local p="$$" name ppid n=0
     while [[ "$p" =~ ^[0-9]+$ ]] && [ "$p" -gt 1 ] && [ "$n" -lt 64 ]; do
         name=$(awk '/^Name:/{sub(/^Name:[[:space:]]*/, ""); print; exit}' "/proc/$p/status" 2>/dev/null) || return 1
-        case "$name" in sshd*) return 0 ;; esac
+        case "$name" in sshd*|tailscaled*) return 0 ;; esac
         ppid=$(awk '/^PPid:/{print $2; exit}' "/proc/$p/status" 2>/dev/null) || return 1
         p="$ppid"; n=$((n + 1))
     done
@@ -4440,19 +4695,32 @@ https://docs.immich.app/install/upgrading/")" 13 78
     latest=$(immich_latest_in_major "$cmaj") || latest=""
     [ "$cmaj" -lt "$IMMICH_MAX_MAJOR" ] && { next=$(immich_latest_in_major "$IMMICH_MAX_MAJOR") || next=""; }
     local -a items=()
-    [ -n "$latest" ] && items+=("1" "$(t "Bản mới nhất của Immich v${cmaj}: $latest (nên chọn)" "Newest Immich v${cmaj}: $latest (recommended)")")
-    [ -n "$next" ]   && items+=("3" "$(t "Lên thế hệ mới v${IMMICH_MAX_MAJOR}: $next (đọc kỹ thay đổi)" "Next generation v${IMMICH_MAX_MAJOR}: $next (read the changes)")")
+    # Never recommend a version without the known security fix: all of v2 lacks it.
+    local note floor_note=""
+    if [ -n "$latest" ]; then
+        if has_security_floor "$latest"; then note="$(t '(nên chọn)' '(recommended)')"
+        else note="$(t '(CHƯA có bản vá bảo mật)' '(NO security fix)')"; fi
+        items+=("1" "$(t "Bản mới nhất của Immich v${cmaj}: $latest" "Newest Immich v${cmaj}: $latest") $note")
+    fi
+    if [ -n "$next" ]; then
+        if has_security_floor "$next"; then note="$(t '(CÓ bản vá, đọc kỹ thay đổi)' '(HAS the fix, read the changes)')"
+        else note="$(t '(CHƯA có bản vá bảo mật)' '(NO security fix)')"; fi
+        items+=("3" "$(t "Lên thế hệ mới v${IMMICH_MAX_MAJOR}: $next" "Next generation v${IMMICH_MAX_MAJOR}: $next") $note")
+    fi
+    has_security_floor "$current" || floor_note="$(t "Bản vá lỗi bảo mật nghiêm trọng chỉ có từ $IMMICH_SECURITY_FLOOR trở lên." \
+                                                    "Only $IMMICH_SECURITY_FLOOR and later have the critical security fix.")
+"
     items+=("2" "$(t 'Nhập một phiên bản stable cụ thể' 'Enter an exact stable version')")
 
     choice=$(whiptail --backtitle "$BACKTITLE" --title "$(t 'CẬP NHẬT IMMICH' 'UPDATE IMMICH')" \
         --menu "$(t "Đang chạy: $current
-
+${floor_note}
 Chỉ nhận phiên bản chính xác dạng v3.4.3.
 Immich v$((IMMICH_MAX_MAJOR + 1)) trở lên CHƯA được hỗ trợ trong bản izz-immich này." \
                     "Running: $current
-
+${floor_note}
 Only an exact version such as v3.4.3 is accepted.
-Immich v$((IMMICH_MAX_MAJOR + 1)) and later are NOT supported by this izz-immich release.")\n\n$FOOTER_MSG" 19 82 5 \
+Immich v$((IMMICH_MAX_MAJOR + 1)) and later are NOT supported by this izz-immich release.")\n\n$FOOTER_MSG" 19 82 3 \
         "${items[@]}" 3>&1 1>&2 2>&3) || return
 
     case "$choice" in
@@ -4548,6 +4816,18 @@ module_repair() {
     ensure_docker_running || true      # not installed / broken: install_docker_ce below decides
     if restore_interrupted; then restore_recover_interrupted; return; fi
     refuse_unsafe_db_start "$APP_DIR" || return 1
+    # The installed version is read from the container, so a Docker that does
+    # not start must be dealt with before anything is decided about versions.
+    if ! chk_docker_ok; then
+        [ "$resume" = "resume" ] || ask "$(t 'Docker không chạy được nên Immich cũng dừng.
+
+Kiểm tra Docker bây giờ? Chỉ khi gói Docker bị thiếu hoặc hỏng thì mới cài lại. Ảnh và database không bị đụng tới.' \
+            'Docker does not run, so Immich is down too.
+
+Check Docker now? It is reinstalled only when its packages are missing or damaged. Photos and the database are not touched.')" 12 76 || return 1
+        clear
+        install_docker_ce || { msg "$(t 'Docker vẫn lỗi' 'Docker still broken')\n\n${DOCKER_WHY:-$LOG_FILE}" 15 76; pause_return; return 1; }
+    fi
     local port cur_ver env_ver running_ver upd=false upd_target upd_from upd_set actual
     port=$(get_current_port "$APP_DIR")
     env_ver=$(env_get IMMICH_VERSION "${APP_DIR}/.env"); env_ver="${env_ver:-}"
@@ -4658,13 +4938,13 @@ Continue?")" 20 80 || return
         if [ "$upd" = true ]; then
             if update_finish_state "${upd_from:-unknown}" "$cur_ver" "$upd_set"; then
                 msg "$(t "✅ SỬA LỖI HOÀN TẤT — Update $cur_ver hiện đã được xác minh." \
-                         "✅ REPAIR VERIFIED — Update $cur_ver is now verified.")\n\nhttp://localhost:$port" 11 74
+                         "✅ REPAIR VERIFIED — Update $cur_ver is now verified.")\n\n$(best_immich_url "$port")" 14 78
             else
                 msg "$(t 'Immich đã chạy đúng target nhưng không xoá được recovery marker — kiểm tra state/log.' \
                          'Immich runs the correct target, but the recovery marker could not be cleared — inspect state/log.')" 11 76
             fi
         else
-            msg "$(t '✅ SỬA LỖI HOÀN TẤT (đã xác minh)' '✅ REPAIR VERIFIED')\n\nhttp://localhost:$port" 10 66
+            msg "$(t '✅ SỬA LỖI HOÀN TẤT (đã xác minh)' '✅ REPAIR VERIFIED')\n\n$(best_immich_url "$port")" 13 78
         fi
     else
         msg "$(t 'Sửa xong nhưng xác minh THẤT BẠI' 'Repair finished but verification FAILED')\n$LOG_FILE" 10 70
@@ -5066,8 +5346,10 @@ menu_simple() {
             1) module_import ;;
             2) clear
                [ -f "$HOMEPAGE_FILE" ] || generate_homepage
-               open_url "http://localhost:$(get_current_port "$APP_DIR")" "Immich"
-               [ "$TS_OK" = true ] && [ -n "$TS_HOST" ] && open_url "https://${TS_HOST}" "Immich (Tailscale)"
+               local port ts_url; port=$(get_current_port "$APP_DIR")
+               open_url "http://localhost:${port}" "Immich"
+               # A remote session was already given the Tailscale address above.
+               if ! session_is_remote && ts_url=$(immich_tailscale_url "$port"); then open_url "$ts_url" "Immich (Tailscale)"; fi
                open_url "file://${HOMEPAGE_FILE}" "$(t 'Trang chủ cục bộ' 'Local homepage')"
                pause_return ;;
             3) clear
@@ -6345,7 +6627,7 @@ migrate_recover() {
         local port; port=$(get_current_port "$APP_DIR")
         if verify_immich "$APP_DIR" "$port"; then
             [ "$(state_get PENDING_WORKFLOW)" = "migrate" ] && clear_pending
-            msg "$(t '✅ MÁY MỚI HOẠT ĐỘNG (đã xác minh)' '✅ NEW MACHINE VERIFIED')\n\nhttp://localhost:$port" 10 66
+            msg "$(t '✅ MÁY MỚI HOẠT ĐỘNG (đã xác minh)' '✅ NEW MACHINE VERIFIED')\n\n$(best_immich_url "$port")" 13 78
         else
             msg "$(t 'Chưa xác minh được — xem Chẩn đoán' 'Not verified — see Diagnostics')" 10 70
         fi
