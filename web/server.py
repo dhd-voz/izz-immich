@@ -11,7 +11,8 @@ What a request has to pass, in this order:
   cookie  HttpOnly, one per paired device                  not readable by scripts
   token   X-Izz-Csrf, kept by our page only                cookies ignore the port, so Immich on the
                                                            same machine receives ours; alone it is useless
-Started with python3 -I by systemd. The only setting is the environment variable IZZ_WEB_TAILNET.
+Started with python3 -I by systemd. The only settings are the environment variables
+IZZ_WEB_TAILNET (MagicDNS name) and IZZ_WEB_PORT, both written by `izz-immich web`.
 """
 import base64
 import collections
@@ -189,6 +190,12 @@ def tailnet_name(name):
     if name and not re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+ts\.net", name):
         raise ValueError("not a MagicDNS name")
     return name
+
+
+def port_number(text):
+    if not re.fullmatch(r"[0-9]{4,5}", text) or not 1024 <= int(text) <= 65535:
+        raise ValueError("not a usable port")
+    return int(text)
 
 
 def too_powerful(ids, groups):
@@ -940,7 +947,10 @@ def main():
     if why:
         sys.exit("izz-immich web: " + why)
     os.umask(0o077)
-    cfg = Config()
+    try:
+        cfg = Config(port=port_number(os.environ.get("IZZ_WEB_PORT", str(PORT))))
+    except ValueError as e:
+        sys.exit(f"izz-immich web: IZZ_WEB_PORT: {e}")
     try:
         cfg.tailnet = tailnet_name(os.environ.get("IZZ_WEB_TAILNET", ""))
     except ValueError as e:

@@ -150,7 +150,7 @@ function settle() { for (const s of [1, 15, 35, 60]) setTimeout(() => { if (!doc
 function tick() {
   if (clock()) App.render();
   if (document.hidden) return;                      // a page nobody looks at lets its token run out
-  if (Date.now() - last > (S.offline ? EVERY.away : EVERY.status) && (S.offline || S.session && S.session.paired)) refresh(false);
+  if (Date.now() - last > (S.offline ? EVERY.away : EVERY.status) && (S.offline || !S.session || S.session.paired)) refresh(false);
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - last > 3000) refresh(false); });
 addEventListener('online', () => refresh(false));
@@ -160,7 +160,6 @@ addEventListener('storage', e => { if (e.key === 'izz-key' && (e.newValue || '')
 /* ---------- the data interface ---------- */
 App.data = {
   async init() {
-    if (!S.session) S.session = null;
     await refresh();
     if (!timer) timer = setInterval(tick, EVERY.tick);
   },

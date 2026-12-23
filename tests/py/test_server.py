@@ -695,6 +695,12 @@ class Process(unittest.TestCase):
         for word in ("subprocess", "os.system", "popen", "os.exec", "eval(", "shell=", "pty."):
             self.assertNotIn(word, text)
 
+    def test_port_from_the_unit_is_checked(self):
+        self.assertEqual(srv.port_number("8687"), 8687)
+        for bad in ("", "80", "99999", "8687 ", "0.0.0.0:8687", "٨٦٨٧"):
+            with self.assertRaises(ValueError):
+                srv.port_number(bad)
+
     def test_tailnet_name_from_the_unit_is_checked(self):
         self.assertEqual(srv.tailnet_name("Photos.Example.ts.net."), "photos.example.ts.net")
         self.assertEqual(srv.tailnet_name(""), "")
