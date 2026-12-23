@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="vi" data-lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>izz-immich: dựng và chăm sóc máy chủ ảnh Immich tại nhà</title>
+<meta name="description" content="Công cụ miễn phí, mã nguồn mở, menu tiếng Việt. Cài đặt, sao lưu, cập nhật và sửa lỗi máy chủ ảnh Immich trên Ubuntu 24.04.">
+{{robots}}
+<meta name="theme-color" content="#0B0A09">
+<meta property="og:type" content="website">
+<meta property="og:title" content="izz-immich {{version}}">
+<meta property="og:description" content="Dựng và chăm sóc máy chủ ảnh Immich tại nhà. Miễn phí, mã nguồn mở, menu tiếng Việt.">
+<meta property="og:url" content="{{site}}/">
+<meta property="og:image" content="{{site}}/img/base.webp">
+<link rel="canonical" href="{{site}}/">
+<link rel="alternate" hreflang="vi" href="{{site}}/">
+<link rel="alternate" hreflang="en" href="{{site}}/?lang=en">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/be-vietnam-pro-vietnamese-300-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/be-vietnam-pro-latin-300-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js"></script>
+</head>
+<body>
+{{preview}}
+<header class="top wrap">
+  <a class="name" href="#dau-trang">izz-immich</a>
+  <nav>
+    <a class="wide" href="#cong-dung"><span lang="vi">Công dụng</span><span lang="en">What it does</span></a>
+    <a class="wide" href="#may-can-gi"><span lang="vi">Máy cần gì</span><span lang="en">Requirements</span></a>
+    <a class="mid" href="#cai-dat"><span lang="vi">Cài đặt</span><span lang="en">Install</span></a>
+    <a class="wide" href="#co-gi-moi"><span lang="vi">Có gì mới</span><span lang="en">What is new</span></a>
+    <a class="lang" href="/?lang=en" data-to="en" lang="en" hreflang="en">English</a>
+    <a class="lang" href="/" data-to="vi" lang="vi" hreflang="vi">Tiếng Việt</a>
+  </nav>
+</header>
+
+<main id="dau-trang">
+<section class="hero">
+  <div class="wrap hero-text">
+    <h1><span lang="vi">Dựng và chăm sóc máy chủ ảnh Immich tại nhà</span><span lang="en">Set up and look after an Immich photo server at home</span></h1>
+    <div>
+      <p><span lang="vi">izz-immich là công cụ miễn phí chạy trong Terminal của Ubuntu. Menu tiếng Việt dẫn bạn từng bước, dành cho người muốn giữ ảnh gia đình trên máy của mình mà không rành Linux.</span><span lang="en">izz-immich is a free tool that runs in the Ubuntu terminal. Its menus lead you step by step. It is for people who want family photos on their own machine and do not know Linux well.</span></p>
+      <p class="actions">
+        <a class="btn solid" href="#cai-dat"><span lang="vi">Xem cách cài đặt</span><span lang="en">See how to install</span></a>
+        <a class="btn" href="{{repo}}/tree/{{tag}}"><span lang="vi">Mã nguồn trên GitHub</span><span lang="en">Source on GitHub</span></a>
+      </p>
+    </div>
+  </div>
+  <div class="scene"><img src="/img/base.webp" width="1800" height="936" alt="" fetchpriority="high"></div>
+  <dl class="strip wrap">
+    <div><dt><span lang="vi">Phiên bản</span><span lang="en">Version</span></dt><dd>{{version}}</dd></div>
+    <div><dt><span lang="vi">Ngày phát hành</span><span lang="en">Released</span></dt><dd><time datetime="{{date}}"><span lang="vi">{{date_vi}}</span><span lang="en">{{date_en}}</span></time></dd></div>
+    <div><dt><span lang="vi">Chạy trên</span><span lang="en">Runs on</span></dt><dd>Ubuntu 24.04 LTS</dd></div>
+    <div><dt><span lang="vi">Quản lý</span><span lang="en">Manages</span></dt><dd>Immich v3</dd></div>
+    <div><dt><span lang="vi">Giấy phép</span><span lang="en">Licence</span></dt><dd>MIT</dd></div>
+  </dl>
+</section>
+
+<section class="wrap" id="cong-dung">
+  <div class="head">
+    <h2><span lang="vi">Công cụ làm được gì</span><span lang="en">What the tool does</span></h2>
+    <p><span lang="vi">Bạn chọn việc trong menu. Công cụ kiểm tra trước, làm, rồi đo lại kết quả thật.</span><span lang="en">You pick a task from a menu. The tool checks first, does the work, then measures the real result.</span></p>
+  </div>
+  <dl class="jobs">
+    <div><dt><span lang="vi">Cài đặt lần đầu</span><span lang="en">Initial setup</span></dt><dd><span lang="vi">Cài Docker và Immich, tạo mật khẩu database, rồi kiểm tra Immich có trả lời hay không.</span><span lang="en">Installs Docker and Immich, creates the database password, then checks that Immich answers.</span></dd></div>
+    <div><dt><span lang="vi">Đưa ảnh và video vào Immich</span><span lang="en">Add photos and videos</span></dt><dd><span lang="vi">Đọc ổ cứng ngoài của Mac, Windows và ổ tháo từ NAS Synology. Ổ nguồn chỉ được đọc, không bị ghi.</span><span lang="en">Reads external disks from Mac and Windows, and disks taken out of a Synology NAS. The source is read only.</span></dd></div>
+    <div><dt><span lang="vi">Sao lưu</span><span lang="en">Backup</span></dt><dd><span lang="vi">Mỗi đêm lúc 03:17, chép database, ảnh và cấu hình sang một ổ riêng. Xoá ảnh trên Immich không xoá ảnh ở ổ đó.</span><span lang="en">At 03:17 every night it copies the database, photos and settings to a separate disk. Deleting a photo in Immich does not delete it there.</span></dd></div>
+    <div><dt><span lang="vi">Khôi phục</span><span lang="en">Restore</span></dt><dd><span lang="vi">Đưa dữ liệu về từ bản sao lưu. Database đang có được giữ lại để quay về nếu khôi phục hỏng.</span><span lang="en">Brings data back from a backup. The current database is kept, so you can return to it if the restore fails.</span></dd></div>
+    <div><dt><span lang="vi">Cập nhật Immich</span><span lang="en">Update Immich</span></dt><dd><span lang="vi">Luôn tạo bản sao lưu đầy đủ trước khi nâng cấp. Sao lưu không đạt thì không nâng cấp.</span><span lang="en">Always makes a full backup before the upgrade. If the backup is not complete, there is no upgrade.</span></dd></div>
+    <div><dt><span lang="vi">Sửa lỗi</span><span lang="en">Repair</span></dt><dd><span lang="vi">Kiểm tra Docker, các container và cấu hình, giữ nguyên phiên bản Immich đang dùng.</span><span lang="en">Checks Docker, the containers and the settings, and keeps the Immich version you have.</span></dd></div>
+    <div><dt><span lang="vi">Truy cập từ xa</span><span lang="en">Remote access</span></dt><dd><span lang="vi">Xem ảnh khi ra khỏi nhà qua mạng riêng Tailscale, không cần mở cổng ra Internet.</span><span lang="en">See your photos away from home over a private Tailscale network, with no port open to the Internet.</span></dd></div>
+    <div><dt><span lang="vi">Chuyển sang máy khác</span><span lang="en">Move to another machine</span></dt><dd><span lang="vi">Ghi lại cấu hình máy cũ, rồi kiểm tra từng phần trên máy mới.</span><span lang="en">Records how the old machine is set up, then checks each part on the new one.</span></dd></div>
+  </dl>
+</section>
+
+<section class="wrap split" id="may-can-gi">
+  <div class="head">
+    <h2><span lang="vi">Máy cần có gì</span><span lang="en">What your machine needs</span></h2>
+    <h3><span lang="vi">Chưa phù hợp nếu</span><span lang="en">Not a fit yet if</span></h3>
+    <ul class="not">
+      <li><span lang="vi">Bạn đang dùng Immich v4. Bản này chỉ hỗ trợ v3.</span><span lang="en">You run Immich v4. This release supports v3 only.</span></li>
+      <li><span lang="vi">Máy chạy Windows, macOS hoặc hệ điều hành riêng của NAS.</span><span lang="en">The machine runs Windows, macOS or the system that came with a NAS.</span></li>
+      <li><span lang="vi">Bạn muốn làm mọi việc trên trình duyệt. Phần đó đang làm.</span><span lang="en">You want to do everything in a browser. That part is in progress.</span></li>
+    </ul>
+  </div>
+  <dl class="needs">
+    <div><dt><span lang="vi">Hệ điều hành</span><span lang="en">System</span></dt><dd><span lang="vi">Ubuntu 24.04 LTS. Hệ khác có apt chỉ chạy ở chế độ an toàn, không cài được gói hệ thống.</span><span lang="en">Ubuntu 24.04 LTS. Other systems with apt run in safe mode, which cannot install system packages.</span></dd></div>
+    <div><dt><span lang="vi">Bộ nhớ và CPU</span><span lang="en">Memory and CPU</span></dt><dd><span lang="vi">Ít nhất 6 GB RAM và 2 nhân, nên có 8 GB và 4 nhân, theo <a href="https://docs.immich.app/install/requirements/">yêu cầu của Immich</a>.</span><span lang="en">At least 6 GB of RAM and 2 cores, better 8 GB and 4 cores, as <a href="https://docs.immich.app/install/requirements/">Immich requires</a>.</span></dd></div>
+    <div><dt><span lang="vi">Chỗ trống</span><span lang="en">Free space</span></dt><dd><span lang="vi">Đủ cho toàn bộ ảnh, cộng thêm 10 đến 20% cho ảnh thu nhỏ và video chuyển đổi.</span><span lang="en">Room for all your photos, plus 10 to 20% for thumbnails and converted video.</span></dd></div>
+    <div><dt><span lang="vi">Ổ sao lưu</span><span lang="en">Backup disk</span></dt><dd><span lang="vi">Một ổ riêng, khác ổ đang chứa ảnh.</span><span lang="en">A separate disk, not the one that holds your photos.</span></dd></div>
+    <div><dt><span lang="vi">Quyền và mạng</span><span lang="en">Rights and network</span></dt><dd><span lang="vi">Tài khoản dùng được sudo, có Internet để tải Docker và Immich.</span><span lang="en">An account that can use sudo, and Internet access to download Docker and Immich.</span></dd></div>
+    <div><dt><span lang="vi">Card đồ hoạ</span><span lang="en">Graphics card</span></dt><dd><span lang="vi">Không bắt buộc. Có NVIDIA, Intel hoặc AMD thì công cụ cấu hình để xử lý nhanh hơn.</span><span lang="en">Optional. With NVIDIA, Intel or AMD the tool sets up faster processing.</span></dd></div>
+  </dl>
+</section>
+
+<section class="wrap split install" id="cai-dat">
+  <div class="head">
+    <h2><span lang="vi">Cài đặt trong bốn bước</span><span lang="en">Install in four steps</span></h2>
+    <p><span lang="vi">Làm đúng thứ tự. Bước 1 là bước duy nhất không ai làm thay bạn được.</span><span lang="en">Keep the order. Step 1 is the only one nobody can do for you.</span></p>
+    <div class="crop crop-copy"><img src="/img/base.webp" width="1800" height="936" alt=""><img class="glow" src="/img/copy.webp" width="900" height="468" alt=""></div>
+  </div>
+  <ol class="steps">
+    <li id="sao-luu" class="first">
+      <h3><span lang="vi">Sao lưu ảnh trước</span><span lang="en">Back up your photos first</span></h3>
+      <p><span lang="vi">Chép ảnh quan trọng sang một ổ khác, mở thử vài tấm, rồi rút ổ đó ra. Công cụ chạy với quyền root, chọn nhầm có thể mất dữ liệu.</span><span lang="en">Copy important photos to another disk, open a few to check, then unplug that disk. The tool runs as root, and a wrong choice can lose data.</span></p>
+      <p><span lang="vi">Đã có Immich thì sao lưu cả database, không chỉ thư mục ảnh.</span><span lang="en">If you already have Immich, back up its database too, not only the photo folder.</span></p>
+    </li>
+    <li id="tmux">
+      <h3><span lang="vi">Làm qua SSH thì mở tmux</span><span lang="en">Over SSH, open tmux</span></h3>
+      <p><span lang="vi">Ngồi ngay tại máy thì bỏ qua bước này. tmux giữ công cụ chạy tiếp khi rớt mạng. Mục Khôi phục từ chối chạy trong phiên SSH thường.</span><span lang="en">Skip this if you sit at the machine. tmux keeps the tool running when the connection drops. Restore refuses to run in a plain SSH session.</span></p>
+      <div class="cmd"><pre><code id="cmd-tmux">sudo apt install tmux
+tmux new -s izz</code></pre><button type="button" class="copy" data-copy="cmd-tmux" hidden><span lang="vi">Chép</span><span lang="en">Copy</span></button></div>
+      <p><span lang="vi">Rớt mạng thì SSH lại và gõ</span><span lang="en">After a drop, log in again and type</span> <code>tmux attach -t izz</code></p>
+    </li>
+    <li id="tai-ve">
+      <h3><span lang="vi">Tải công cụ về</span><span lang="en">Download the tool</span></h3>
+      <p><span lang="vi">Mở Terminal bằng Ctrl + Alt + T, dán lệnh bằng Ctrl + Shift + V, rồi nhấn Enter.</span><span lang="en">Open the terminal with Ctrl + Alt + T, paste with Ctrl + Shift + V, then press Enter.</span></p>
+      <div class="cmd"><pre><code id="cmd-get">curl -fsSLo izz-immich.sh {{site}}/izz-immich.sh</code></pre><button type="button" class="copy" data-copy="cmd-get" hidden><span lang="vi">Chép</span><span lang="en">Copy</span></button></div>
+      <p><span lang="vi">Máy báo chưa có curl thì gõ</span><span lang="en">If curl is missing, type</span> <code>sudo apt install curl</code> <span lang="vi">rồi làm lại. Muốn đọc mã trước, mở <a href="/izz-immich.sh">izz-immich.sh</a>.</span><span lang="en">and repeat. To read the code first, open <a href="/izz-immich.sh">izz-immich.sh</a>.</span></p>
+    </li>
+    <li id="doi-chieu">
+      <h3><span lang="vi">Đối chiếu mã băm, khớp mới chạy</span><span lang="en">Check the hash, run only if it matches</span></h3>
+      <div class="cmd"><pre><code id="cmd-run">echo &quot;{{sha256}}  izz-immich.sh&quot; | sha256sum -c - &amp;&amp; sudo bash izz-immich.sh</code></pre><button type="button" class="copy" data-copy="cmd-run" hidden><span lang="vi">Chép</span><span lang="en">Copy</span></button></div>
+      <p><span lang="vi">Phải thấy</span><span lang="en">You must see</span> <code>izz-immich.sh: OK</code><span lang="vi">, sau đó máy hỏi mật khẩu. Mật khẩu không hiện khi gõ, cứ gõ rồi nhấn Enter. Không khớp thì công cụ không chạy: hãy tải lại ở bước 3.</span><span lang="en">, then the machine asks for your password. It stays invisible while you type; type it and press Enter. If the hash differs, the tool does not run: download again in step 3.</span></p>
+      <p><span lang="vi">Công cụ hiện lời miễn trừ và chờ bạn gõ <code>dongy</code>. Trước đó chưa có gói nào được cài, mạng và dữ liệu Immich chưa bị đổi.</span><span lang="en">The tool shows its disclaimer and waits for you to type <code>accept</code>. Until then no package is installed and your network and Immich data are unchanged.</span></p>
+    </li>
+  </ol>
+  <div class="hash">
+    <h3><span lang="vi">Mã băm SHA-256 của bản {{version}}</span><span lang="en">SHA-256 of version {{version}}</span></h3>
+    <p class="mono">{{sha256}}</p>
+    <p><span lang="vi">So với nguồn thứ hai: <a href="{{repo}}/blob/{{tag}}/SHA256SUMS">SHA256SUMS trên GitHub</a>, <a href="{{repo}}/commit/{{commit}}">commit {{commit_short}}</a>. Mã băm phát hiện tệp hỏng hoặc bị đổi trên đường tải. Bản này chưa có chữ ký số.</span><span lang="en">Compare with a second source: <a href="{{repo}}/blob/{{tag}}/SHA256SUMS">SHA256SUMS on GitHub</a>, <a href="{{repo}}/commit/{{commit}}">commit {{commit_short}}</a>. The hash detects a file that was damaged or changed on the way. This release is not signed yet.</span></p>
+  </div>
+</section>
+
+<section class="wrap" id="co-gi-moi">
+  <div class="head">
+    <h2><span lang="vi">Có gì mới trong {{version}}</span><span lang="en">What is new in {{version}}</span></h2>
+    <p><span lang="vi">Đang dùng bản cũ? Làm lại bước 3 và bước 4, thiết lập cũ được giữ. <a href="{{repo}}/blob/{{tag}}/CHANGELOG.md">Xem mọi thay đổi</a></span><span lang="en">On an older version? Repeat steps 3 and 4; your settings are kept. <a href="{{repo}}/blob/{{tag}}/CHANGELOG.md">See every change</a></span></p>
+  </div>
+  <div class="news-grid">
+{{whats_new}}
+  </div>
+</section>
+
+<section class="wrap split next" id="dang-lam">
+  <div class="head">
+    <h2><span lang="vi">Đang làm: bản 4.0 có giao diện web</span><span lang="en">In progress: version 4.0 with a web interface</span></h2>
+    <p><span lang="vi">Bạn mở trình duyệt và thấy ngay máy đang ổn hay hỏng ở đâu. Chỗ nào hỏng, chỗ đó sáng lên.</span><span lang="en">You open a browser and see at once whether the machine is fine or where it is broken. The broken part lights up.</span></p>
+    <p><span lang="vi">Chưa có ngày phát hành. Bản {{version}} chưa có phần này và chỉ chạy trong Terminal.</span><span lang="en">There is no release date. Version {{version}} does not have this and runs in the terminal only.</span></p>
+    <p class="actions"><a class="btn" href="{{repo}}"><span lang="vi">Theo dõi trên GitHub</span><span lang="en">Follow on GitHub</span></a></p>
+  </div>
+  <div class="crop crop-disk"><img src="/img/base.webp" width="1800" height="936" alt=""><img class="glow" src="/img/disk.webp" width="900" height="468" alt=""></div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap foot">
+    <div class="terms">
+      <h2><span lang="vi">Miễn trừ trách nhiệm</span><span lang="en">Disclaimer</span></h2>
+      <p><span lang="vi">izz-immich miễn phí và không có bảo hành, theo giấy phép MIT. Công cụ chạy với quyền root và có thể đổi tường lửa, gỡ gói, nâng cấp hoặc khôi phục database. Hãy tự sao lưu dữ liệu quan trọng. Tác giả không chịu trách nhiệm về mất dữ liệu hay hỏng hệ thống.</span><span lang="en">izz-immich is free and comes without warranty, under the MIT licence. It runs as root and can change the firewall, remove packages, and upgrade or restore the database. Back up important data yourself. The author accepts no liability for data loss or system damage.</span></p>
+      <p><span lang="vi">Dự án cộng đồng độc lập, không phải sản phẩm của nhóm phát triển Immich.</span><span lang="en">An independent community project, not a product of the Immich team.</span></p>
+    </div>
+    <ul class="links">
+      <li><a href="{{repo}}"><span lang="vi">Mã nguồn trên GitHub</span><span lang="en">Source on GitHub</span></a></li>
+      <li><span lang="vi"><a href="{{repo}}/blob/{{tag}}/README.vi.md">Hướng dẫn sử dụng</a></span><span lang="en"><a href="{{repo}}/blob/{{tag}}/README.md">User guide</a></span></li>
+      <li><span lang="vi"><a href="{{repo}}/blob/{{tag}}/TECHNICAL-SPECIFICATION.vi.md">Đặc tả kỹ thuật</a></span><span lang="en"><a href="{{repo}}/blob/{{tag}}/TECHNICAL-SPECIFICATION.md">Technical specification</a></span></li>
+      <li><a href="{{repo}}/issues"><span lang="vi">Báo lỗi</span><span lang="en">Report a problem</span></a></li>
+      <li><a href="/SHA256SUMS"><span lang="vi">Mã băm mọi tệp</span><span lang="en">Hashes of all files</span></a></li>
+    </ul>
+    <p class="small"><span lang="vi">Tác giả: DHD@VOZ. Trang này không đặt cookie và không có mã theo dõi. Phông chữ Be Vietnam Pro, <a href="/fonts/LICENSE.txt">giấy phép OFL</a>.</span><span lang="en">Author: DHD@VOZ. This page sets no cookies and has no tracking code. Typeface Be Vietnam Pro, <a href="/fonts/LICENSE.txt">OFL licence</a>.</span></p>
+  </div>
+</footer>
+<p id="said" class="sr" role="status"></p>
+</body>
+</html>

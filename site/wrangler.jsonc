@@ -1,0 +1,17 @@
+{
+  // Release page of izz-immich. How to deploy and roll back: README.md in this folder.
+  "name": "izz-immich",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  // The strict build runs before every deploy and stops it when tag, commit and hash disagree.
+  "build": { "command": "node build.mjs" },
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    // Every request passes worker.js, so every answer has the security headers.
+    "run_worker_first": true
+  },
+  // No request logs: visitors are not recorded.
+  "observability": { "enabled": false }
+}

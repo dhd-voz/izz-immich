@@ -1,0 +1,36 @@
+{
+  "version": "3.4.1",
+  "tag": "v3.4.1",
+  "date": "2026-12-23",
+  "commit": "50ce2672698175994149673a3c953bb052fdfe80",
+  "sha256": "4705768ec05caafe2bd714888bc43006e6a13f09f3fdeaade4cc5472a4eb6f45",
+  "whats_new": {
+    "version": "3.4.1",
+    "groups": [
+      {
+        "title": { "vi": "Bảo vệ dữ liệu", "en": "Data protection" },
+        "items": [
+          { "vi": "Chỉ cập nhật trong thế hệ Immich v3. Immich v4 đổi database và không quay lại được, nên tạm thời bị chặn.", "en": "Updates stay within Immich v3. Immich v4 changes the database with no way back, so it is blocked for now." },
+          { "vi": "Khôi phục bị ngắt giữa chừng được nhận ra, và mục Sửa lỗi đưa bạn về database cũ. Không xoá gì.", "en": "An interrupted restore is recognised, and Repair returns you to the old database. Nothing is deleted." },
+          { "vi": "Cảnh báo khi Immich cũ hơn v3.4.3, bản vá một lỗi cho phép chạy mã qua tệp tải lên.", "en": "A warning appears below Immich v3.4.3, which fixes a flaw that let an uploaded file run code." }
+        ]
+      },
+      {
+        "title": { "vi": "Sửa lỗi", "en": "Fixes" },
+        "items": [
+          { "vi": "Bảng trạng thái không còn báo mọi thứ ổn khi Docker hoặc Immich đã dừng.", "en": "The dashboard no longer says all is well when Docker or Immich has stopped." },
+          { "vi": "Cài đặt kiểu Tuỳ chỉnh không còn tự thoát sau khi nhập thư mục.", "en": "Custom setup no longer quits after you type a folder." },
+          { "vi": "Sao lưu lại thành công thì báo lỗi cũ biến mất.", "en": "A successful backup clears an older failure message." }
+        ]
+      },
+      {
+        "title": { "vi": "Bảo mật", "en": "Security" },
+        "items": [
+          { "vi": "Lối tắt và báo cáo không còn được ghi bằng quyền root vào thư mục người dùng.", "en": "Shortcuts and reports are no longer written into user folders as root." },
+          { "vi": "API key đã lưu không còn lộ qua danh sách tiến trình.", "en": "A saved API key is no longer visible in the process list." },
+          { "vi": "Báo cáo hỗ trợ che thêm email, tên máy, địa chỉ IP và mật khẩu.", "en": "Support reports also hide e-mail addresses, host names, IP addresses and passwords." }
+        ]
+      }
+    ]
+  }
+}
