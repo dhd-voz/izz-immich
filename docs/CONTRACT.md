@@ -37,14 +37,18 @@ Text shown to people is always `{"vi": "...", "en": "..."}` (written **T** below
  "host":{"name":"","os":"Ubuntu 24.04","cpus":8,"ram_gb":32,"uptime_s":100},
  "parts":{"phone":{"state":"ok|warn|bad|off|unknown","fact":T},"net":{},"immich":{},"disk":{},"backup":{}},
  "metrics":{"cpu_pct":7,"ram_used_gb":5.1,"ram_total_gb":32,"temp_c":48,"disk_free_gb":214,"disk_total_gb":480,"backup_free_gb":900},
- "immich":{"version":"v3.4.3","assets":48212,"running":4,"required":4,"port":2283},
- "backup":{"enabled":true,"last_ok_at":0,"next_at":0,"disk_label":"",
+ "immich":{"version":"v3.4.3","assets":48212,"running":4,"required":4,"port":2283,"admin_exists":true},
+ "backup":{"enabled":true,"last_ok_at":0,"next_at":0,"last_verify_at":0,"last_restoretest_at":0,"disk_label":"",
            "sets":[{"id":"20261223-031700","at":0,"version":"v3.4.3","assets":48212,"state":"ok|partial|failed"}]},
- "updates":[{"id":"immich|ubuntu|docker|tailscale|tool","current":"","available":"","security":true,"action":"immich.update"}],
+ "updates":[{"id":"immich|ubuntu|docker|tailscale|tool","current":"","available":"","checked":true,"security":true,"action":"immich.update"}],
  "issues":[Issue], "links":[{"id":"immich|tailscale|beszel|dockhand","url":""}],
  "disks":[{"uuid":"","label":"","size_gb":0,"free_gb":0,"fstype":"","use":"system|data|backup|free","ok_for":["data","backup"]}],
  "pending":null}
 ```
+`immich.admin_exists`: `false` on a new installation without an administrator, `null` when it could not be measured. A new installation is not `DB_LOOKS_EMPTY`; in doubt (photo files on disk, a backup that may hold photos, accounts seen earlier) the issue is reported.
+`backup.last_verify_at`, `backup.last_restoretest_at`: epoch or `null`, from the state keys `BACKUP_LAST_VERIFY` and `BACKUP_LAST_RESTORETEST`.
+`updates` always has the five entries. `available:null` means no newer version, but only when `checked` is `true`; `checked:false` means it could not be measured. `current:null` with `checked:true`: not installed. `action:null`: shown, no button (for example an Immich major this tool does not support yet). For `ubuntu`, `available` is a phrase in the tool's language ("4 bản vá").
+`pending`: `null` or `{"workflow":"setup|repair|migrate","needs_reboot":true}`.
 A value that could not be measured is `null`, never 0. `overall` is `unknown` when Docker or Immich state could not be measured.
 
 **Issue**
@@ -58,7 +62,7 @@ A value that could not be measured is `null`, never 0. `overall` is `unknown` wh
 ```
 `action` or `guide` may be null, not both. A root cause is listed before what it causes. A detector that cannot measure returns an issue with `severity:"info"` and code suffix `_UNKNOWN`; it never stays silent.
 
-Codes: DOCKER_DOWN, IMMICH_DOWN, IMMICH_PARTIAL, IMMICH_NO_ANSWER, RESTART_LOOP, DISK_FULL (<5 GB), DISK_LOW (<20 GB), DB_LOOKS_EMPTY, DB_MISSING, DATA_MOUNT_MISSING, RESTORE_INTERRUPTED, UPDATE_UNVERIFIED, UPDATE_SECURITY, BACKUP_OFF, BACKUP_DISK_OFFLINE, BACKUP_FAILED, BACKUP_PARTIAL, BACKUP_STALE, BACKUP_TIMER_OFF, BACKUP_DISK_LOW, BACKUP_SUSPECT, BACKUP_CORRUPT, LAN_EXPOSED, FIREWALL_DRIFT, TAILSCALE_DOWN, TAILSCALE_KEY_EXPIRING, SERVE_MISMATCH, GPU_UNAVAILABLE, REBOOT_REQUIRED, PATCHES_PENDING, SIGNS_OF_INTRUSION.
+Codes: DOCKER_DOWN, IMMICH_DOWN, IMMICH_PARTIAL, IMMICH_NO_ANSWER, RESTART_LOOP, DISK_FULL (<5 GB), DISK_LOW (<20 GB), DB_LOOKS_EMPTY, DB_MISSING, DATA_MOUNT_MISSING, RESTORE_INTERRUPTED, UPDATE_UNVERIFIED, UPDATE_SECURITY, BACKUP_OFF, BACKUP_DISK_OFFLINE, BACKUP_FAILED, BACKUP_PARTIAL, BACKUP_STALE, BACKUP_TIMER_OFF, BACKUP_DISK_LOW, BACKUP_SUSPECT, BACKUP_CORRUPT, BACKUP_OFFLINE_OLD, LAN_EXPOSED, FIREWALL_DRIFT, TAILSCALE_DOWN, TAILSCALE_KEY_EXPIRING, SERVE_MISMATCH, GPU_UNAVAILABLE, REBOOT_REQUIRED, PATCHES_PENDING, SIGNS_OF_INTRUSION.
 
 ## 3. Actions
 
