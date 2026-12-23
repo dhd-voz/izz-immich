@@ -6,6 +6,7 @@ run.py <powershell|pwsh|bash|zsh> [--default-dir] [--paste]
 """
 import hashlib
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -63,7 +64,7 @@ def write(path, text, mode=0o644, bom=False):
 def check(name, good, detail=""):
     print(("  ok   " if good else "  FAIL ") + name, flush=True)
     if not good:
-        failures.append(name + " | " + detail[-400:])
+        failures.append(name + " | " + (detail if detail.startswith("rc=") else detail[-400:]))
 
 
 def posix(path):
@@ -159,8 +160,9 @@ def run(script, answers, label, timeout=90):
     return rc, text
 
 
-def flat(text):   # Windows PowerShell wraps error text at the console width
-    return text.replace("\r", "").replace("\n", "")
+def flat(text):   # both PowerShells wrap error text; 7 also colours it and prefixes "|"
+    text = re.sub(r"\x1b\[[0-9;]*m", "", text).replace("\r", "")
+    return re.sub(r"\n\s*\| ", " ", text).replace("\n", "")
 
 
 def wait_for(log, marker, timeout=75):
@@ -184,7 +186,7 @@ ENV = dict(os.environ, IZZ_SSH_PORT=str(PORT), IZZ_LOCAL_PANEL=str(PANEL), IZZ_L
            IZZ_BROWSER=os.path.join(T, "browser.cmd" if WIN else "browser"))
 if WIN:   # test the OpenSSH that ships with Windows, not the one from Git
     ENV["PATH"] = r"C:\Windows\System32\OpenSSH;" + ENV["PATH"]
-    ENV.pop("PSModulePath", None)   # pwsh's value breaks Windows PowerShell 5.1
+    ENV.pop("PSMODULEPATH", None)   # upper case here; pwsh's value breaks Windows PowerShell 5.1
 else:
     ENV["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin"   # macOS: the system bash 3.2, not Homebrew's
 if DEFAULT_DIR:
@@ -263,7 +265,10 @@ try:
     write(os.path.join(photos, "con nhỏ", "hai ảnh.jpg"), "two")
     rc, text = run(build("copy-photos", sha), [photos], "photos", 180)
     copied = [f for _, _, files in os.walk(os.path.join(ST, "home", "izz-inbox")) for f in files]
-    check("photos are copied and verified", rc == 0 and "OK: 2 " in flat(text) and len(copied) == 2, text + str(copied))
+    why = " / ".join(l for l in re.sub(r"\x1b\[[0-9;]*m", "", text).splitlines() if re.search("scp|remote|sftp", l, re.I))
+    sftp = " / ".join(l for l in read(os.path.join(ST, "server.log")).splitlines() if "sftp" in l.lower())
+    check("photos are copied and verified", rc == 0 and "OK: 2 " in flat(text) and len(copied) == 2,
+          f"rc={rc} copied={copied} CLIENT: {why[:700]} SERVER: {sftp[-900:]} END: {text[-300:]}")
 
     drop = os.path.join(ST, "root", "etc", "ssh", "sshd_config.d", "10-izz-immich.conf")
     rc, text = run(build("disable-password", sha), [], "lock")

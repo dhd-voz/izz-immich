@@ -8,10 +8,13 @@ fake_sshd.py <state dir> <port>
   127.0.0.1:8686 once the fake `izz-immich web install` has created panel.up.
 """
 import asyncio
+import logging
 import os
 import shutil
 import sys
+import warnings
 
+warnings.filterwarnings("ignore")   # keep the log short: it goes into annotations
 import asyncssh
 
 STATE = os.path.abspath(sys.argv[1])
@@ -100,6 +103,10 @@ async def page(reader, writer):
 
 
 async def main():
+    # File transfers are the part that differs between clients: log them.
+    logging.basicConfig(stream=sys.stdout, level=logging.WARNING, format="%(name)s %(message)s")
+    logging.getLogger("asyncssh.sftp").setLevel(logging.DEBUG)
+    asyncssh.set_sftp_log_level(logging.DEBUG)
     await asyncssh.listen(
         "127.0.0.1", PORT, server_factory=Server,
         server_host_keys=[os.path.join(STATE, "hostkey")], encoding=None,

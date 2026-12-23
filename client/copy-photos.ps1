@@ -35,7 +35,11 @@ esac
   Write-Host 'Đang đọc ảnh trên máy này... / Reading local files...'
   $files = @(Get-ChildItem -LiteralPath $src -Recurse -File -Force)
   if ($files.Count -eq 0) { throw 'Thư mục không có tệp / empty folder' }
-  $local = @($files | ForEach-Object { (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLower() })
+  # .NET, not Get-FileHash: Windows PowerShell loses that command when started from PowerShell 7.
+  $local = @($files | ForEach-Object {
+    $stream = [IO.File]::OpenRead($_.FullName)
+    try { [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '').ToLower() } finally { $stream.Dispose() }
+  })
   $size = ($files | Measure-Object Length -Sum).Sum
   $prefix = "TAG='$tag'`n"
   $free = ssh -n -F $conf izz-immich (& $command $prefix 'bash $f space')
