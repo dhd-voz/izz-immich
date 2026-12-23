@@ -4897,19 +4897,39 @@ report_body() {
 
 # Second layer behind the allowlist above. Loopback and wildcard addresses stay
 # readable because they matter for support and identify nobody.
+#
+# Order matters: quoted values are cut first and leave a one-byte mark (R), so
+# the rules for unquoted values, which cut to the end of the line, never touch
+# what is already done. A password without quotes may contain spaces and nothing
+# marks its end: losing the rest of that line is the safe side.
+# LC_ALL=C: in a UTF-8 locale "." stops at an invalid byte, leaving the tail.
 redact_report() {
-    sed -E \
-        -e 's/("[A-Za-z_]*(password|passwd|secret|token|key)[A-Za-z_]*"[[:space:]]*:[[:space:]]*)"[^"]*"/\1"<redacted>"/Ig' \
-        -e 's/(PASSWORD|PASSWD|SECRET|TOKEN|API_?KEY|[A-Z_]*KEY)[[:space:]]*[=:][[:space:]]*[^[:space:]]+/\1=<redacted>/Ig' \
-        -e 's#(https?://)[^/@[:space:]]+:[^/@[:space:]]+@#\1<redacted>@#g' \
-        -e 's/(Bearer|x-api-key:?)[[:space:]]+[A-Za-z0-9._~+\/=-]+/\1 <redacted>/Ig' \
-        -e 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+/<email>/g' \
-        -e 's/[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.ts\.net/<tailnet-host>/Ig' \
-        -e 's/([0-9a-f]{1,4}:){3,7}(:?[0-9a-f]{1,4}){1,5}/<ipv6-or-mac>/Ig' \
-        -e 's/(^|[^0-9.])127\.0\.0\.1([^0-9.]|$)/\1@LOOP@\2/g; s/(^|[^0-9.])0\.0\.0\.0([^0-9.]|$)/\1@ANY@\2/g' \
-        -e 's/(^|[^0-9.])100\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}/\1<tailscale-ip>/g' \
+    local R=$'\001' LO=$'\002' ANY=$'\003' SH=$'\004' LO6=$'\005'
+    local key='[A-Za-z0-9_.-]*(password|passwd|passphrase|secret|token|key|authorization|cookie|slug)[A-Za-z0-9_]*'
+    local h='[0-9A-Fa-f]{1,4}' b='(^|[^0-9A-Za-z:])'
+    LC_ALL=C sed -E \
+        -e "s/[${R}-"$'\010'"]//g" \
+        -e "s#((postgres(ql)?|rediss?|mysql|mariadb|amqps?|mongodb(\\+srv)?|smb|s?ftp)://)[^[:space:]]*@#\\1${R}@#Ig" \
+        -e "s#([a-z][a-z0-9+.-]*://)[^/[:space:]\"'<>]*@#\\1${R}@#Ig" \
+        -e "s#(/usr|/\\.?local)/share/#\\1${SH}#g" \
+        -e "s#/(share|s)/[^]/[:space:]?&\"'\\<>)]+#/\\1/${R}#g" -e "s#${SH}#/share/#g" \
+        -e "s/([?&](key|slug|password|token)=)[^&[:space:]\"']+/\\1${R}/Ig" \
+        -e "s/(${key}\\\\?[\"']?[[:space:]]*[=:][[:space:]]*)(\\\\\"[^\"]*\\\\\"|\"([^\"\\]|\\\\.)*\"|'([^'\\]|\\\\.)*')/\\1${R}/Ig" \
+        -e "s/(${key}\\\\?[\"'][[:space:]]*[=:][[:space:]]*)[^][{}\"',\\[:space:]${R}]+/\\1${R}/Ig" \
+        -e "s/((password|passwd|passphrase|secret|authorization|cookie)[[:space:]]*[=:][[:space:]]*)[^[:space:]${R}].*/\\1${R}/I" \
+        -e "s/((token|key|slug)[[:space:]]*[=:][[:space:]]*)[^[:space:]${R}]+/\\1${R}/Ig" \
+        -e "s/(--?(password|passwd|token|api-?key|key)[[:space:]]+)[^[:space:]${R}]+/\\1${R}/Ig" \
+        -e "s/(Bearer|x-api-key:?)[[:space:]]+[A-Za-z0-9._~+\\/=-]+/\\1 ${R}/Ig" \
+        -e "s/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+/<email>/g" \
+        -e "s/[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*\\.ts\\.net/<tailnet-host>/Ig" \
+        -e ':v4' -e "s/(^|[^0-9.])127\\.0\\.0\\.1([^0-9.]|\$)/\\1${LO}\\2/; s/(^|[^0-9.])0\\.0\\.0\\.0([^0-9.]|\$)/\\1${ANY}\\2/; t v4" \
+        -e 's/(^|[^0-9.])100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.[0-9]{1,3}\.[0-9]{1,3}/\1<tailscale-ip>/g' \
         -e 's/(^|[^0-9.v])[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}/\1<ip>/g' \
-        -e 's/@LOOP@/127.0.0.1/g; s/@ANY@/0.0.0.0/g'
+        -e ':v6' -e "s/${b}::1((:[0-9]{1,5}|:\\*)?([^0-9A-Fa-f:.]|\$))/\\1${LO6}\\2/; t v6" \
+        -e "s/${b}${h}(:${h}){0,6}::(${h}(:${h}){0,6})?/\\1<ipv6-or-mac>/g" \
+        -e "s/${b}::${h}(:${h}){1,6}/\\1<ipv6-or-mac>/g" \
+        -e "s/(${h}:){3,7}(:?${h}){1,5}/<ipv6-or-mac>/g" \
+        -e "s/${LO}/127.0.0.1/g; s/${ANY}/0.0.0.0/g; s/${LO6}/::1/g; s/${R}/<redacted>/g"
 }
 
 module_diagnostics() {
