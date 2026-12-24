@@ -1,0 +1,72 @@
+{
+  "version": "3.4.1",
+  "tag": null,
+  "date": "2026-12-24",
+  "commit": "404fd3f575fcba7daf89e8e6de704c76e433f3f9",
+  "sha256": "7f62d1fa19088ab7193194d0bdd7c12d0a58b56235690eaa71cec9c5c9d4bd63",
+  "whats_new": {
+    "version": "3.4.1",
+    "groups": [
+      {
+        "title": {
+          "vi": "Bảo vệ dữ liệu",
+          "en": "Data protection"
+        },
+        "items": [
+          {
+            "vi": "Vá lỗi mất dữ liệu có từ v3.4.0: khi ổ ảnh không gắn được, sao lưu hằng đêm có thể lưu một database trống rồi dần xoá các bản sao lưu thật. Nay tác vụ dừng, báo lỗi và không xoá gì.",
+            "en": "Fixes a data-loss bug present since v3.4.0: if the photo drive was not mounted, the nightly backup could save an empty database and gradually delete your real backups. It now stops, reports an error and deletes nothing."
+          },
+          {
+            "vi": "Immich không được khởi động khi ổ dữ liệu chưa gắn hoặc thư mục database trống.",
+            "en": "Immich is no longer started when the data drive is not mounted or the database folder is empty."
+          },
+          {
+            "vi": "Khôi phục bị ngắt giữa chừng được nhận ra, và mục Sửa lỗi đưa bạn về database cũ. Không xoá gì.",
+            "en": "An interrupted restore is detected, and Repair takes you back to the old database. Nothing is deleted."
+          }
+        ]
+      },
+      {
+        "title": {
+          "vi": "Sửa lỗi",
+          "en": "Bug fixes"
+        },
+        "items": [
+          {
+            "vi": "Bảng trạng thái không còn báo mọi thứ ổn khi Docker hoặc Immich đã dừng.",
+            "en": "The status screen no longer says everything is healthy when Docker or Immich has stopped."
+          },
+          {
+            "vi": "Cài đặt kiểu Tuỳ chỉnh không còn tự thoát sau khi nhập thư mục.",
+            "en": "Custom setup no longer quits after you enter a folder."
+          },
+          {
+            "vi": "Docker đang tắt thì được bật lại, chỉ cài lại khi gói thật sự hỏng.",
+            "en": "If Docker has stopped, it is started again. It is reinstalled only when its packages are actually broken."
+          }
+        ]
+      },
+      {
+        "title": {
+          "vi": "Bảo mật",
+          "en": "Security"
+        },
+        "items": [
+          {
+            "vi": "Cảnh báo khi Immich cũ hơn v3.4.3, bản vá một lỗi nghiêm trọng cho phép chạy mã qua tệp tải lên.",
+            "en": "Warns you if Immich is older than v3.4.3, which fixes a critical flaw that let an uploaded file run code."
+          },
+          {
+            "vi": "Lối tắt và báo cáo không còn được ghi bằng quyền root vào thư mục người dùng. API key không còn lộ qua danh sách tiến trình.",
+            "en": "Shortcuts and reports are no longer written to user folders as root, and your API key no longer shows up in the process list."
+          },
+          {
+            "vi": "Báo cáo hỗ trợ che thêm email, tên máy, địa chỉ IP và mật khẩu.",
+            "en": "Support reports now also hide email addresses, host names, IP addresses and passwords."
+          }
+        ]
+      }
+    ]
+  }
+}
