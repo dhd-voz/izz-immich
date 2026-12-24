@@ -198,6 +198,14 @@ class Case(unittest.TestCase):
     def run_plan(self, plan_id, **more):
         return self.h.handle({"op": "run", "plan_id": plan_id, **more})
 
+    def set_pin(self, pin=GOOD_PIN):
+        """What `sudo izz-immich web pin-reset` runs. Another program than the helper that is running."""
+        r = subprocess.run([sys.executable, "-I", str(WEB / "helper.py"), "set-pin", self.box.config["state_dir"]],
+                           input=pin + "\n", capture_output=True, text=True)
+        self.assertEqual(r.stderr, "")
+        self.assertEqual(r.returncode, 1 if r.stdout else 0)
+        return {"ok": False, **json.loads(r.stdout)} if r.stdout else {"ok": True}
+
     def refused(self, answer, code):
         self.assertIs(answer["ok"], False, answer)
         self.assertEqual(answer["error"], code, answer)
@@ -243,7 +251,7 @@ class Requests(Case):
             "backup.timer", "backup.setup", "backup.verify", "backup.restoretest", "immich.update", "immich.setup",
             "tailscale.up", "tailscale.serve", "tool.update"})
         high = {a for a, (risk, _) in helper.ACTIONS.items() if risk == "high"}
-        self.assertEqual(high, {"immich.update", "immich.setup", "tool.update"})
+        self.assertEqual(high, {"backup.setup", "immich.update", "immich.setup", "tool.update"})
 
     def test_extra_missing_and_wrongly_typed_arguments(self):
         for action, args in (("immich.start", {"cmd": "id"}), ("immich.update", {}), ("immich.update", {"version": ["v3.4.4"]}),
@@ -340,9 +348,11 @@ class Plans(Case):
 
     def test_runs_exactly_what_was_shown(self):
         args = {"disk": DISK_FREE}
+        self.set_pin()
         p = self.plan("backup.setup", args)
+        self.assertEqual(p["plan"]["risk"], "high")               # it decides where every photo is copied to
         args["disk"] = DISK_DATA                                  # the caller changes its copy
-        jid = self.run_plan(p["plan_id"])["job_id"]
+        jid = self.run_plan(p["plan_id"], pin=GOOD_PIN)["job_id"]
         self.assertEqual(self.box.wait(jid)["args"], {"disk": DISK_FREE})
         self.assertEqual(self.box.calls()[-1], ["api", "run", "backup.setup", f"disk={DISK_FREE}"])
 
@@ -375,23 +385,39 @@ class Plans(Case):
 class Pin(Case):
     UPDATE = ("immich.update", {"version": "v3.4.4"})
 
-    def set_pin(self, pin=GOOD_PIN):
-        return self.h.handle({"op": "pin.set", "pin": pin})
-
     def clock(self, h, delta):
         h.now = lambda: time.time() + delta
 
-    def test_set_once(self):
+    def test_the_web_process_cannot_set_a_pin(self):
+        self.refused(self.h.handle({"op": "pin.set", "pin": GOOD_PIN}), "BAD_REQUEST")
         self.assertEqual(self.h.handle({"op": "pin.status"}), {"ok": True, "set": False, "locked_until": 0})
+        self.refused(self.h.handle({"op": "pin.check", "pin": GOOD_PIN}), "PIN_NOT_SET")
+
+    def test_set_and_replace_at_the_terminal(self):
         self.assertEqual(self.set_pin(), {"ok": True})
         self.assertEqual(self.h.handle({"op": "pin.status"}), {"ok": True, "set": True, "locked_until": 0})
-        self.refused(self.set_pin("918273"), "PIN_EXISTS")
-        self.refused(self.box.make().handle({"op": "pin.set", "pin": "918273"}), "PIN_EXISTS")
+        for _ in range(5):
+            r = self.h.handle({"op": "pin.check", "pin": "111222"})
+        self.refused(r, "PIN_LOCKED")
+        old = (self.box.dir / "state/pin").read_bytes()
+        self.refused(self.set_pin("123456"), "PIN_WEAK")
+        self.assertEqual((self.box.dir / "state/pin").read_bytes(), old)     # a refused one leaves the old one in force
+        self.assertEqual(self.set_pin("918273"), {"ok": True})               # and a new one ends the lock
+        self.refused(self.h.handle({"op": "pin.check", "pin": GOOD_PIN}), "PIN_WRONG")
+        self.assertEqual(self.h.handle({"op": "pin.check", "pin": "918273"}), {"ok": True})
+
+    def test_pin_check_counts_like_a_run(self):
+        self.set_pin()
+        self.refused(self.h.handle({"op": "pin.check"}), "PIN_REQUIRED")
+        for _ in range(4):
+            self.refused(self.h.handle({"op": "pin.check", "pin": "111222"}), "PIN_WRONG")
+        self.refused(self.run_plan(self.plan(*self.UPDATE)["plan_id"], pin="111222"), "PIN_LOCKED")
+        self.refused(self.h.handle({"op": "pin.check", "pin": GOOD_PIN}), "PIN_LOCKED")
 
     def test_weak_and_malformed(self):
         for p in ("000000", "777777", "123456", "654321", "345678", "987654", "789012"):
             self.refused(self.set_pin(p), "PIN_WEAK")
-        for p in ("12345", "1234567", "12345a", " 42719", "427193\n", 427193, None, "٤٢٧١٩٣", ""):
+        for p in ("12345", "1234567", "12345a", " 42719", "٤٢٧١٩٣", ""):
             self.refused(self.set_pin(p), "PIN_FORMAT")
         self.assertIs(self.h.handle({"op": "pin.status"})["set"], False)
 
@@ -480,7 +506,9 @@ class Pin(Case):
         (self.box.dir / "state/pin-tries").unlink()
         (self.box.dir / "state/pin").write_text("")
         self.refused(self.run_plan(p, pin=GOOD_PIN), "PIN_UNREADABLE")
-        self.refused(self.set_pin("918273"), "PIN_EXISTS")
+        self.assertIs(self.h.handle({"op": "pin.status"})["set"], True)
+        self.assertEqual(self.set_pin("918273"), {"ok": True})
+        self.assertTrue(self.run_plan(p, pin="918273")["ok"])
 
 
 # ---- Jobs -------------------------------------------------------------------
@@ -581,7 +609,7 @@ class Jobs(Case):
 
     def test_needs_reboot_is_kept_over_the_reboot(self):
         # The page compares ended_at with the uptime and offers to go on with the same args.
-        self.h.handle({"op": "pin.set", "pin": GOOD_PIN})
+        self.set_pin()
         self.box.mode(run="reboot")
         args = {"disk": DISK_FREE, "backup": "later", "remote": "none"}
         jid = self.start("immich.setup", args, pin=GOOD_PIN)
@@ -594,7 +622,7 @@ class Jobs(Case):
         self.assertEqual(self.box.job(jid), before)
 
     def test_the_pin_is_never_written_down(self):
-        self.h.handle({"op": "pin.set", "pin": GOOD_PIN})
+        self.set_pin()
         jid = self.start("immich.update", {"version": "v3.4.4"}, pin=GOOD_PIN)
         self.box.wait(jid)
         self.assertEqual(self.box.job(jid)["args"], {"version": "v3.4.4"})
@@ -816,7 +844,7 @@ def directives(name):
 
 
 class Units(unittest.TestCase):
-    ALL = ["izz-immich-web.service", "izz-immich-helper.service", "izz-immich-collector.service",
+    ALL = ["izz-immich-web.socket", "izz-immich-web.service", "izz-immich-helper.service", "izz-immich-collector.service",
            "izz-immich-job@.service", "izz-immich-plan@.service"]
     # Any of these gives the unit its own view of the mounts (systemd.exec(5)).
     OWN_MOUNTS = re.compile(r"^(ProtectSystem|ProtectHome|PrivateTmp|PrivateDevices|PrivateMounts|ProtectKernelTunables|ProtectKernelModules|"
@@ -852,8 +880,18 @@ class Units(unittest.TestCase):
         self.assertEqual(web["IPAddressDeny"], ["any"])
         self.assertEqual(hlp["CapabilityBoundingSet"], [""])
         self.assertEqual(hlp["RestrictAddressFamilies"], ["AF_UNIX"])
+        # Its user may talk to sockets that are open to everybody: tailscaled, D-Bus.
+        self.assertEqual(set(web["InaccessiblePaths"][0].split()), {"-/run/docker.sock", "-/run/dbus", "-/run/tailscale"})
         for d in (web, hlp):
             self.assertEqual((d["ProtectSystem"], d["ProtectHome"], d["NoNewPrivileges"]), (["strict"], ["yes"], ["yes"]))
+
+    def test_systemd_holds_the_port_whatever_happens_to_the_page(self):
+        sock, web = directives("izz-immich-web.socket"), directives("izz-immich-web.service")
+        self.assertEqual(sock["ListenStream"], ["127.0.0.1:8686"])
+        self.assertEqual((sock["IPAddressDeny"], sock["IPAddressAllow"]), (["any"], ["localhost"]))
+        self.assertEqual(web["Requires"], ["izz-immich-web.socket"])
+        # When systemd gives up on a service it also closes the socket. So it must never give up.
+        self.assertEqual((web["Restart"], web["StartLimitIntervalSec"], sock["TriggerLimitIntervalSec"]), (["always"], ["0"], ["0"]))
 
     def test_nothing_goes_through_a_shell(self):
         for u in self.ALL:

@@ -234,18 +234,17 @@ class Pin:
             raise Refuse("PIN_FORMAT", "Mã PIN gồm đúng 6 chữ số.", "The PIN has exactly 6 digits.")
 
     def set(self, pin):
-        if self.exists():
-            raise Refuse("PIN_EXISTS", "Đã có mã PIN. Quên mã: sudo izz-immich web pin-reset",
-                         "A PIN already exists. Forgot it: sudo izz-immich web pin-reset")
+        """Only for set_pin(). Replaces an old PIN in one step, so there is never a moment without one."""
         self.shape(pin)
         steps = {(int(b) - int(a)) % 10 for a, b in zip(pin, pin[1:])}
         if len(steps) == 1 and steps <= {0, 1, 9}:       # 777777, 456789, 654321
             raise Refuse("PIN_WEAK", "Mã PIN quá dễ đoán. Chọn mã khác.", "This PIN is too easy to guess. Choose another one.")
         salt = secrets.token_bytes(16)
+        write_json(self.path, {"kdf": "scrypt", **SCRYPT, "salt": salt.hex(), "hash": self.derive(pin, salt, **SCRYPT).hex()}, 0o600)
+        if not self.compare(pin):                        # proof that what is on the disk works
+            raise Refuse("PIN_UNREADABLE", "Đã ghi mã PIN nhưng đọc lại không khớp. Thử lại.", "The PIN was written but does not match when read back. Try again.")
         with contextlib.suppress(FileNotFoundError):     # the count belonged to the old PIN
             os.unlink(self.tries_path)
-        write_json(self.path, {"kdf": "scrypt", **SCRYPT, "salt": salt.hex(), "hash": self.derive(pin, salt, **SCRYPT).hex()}, 0o600)
-        self.compare(pin)                                # proof that what is on the disk works
 
     @staticmethod
     def derive(pin, salt, n, r, p):
@@ -267,7 +266,7 @@ class Pin:
 
     def check(self, pin):
         if not self.exists():
-            raise Refuse("PIN_NOT_SET", "Việc này cần mã PIN. Hãy đặt mã PIN trước.", "This needs a PIN. Set a PIN first.")
+            raise Refuse("PIN_NOT_SET", "Việc này cần mã PIN mà chưa có mã nào. Đặt trên máy chủ: sudo izz-immich web pin-reset", "This needs a PIN and there is none. Set one on the server: sudo izz-immich web pin-reset")
         fails, locks, until = self.tries()
         if until:
             raise self.locked(until)
@@ -360,10 +359,11 @@ class Helper:
             if op == "pin.status" and keys == {"op"}:
                 with self.lock:
                     return {"ok": True, "set": self.pin.exists(), "locked_until": self.pin.locked_until()}
-            if op == "pin.set" and keys == {"op", "pin"}:
+            # There is no way to set a PIN from here: whoever controlled the page would choose the first
+            # one. It is set at the terminal, see set_pin().
+            if op == "pin.check" and {"op"} <= keys <= {"op", "pin"}:
                 with self.lock:
-                    self.pin.set(req["pin"])
-                log("a PIN was set")
+                    self.pin.check(req.get("pin"))
                 return {"ok": True}
             raise bad_request()
         except Refuse as r:
@@ -717,9 +717,22 @@ def tell_systemd(text):
             s.sendall(text)
 
 
+def set_pin(folder, text):
+    """`izz-immich web` runs this for the person at the terminal; the PIN arrives on standard input,
+    because arguments are visible to every user of the machine."""
+    try:
+        Pin(folder, time.time).set(text.rstrip("\n"))
+    except Refuse as r:
+        print(json.dumps({"error": r.code, "message": r.message}, ensure_ascii=False))
+        return 1
+    return 0
+
+
 def main():
     if os.geteuid() != 0:
         sys.exit("helper: must run as root")
+    if len(sys.argv) == 3 and sys.argv[1] == "set-pin":
+        sys.exit(set_pin(sys.argv[2], sys.stdin.readline(64)))
     try:
         user = pwd.getpwnam("izz-web")
     except KeyError:
