@@ -115,7 +115,7 @@ const PAGES = {
     return step(3) + field(t('Giữ bản sao lưu ở đâu?', 'Where does the backup go?'), list.map((d, i) => {
       const small = data && data.size_gb && d.size_gb && W.disk !== 'system' && d.free_gb != null && d.free_gb < data.size_gb * 0.5;
       return opt('backup', d.uuid, W.backup === d.uuid, esc(K.disk(d)), (small ? t('Nhỏ hơn nhiều so với ổ ảnh, có thể đầy trước.', 'Much smaller than the photo disk; it may fill up first.') : t('Tự chép mỗi đêm. Không xoá gì đang có trên ổ.', 'Copies every night. Nothing on the disk is removed.')), d.free_gb == null ? t('không rõ', 'unknown') : t(`trống ${App.gb(d.free_gb)}`, `${App.gb(d.free_gb)} free`));
-    }).join('') + opt('backup', 'later', W.backup === 'later', t('Để sau', 'Later'), t('Bật lại trong mục Sao lưu. Tổng quan sẽ nhắc cho tới khi bật.', 'Turn it on under Backup. The overview keeps reminding you.')))
+    }).join('') + opt('backup', 'later', W.backup === 'later', t('Để sau', 'Later'), t('Bật lại trong mục Sao lưu. Trang chính sẽ nhắc cho tới khi bật.', 'Turn it on under Backup. The overview keeps reminding you.')))
       + (W.backup === 'later' ? `<p class="su-note warn">${App.ic('alert', 22)}<span>${oneDisk() || !list.length ? t('Hiện máy chỉ có một ổ dùng được. Ổ này hỏng là mất ảnh. Cắm thêm một ổ khi có thể.', 'There is only one usable disk now. If it fails, the photos are gone. Add another disk when you can.') : t('Chưa sao lưu thì mỗi tấm ảnh chỉ có một bản. Hỏng ổ là mất ảnh.', 'Without a backup every photo exists once. If the disk fails, they are gone.')}</span></p>` : '') + rescan() + nav(t('Xem lại', 'Review'));
   },
   4() {
@@ -177,7 +177,7 @@ const VIEW = {
       ${later ? `<li><button type="button" class="x-row" id="su-bk" data-a="go:backup">${App.ic('backup', 24)}<span><strong>${t('Bật sao lưu hằng đêm', 'Turn on nightly backup')}</strong><span>${t('Bạn đã chọn để sau. Ảnh đang chỉ có một bản.', 'You chose to do this later. The photos exist only once.')}</span></span>${App.ic('right', 20)}</button></li>` : ''}
       <li><button type="button" class="x-row" id="su-ph" data-a="setup.phone">${App.ic('phone', 24)}<span><strong>${t('Nối điện thoại', 'Connect your phone')}</strong><span>${t('Quét địa chỉ bằng máy ảnh điện thoại.', 'Scan the address with the phone camera.')}</span></span>${App.ic('right', 20)}</button></li></ul>`;
   },
-  installed: () => `<h2>${t('Immich đã có trên máy này', 'Immich is already on this server')}</h2><p class="dim">${t('Không cần cài lại. Đổi cách truy cập, sao lưu và thiết bị trong Thiết lập.', 'No need to install again. Change access, backup and devices in Settings.')}</p><div class="acts su-nav"><button type="button" class="btn" id="su-set" data-a="go:settings">${t('Mở Thiết lập', 'Open Settings')}</button><button type="button" class="btn line" id="su-home" data-a="go:home">${t('Về Tổng quan', 'Back to the overview')}</button></div>`,
+  installed: () => `<h2>${t('Immich đã có trên máy này', 'Immich is already on this server')}</h2><p class="dim">${t('Không cần cài lại. Đổi cách truy cập, sao lưu và thiết bị trong Thiết lập.', 'No need to install again. Change access, backup and devices in Settings.')}</p><div class="acts su-nav"><button type="button" class="btn" id="su-set" data-a="go:settings">${t('Mở Thiết lập', 'Open Settings')}</button><button type="button" class="btn line" id="su-home" data-a="go:home">${t('Về trang chính', 'Back to the main page')}</button></div>`,
 };
 const TITLE = {
   wait: () => [t('Đang xem máy này có gì', 'Looking at this server'), ''],
