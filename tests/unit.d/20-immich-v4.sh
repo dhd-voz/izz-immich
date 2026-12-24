@@ -75,7 +75,7 @@ docker(){
         grep -q '^UPDATE_IN_PROGRESS=1' "$TT/state/state" && echo "marker before up" >> "$TT/docker.log"
         rm -f "$TT/dbstopped"
         case "$(image)" in
-          *:19-*-upgrade) if [ -e "$TT/pgfail" ]; then mkdir -p "$TT/app/postgres/14.bak" "$TT/app/postgres/19.tmp"; echo 140019 > "$TT/pg"; touch "$TT/pgdead"
+          *:19-*-upgrade*) if [ -e "$TT/pgfail" ]; then mkdir -p "$TT/app/postgres/14.bak" "$TT/app/postgres/19.tmp"; echo 140019 > "$TT/pg"; touch "$TT/pgdead"
               elif [ ! -e "$TT/app/postgres/19/PG_VERSION" ]; then
                 mkdir -p "$TT/app/postgres/14.bak" "$TT/app/postgres/19"; mv "$TT/app/postgres/base" "$TT/app/postgres/PG_VERSION" "$TT/app/postgres/14.bak/"
                 echo 19 > "$TT/app/postgres/19/PG_VERSION"; echo 190001 > "$TT/pg"; fi ;;

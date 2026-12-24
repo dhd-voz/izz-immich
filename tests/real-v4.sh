@@ -24,6 +24,9 @@ sec() { echo; echo "::group::$1"; }; end() { echo "::endgroup::"; }
 cat > "$W/pre.sh" <<X
 export PATH="$W/bin:\$PATH" IZZ_ENABLE_V4=1; source "$W/lib.sh"; clear(){ :; }; pause_return(){ :; }
 mkdir -p "\$STATE_DIR"; chmod 700 "\$STATE_DIR"; WORK_DIR=\$(mktemp -d); platform_gate; scan_hardware
+# The registry rate-limits shared runners: retry the tool's own pull.
+source <(declare -f pull_guarded | sed '1s/pull_guarded/pull_once/')
+pull_guarded(){ local n; for n in 1 2 3 4 5; do pull_once "\$@" && return 0; sleep \$((n * 20)); done; return 1; }
 X
 drive() { : > "$WT_LOG"; printf '%b' "$2" > "$WT_ANS"; { cat "$W/pre.sh"; echo "$3"; } > "$W/run.sh"
           timeout 1500 python3 "$HERE/ptyrun.py" "$1" bash "$W/run.sh" | tee "$W/out"; return "${PIPESTATUS[0]}"; }

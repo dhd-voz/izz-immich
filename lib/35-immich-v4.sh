@@ -16,8 +16,8 @@
 # =============================================================================
 V4_FROM="v3.4.3"                 # the only tested starting point is this or a later v3
 V4_PG14_IMAGE="ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0@sha256:bcf63357191b76a916ae5eb93464d65c07511da41e3bf7a8416db519b40b1c23"
-PG19_UPGRADE_IMAGE="ghcr.io/immich-app/postgres:19-vectorchord1.5.0-upgrade"
-PG19_IMAGE="ghcr.io/immich-app/postgres:19-vectorchord1.5.0"
+PG19_UPGRADE_IMAGE="ghcr.io/immich-app/postgres:19-vectorchord1.5.0-upgrade@sha256:2f889bba4bae8f4dea738d6211339cd062a9ff59793d8eeafc820e2874c4d5ed"
+PG19_IMAGE="ghcr.io/immich-app/postgres:19-vectorchord1.5.0@sha256:a1c18549fff597b92a7b7dbe25aac3f0a284195b2ca49d89a5fb15a1a226e0c3"
 V4_POLL=5                        # seconds between two looks at a starting service
 V4_STALL_SEC=1200                # give up after this long without any sign of work
 V4_MAX_WAIT=21600                # and after this long in any case
