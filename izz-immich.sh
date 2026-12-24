@@ -1896,7 +1896,12 @@ The old backups are kept. Continue with a new installation?")" 16 78 || return 1
 # only remove sets newer than this moment. Kept in the state file because the
 # backup disk may be unplugged right now.
 backup_keep_older_sets() {
-    state_set BACKUP_KEEP_BEFORE "$(date +%Y%m%d-%H%M%S)" || {
+    local now newest
+    now=$(date +%Y%m%d-%H%M%S)
+    # A clock that runs behind must not leave newer sets unprotected.
+    newest=$(find "$BACKUP_MOUNT/sets" -mindepth 1 -maxdepth 1 -type d -name '[0-9]*-[0-9]*' -printf '%f\n' 2>/dev/null | sort | tail -1)
+    [[ "$newest" > "$now" ]] && now=$newest
+    state_set BACKUP_KEEP_BEFORE "$now" || {
         say_bad "$(t 'Không ghi được dấu giữ các bộ sao lưu cũ — DỪNG.' 'Could not record that older backups must be kept — STOPPED.')"; return 1; }
 }
 
@@ -3088,14 +3093,15 @@ command -v rsync >/dev/null 2>&1 || { lg "ERROR rsync not installed"; status fai
 # The tool's own checks, copied verbatim so that both always agree.
 LANG_UI="${LANG_UI}"; LOG_FILE=/dev/null
 $(declare -f t log say_bad env_get state_get data_paths fstab_mount_ancestor restore_expected_mount_ok db_dir_has_cluster db_host_dir data_mount_missing)
-WHY=""
-if AT=\$(data_mount_missing "\$APP_DIR"); then WHY="data disk not mounted: \$AT"
-elif ! AT=\$(db_host_dir "\$APP_DIR"); then WHY="database location unknown: \$AT"
-elif ! db_dir_has_cluster "\$AT"; then WHY="no database in \$AT"
-fi
-if [ -n "\$WHY" ]; then
-    lg "ERROR \$WHY — nothing was backed up and no old set was removed"
+if AT=\$(data_mount_missing "\$APP_DIR"); then
+    lg "ERROR data disk not mounted: \$AT — nothing was backed up and no old set was removed"
     status failed failed skipped skipped; exit 1
+fi
+# A hand-edited Compose file can hide the database from these checks. Then it
+# is still saved when it holds photos, but no old set is removed.
+DOUBT=""
+if ! AT=\$(db_host_dir "\$APP_DIR"); then DOUBT="database location unknown: \$AT"
+elif ! db_dir_has_cluster "\$AT"; then DOUBT="no database in \$AT"
 fi
 
 # Keep our own log bounded.
@@ -3167,6 +3173,10 @@ if [ "\$DB" = ok ]; then
         [[ "\$c" =~ ^[0-9]+\$ ]] && { ASSETS=\$c; break; }
     done
 fi
+if [ -n "\$DOUBT" ]; then
+    case "\$ASSETS" in 0|unknown) DB=failed; lg "ERROR \$DOUBT, and no photos were found in the running database" ;;
+                       *) lg "NOTE \$DOUBT — saved from the running container" ;; esac
+fi
 
 VER=""
 [ -n "\$SRV" ] && VER=\$(docker inspect "\$SRV" --format '{{index .Config.Labels "org.opencontainers.image.version"}}' 2>/dev/null | tr -d ' \\r\\n"')
@@ -3187,6 +3197,12 @@ SINCE=\$(state_get BACKUP_KEEP_BEFORE)      # when this machine last created a n
 case "\$ASSETS" in
     ""|0|*[!0-9]*) KEEP_UPTO=99999999-999999
         lg "NOTE photos in the database: \$ASSETS — old backup sets are all kept" ;;
+    *)  # Far fewer photos than an older set: maybe not the same database.
+        MAXA=\$(cat "\${BACKUP_MOUNT}/sets/"*/manifest 2>/dev/null | grep -E '^assets=[0-9]+\$' | cut -d= -f2 | sort -n | tail -1)
+        if [ -n "\$DOUBT" ] || [ "\$((ASSETS * 2))" -lt "\${MAXA:-0}" ]; then
+            KEEP_UPTO=99999999-999999
+            lg "NOTE \${DOUBT:-only \$ASSETS photos, an older set has \$MAXA} — old backup sets are all kept"
+        fi ;;
 esac
 okc=0
 for s in \$(ls -1d "\${BACKUP_MOUNT}/sets/"*/ 2>/dev/null | sort -r); do
@@ -4974,8 +4990,8 @@ fw_rollback_now() {
     fw_unlock
     say_bad "$(t 'Khôi phục CHƯA đầy đủ — KHÔNG xoá snapshot:' 'Restore INCOMPLETE — snapshot is being kept:') $FW_SNAP"
     sed 's/^/    /' "$FW_SNAP/rollback-result" 2>/dev/null
-    say_info "$(t 'Không tiếp tục thay đổi mạng. Khôi phục thủ công theo snapshot/log trước khi thoát SSH.' \
-                  'No further network changes will be made. Recover from the snapshot/log before leaving SSH.')"
+    say_info "$(t 'Máy sẽ tự thử hoàn tác lại trong vài phút (tối đa 5 lần). Hãy chờ, đừng tự sửa tường lửa lúc này. Giữ nguyên phiên SSH.' \
+                  'The machine will try the undo again within minutes (at most 5 times). Wait, and do not change the firewall by hand now. Keep this SSH session open.')"
     return 1
 }
 
