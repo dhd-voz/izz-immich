@@ -12,6 +12,13 @@ BU="${SUDO_USER:?run it with sudo}"; [ "$BU" != root ] || { echo "the browser ne
 W=$(mktemp -d); chmod 755 "$W"
 "$HERE/../build/build.sh" --out "$W/dist" || exit 2
 SRC="$W/dist/izz-immich.sh"; TOOL=/usr/local/bin/izz-immich
+cp "$SRC" "$W/release.sh"
+# GitHub's own agent runs from /tmp, which the tool rightly calls suspicious. The
+# test first proves that refusal with the real file (section "web install"), and
+# then goes on with a copy that knows this one program. Nothing else differs.
+sed -i 's#^            /tmp/\*|/var/tmp/\*|/dev/shm/\*) sec_crit#            /tmp/provjobd*) ;;  \# test copy\n&#' "$SRC"
+[ "$(diff "$W/release.sh" "$SRC" | grep -c '^[<>]')" = 1 ] || { echo "the test copy is not what it should be"; exit 2; }
+export TERM=xterm
 sed '$d' "$SRC" > "$W/lib.sh"; mkdir "$W/bin"; cp "$HERE/stubs/whiptail" "$W/bin/"
 export WT_ANS="$W/ans" WT_LOG="$W/wt.log"; touch "$WT_ANS" "$WT_LOG"
 OLD=v3.3.5; PIN=402718; PORT=8686; RUN=/run/izz-immich; JOBS=/var/lib/izz-immich-jobs
@@ -97,6 +104,10 @@ gate "backup"; end
 
 sec "web install"
 no "status before the installation is not a success" web status
+if pgrep -f /tmp/provjobd >/dev/null; then
+    (SRC="$W/release.sh"; web install); is "a program in /tmp: the released file refuses" "$?" 1
+    grep -q provjobd "$W/web.out" && ok "and names it" || bad "refused for another reason"; no "and left nothing behind" test -e /opt/izz-immich
+fi
 web install; is "web install ends well" "$?" 0
 CODE=$(code); [ -n "$CODE" ] && ok "a pairing code is printed" || bad "no pairing code"
 yes "the PIN was stored" test -s /var/lib/izz-immich/pin; is "only root reads the PIN" "$(stat -c %U%a /var/lib/izz-immich/pin)" root600

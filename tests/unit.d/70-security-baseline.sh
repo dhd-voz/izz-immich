@@ -16,6 +16,12 @@ echo 'udp UNCONN 0 0 0.0.0.0:5353 0.0.0.0:* users:(("firefox",pid=9,fd=1))' >> "
 o=$(sec_run 'sec_signs_json'); [ "$o" = "[]" ] && ok "a snap refresh and a browser are no signs" || bad "false alarm" "$o"
 echo 'udp UNCONN 0 0 0.0.0.0:53 0.0.0.0:* users:(("nc",pid=9,fd=1))' >> "$TT/ss.txt"; o=$(sec_run 'sec_signs_json'); has "a new fixed UDP port is a sign" "udp" "$o"
 
+sec_old() { sec_fresh; sec_base; mkdir -p "$TT/root/proc/12" "$TT/root/usr/bin"; ln -s "/usr/bin/dbus-daemon (deleted)" "$TT/root/proc/12/exe"; echo new > "$TT/root/usr/bin/dbus-daemon"; chmod 755 "$TT/root/usr/bin/dbus-daemon"; }
+sec_old; o=$(sec_run 'sec_signs_json'); [ "$o" = "[]" ] && ok "the old program of an updated package is no sign" || bad "false alarm after an update" "$o"
+sec_old; sec_fake dpkg-query 'case "$*" in *-S*) exit 1;; esac; echo "install ok installed"'; o=$(sec_run 'sec_signs_json'); has "a deleted program of no package is a sign" "(deleted)" "$o"
+sec_old; chmod 777 "$TT/root/usr/bin/dbus-daemon"; o=$(sec_run 'sec_signs_json'); has "a file anybody can change proves nothing" "(deleted)" "$o"
+sec_old; rm "$TT/root/usr/bin/dbus-daemon"; o=$(sec_run 'sec_signs_json'); has "a program that is really gone is a sign" "(deleted)" "$o"
+
 SEC_WEB='. "'"$HERE"'/../lib/50-web.sh"; web_has_tty() { true; }; plain_yes() { echo "ASK $1"; [ "$2" = "$ANSWER" ]; }; '
 sec_fresh; o=$(ANSWER=nho sec_run "$SEC_WEB"'web_review; echo "rc=$?"; sec_signs_json'); has "web review: accepted and recorded" "rc=0" "$o"; hasnt "web review: nothing is unknown afterwards" "_UNKNOWN" "$o"
 sec_fresh; o=$(ANSWER= sec_run "$SEC_WEB"'web_review; echo "rc=$?"'); has "web review: Enter records nothing" "rc=1" "$o"; [ -e "$TT/state/security-baseline" ] && bad "recorded anyway" || ok "no baseline without a yes"

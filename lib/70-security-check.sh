@@ -302,6 +302,16 @@ sec_crit() { SEC_CRIT+=("$(sec_item "$1" "$2" "$3")"); }
 sec_warn() { SEC_WARN+=("$(sec_item "$1" "$2" "$3")"); }
 sec_unk()  { SEC_UNK+=("$(sec_item "$1" "$2" "$3")"); }
 
+# After an update, services such as dbus go on with the old file until the next
+# restart of the machine; REBOOT_REQUIRED tells about that. So a deleted program
+# is no sign when a package has put a new one, which only root can change, in
+# the same place.
+sec_updated() {
+    local f="$SEC_ROOT$1"
+    [[ "$1" == /usr/* ]] && [ -f "$f" ] && [ ! -L "$f" ] && [ -z "$(find "$f" \( ! -uid 0 -o -perm /022 \) 2>/dev/null)" ] || return 1
+    sec_to dpkg-query -S "$1" >/dev/null 2>&1 || sec_to dpkg-query -S "${1#/usr}" >/dev/null 2>&1
+}
+
 # Signs that need no baseline.
 sec_scan_now() {
     SEC_CRIT=(); SEC_WARN=(); SEC_UNK=()
@@ -327,7 +337,7 @@ sec_scan_now() {
         seen=$((seen + 1)); pid="${pid%/exe}"; pid="${pid##*/}"
         case "$exe" in
             /tmp/*|/var/tmp/*|/dev/shm/*) sec_crit 'Chương trình chạy từ thư mục tạm' 'Program running from a temporary folder' "pid $pid: $exe" ;;
-            *" (deleted)") sec_warn 'Chương trình chạy từ tệp đã xoá' 'Program running from a deleted file' "pid $pid: $exe" ;;
+            *" (deleted)") sec_updated "${exe% (deleted)}" || sec_warn 'Chương trình chạy từ tệp đã xoá' 'Program running from a deleted file' "pid $pid: $exe" ;;
         esac
     done < <(find "$SEC_ROOT/proc" -maxdepth 2 -name exe -path '*/[0-9]*/exe' -printf '%p\t%l\n' 2>/dev/null)
     [ "$seen" -gt 0 ] || sec_unk 'Không xem được các tiến trình' 'Could not inspect processes' /proc
