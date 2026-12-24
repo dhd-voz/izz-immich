@@ -162,7 +162,8 @@ iss_mount_fact() {   # iss_mount_fact <app|lib|db> <path>
 iss_probe_paths() {
     local db lib k rc
     if [ -e "$STATE_FILE" ] && ! [ -r "$STATE_FILE" ]; then iss_put state_readable no; else iss_put state_readable yes; fi
-    for k in UPDATE_IN_PROGRESS UPDATE_TARGET_VERSION UPDATE_FROM_VERSION UPDATE_STAGE PENDING_WORKFLOW BACKUP_UUID FW_MODE IMMICH_SEEN_USERS BACKUP_LAST_VERIFY BACKUP_LAST_RESTORETEST; do
+    for k in UPDATE_IN_PROGRESS UPDATE_TARGET_VERSION UPDATE_FROM_VERSION UPDATE_STAGE PENDING_WORKFLOW BACKUP_UUID FW_MODE IMMICH_SEEN_USERS BACKUP_LAST_VERIFY BACKUP_LAST_RESTORETEST \
+             SETUP_STAGE SETUP_DISK SETUP_BACKUP SETUP_REMOTE; do
         iss_put "s_$k" "$(state_get "$k")"
     done
     [ "$ISS_WAS_INSTALLED" = true ] || return 0
@@ -300,17 +301,20 @@ iss_refresh_local() {
     mv -f "$WORK_DIR/packages" "$ISS_RUN_DIR/packages"
 }
 iss_refresh_updates() {
-    local m v found=false
+    local m v latest found=false
     # One major further than supported: it is shown, but gets no button.
     for ((m = ISS_MAJOR; m <= IMMICH_MAX_MAJOR + 1; m++)); do
         v=$(immich_latest_in_major "$m") || continue
         printf 'immich_%s=%s\n' "$m" "$v"; [ "$m" = "$ISS_MAJOR" ] && found=true
     done > "$WORK_DIR/updates"
-    if declare -F su_latest_version >/dev/null; then v=$(su_latest_version) || v=""
+    # su_available says nothing both for "none" and for "could not look" or "no
+    # signing key", so the newest published version is kept next to it.
+    if declare -F su_available >/dev/null; then latest=$(su_latest_version) || latest=""; v=$(su_available) || v=""
     else
-        v=$(curl -sS -o /dev/null -w '%{redirect_url}' --connect-timeout 10 --max-time 20 "${REPO_URL}/releases/latest" 2>/dev/null) || v=""
-        v="${v##*/tag/v}"
+        latest=$(curl -sS -o /dev/null -w '%{redirect_url}' --connect-timeout 10 --max-time 20 "${REPO_URL}/releases/latest" 2>/dev/null) || latest=""
+        latest="${latest##*/tag/v}"; v="$latest"
     fi
+    [[ "$latest" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && printf 'tool_latest=%s\n' "$latest" >> "$WORK_DIR/updates"
     [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && printf 'tool=%s\n' "$v" >> "$WORK_DIR/updates"
     if [ "$found" = true ]; then
         cp "$WORK_DIR/updates" "$STATE_DIR/updates.cache.new" && mv -f "$STATE_DIR/updates.cache.new" "$STATE_DIR/updates.cache" \
@@ -364,8 +368,6 @@ iss_status() {
     done
     iss_refresh
     for a in "${!API_ACTIONS[@]}"; do printf '%s %s\n' "$a" "${API_ACTIONS[$a]}"; done > "$ISS_DIR/f/actions"
-    # Without a public key the tool never updates itself, so it gets no button.
-    declare -F su_has_key >/dev/null && ! su_has_key && : > "$ISS_DIR/f/tool_no_key"
     for a in sec_patch_json sec_signs_json; do declare -F "$a" >/dev/null && : > "$ISS_DIR/f/has_$a"; done
 
     if iss_assemble > "$ISS_DIR/out" 2>"$ISS_DIR/err" && [ -s "$ISS_DIR/out" ]; then
@@ -443,6 +445,11 @@ def save(path, value):
         os.replace(path + ".new", path)
     except OSError as e:
         print(e, file=sys.stderr)
+
+
+def ver(v):
+    m = re.match(r"v?(\d+)\.(\d+)\.(\d+)(.*)$", v or "")
+    return (int(m[1]), int(m[2]), int(m[3]), not m[4]) if m else None      # a pre-release sorts before the release
 
 
 issues = []
@@ -705,15 +712,11 @@ if installed:
         target = fact("s_UPDATE_TARGET_VERSION") or "?"
         issue("UPDATE_UNVERIFIED", "warning" if immich == "ok" else "critical", "immich", T("Cập nhật chưa xác minh được", "The update is not verified"),
               T(f"Lần cập nhật lên {target} chưa xong.", f"The update to {target} has not finished."),
-              T("Database có thể đã chuyển sang bản mới, nên đừng đổi về bản cũ. Hãy sửa trên bản mới.",
-                "The database may already be converted, so do not switch back. Repair the new version."),
+              T("Database có thể vẫn đang chuyển sang bản mới. Đừng khởi động lại và đừng đổi về bản cũ.",
+                "The database may still be converting. Do not restart, and do not switch back."),
               [ev("Từ", "From", fact("s_UPDATE_FROM_VERSION") or "?"), ev("Lên", "To", target), ev("Bước dừng lại", "Stopped at", fact("s_UPDATE_STAGE") or "?")],
-              act("immich.repair", f"Sửa trên bản {target}", f"Repair on {target}"), tech=tech)
-
-
-def ver(v):
-    m = re.match(r"v?(\d+)\.(\d+)\.(\d+)(.*)$", v or "")
-    return (int(m[1]), int(m[2]), int(m[3]), not m[4]) if m else None      # a pre-release sorts before the release
+              # Not a repair: the database may still be converting. This only checks.
+              act("immich.update", f"Xác minh bản {target}", f"Verify {target}", version=target) if ver(target) else None, tech=tech)
 
 
 cache_path = f"{STATE}/updates.cache"
@@ -839,7 +842,9 @@ def walk(dev, tops, model, usb):
                else "system" if on_system else "data" if top & set(datad) else "free")
         ok_for = []
         if fs in ("ext4", "xfs", "btrfs"):
-            ok_for = {"backup": ["backup"], "free": ["data"] + (["backup"] if uuid in bk_ok else [])}.get(use, ["data"])
+            ok_for = {"backup": ["backup"], "free": ["data"] + (["backup"] if uuid in bk_ok else []), "data": ["data"],
+                      # "/" stands for the choice "system". Its other partitions are never offered.
+                      "system": ["data"] if "/" in mounts else []}[use]
         old = next((d for d in disks if d["uuid"] == uuid), None)
         if not old:
             disks.append({"uuid": uuid, "label": dev.get("label") or (model + (" (USB)" if usb else "")).strip() or dev.get("name") or "", "size_gb": whole(dev.get("size")),
@@ -1035,7 +1040,7 @@ RANK = {"critical": 0, "warning": 1, "info": 2}
 for i in issues:
     i["blocked_by"] = list(dict.fromkeys(ancestors(i["code"]) + [c for c in i["blocked_by"] if c in present and c != i["code"]]))
     # Starting Immich over missing data makes PostgreSQL create an empty database.
-    if i["action"] and i["action"]["id"] in ("immich.start", "immich.repair") and present & {*DATA, "DB_LOOKS_EMPTY"}:
+    if i["action"] and i["action"]["id"] in ("immich.start", "immich.repair", "immich.update") and present & {*DATA, "DB_LOOKS_EMPTY"}:
         i["action"], i["guide"] = None, guide("Đừng khởi động lúc này. Sửa mục dữ liệu ở trên trước.", "Do not start it now. Fix the data problem above first.")
 rank = {}
 for i in issues:            # a cause is at least as urgent as what it causes
@@ -1154,6 +1159,9 @@ apt = pkv.get("apt") == "yes"
 groups = {"docker": ("docker-ce", "docker.io"), "tailscale": ("tailscale",)}
 rest = [x for x in inst if not any(x[0] in g for g in groups.values())]
 waiting = T(f"{len(rest)} bản vá", f"{len(rest)} patches")["en" if LANG == "en" else "vi"]
+if installed and fact("s_UPDATE_IN_PROGRESS") == "1" and ver(fact("s_UPDATE_TARGET_VERSION")):
+    # The unfinished target is the only version that may be asked for now.
+    up_immich.update(available=fact("s_UPDATE_TARGET_VERSION"), action="immich.update" if "immich.update" in ACTIONS else None)
 updates = [up_immich, {"id": "ubuntu", "current": osr.get("VERSION_ID", "").strip('"'), "available": waiting if rest else None, "checked": apt,
                        "security": any("-security" in x[2] for x in rest), "action": None}]
 for g, names_ in groups.items():
@@ -1161,10 +1169,10 @@ for g, names_ in groups.items():
     # Not installed: nothing to check, so current is null and checked is true.
     updates.append({"id": g, "current": pkv.get(g) or None, "available": new[1] if new else None, "checked": shutil.which(g) is None or (apt and bool(pkv.get(g))),
                     "security": bool(new) and "-security" in new[2], "action": None})
-tool_new = newest.get("tool")
+tool_new, latest = newest.get("tool"), newest.get("tool_latest")
 tool_up = bool(ver(tool_new)) and ver(tool_new) > ver(TOOL)
-updates.append({"id": "tool", "current": TOOL, "available": tool_new if tool_up else None, "checked": cache_ok and bool(tool_new), "security": False,
-                "action": "tool.update" if tool_up and "tool.update" in ACTIONS and fact("tool_no_key") is None else None})
+updates.append({"id": "tool", "current": TOOL, "available": tool_new if tool_up else None, "checked": cache_ok and bool(ver(latest)) and (tool_up or ver(latest) <= ver(TOOL)), "security": False,
+                "action": "tool.update" if tool_up and "tool.update" in ACTIONS else None})
 
 ip = fact("lan_ip")
 
@@ -1189,7 +1197,8 @@ for tool in ("beszel", "dockhand"):
             links.append({"id": tool, "url": address(int(m[2]), not re.match(r"127\.|\[::1\]", m[1]))})
             break
 
-wf = fact("s_PENDING_WORKFLOW")
+stage = fact("s_SETUP_STAGE")
+wf = fact("s_PENDING_WORKFLOW") or ("setup" if stage else None)
 out = {
     "schema": 1, "measured_at": NOW, "tool_version": TOOL, "installed": installed, "overall": overall,
     "host": {"name": socket.gethostname(), "os": re.sub(r"^(\S+ \d+\.\d+).*", r"\1", osr.get("PRETTY_NAME", "").strip('"')), "cpus": os.cpu_count(),
@@ -1204,7 +1213,8 @@ out = {
                "sets": [{"id": s["id"], "at": set_time(s), "version": s.get("immich_version") if s.get("immich_version") != "unknown" else None, "assets": num(s.get("assets")),
                          "state": "ok" if s in good else "partial" if s.get("db") == "ok" else "failed"} for s in sets if not (busy and s is sets[0] and "db" not in s)]},
     "updates": updates, "issues": issues, "links": links, "disks": disks,
-    "pending": {"workflow": wf, "needs_reboot": fact("gpu_type") == "NVIDIA" and fact("gpu_ready") != "true"} if wf else None,
+    "pending": {"workflow": wf, "needs_reboot": stage == "reboot" or (fact("gpu_type") == "NVIDIA" and fact("gpu_ready") != "true"),
+                **{k: fact("s_" + k) or None for k in ("SETUP_DISK", "SETUP_BACKUP", "SETUP_REMOTE")}} if wf else None,
 }
 sys.stdout.buffer.write(json.dumps(out, ensure_ascii=False, separators=(",", ":")).encode("utf-8", "replace"))
 ISS_PY_END

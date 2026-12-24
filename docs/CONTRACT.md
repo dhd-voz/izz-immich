@@ -48,7 +48,9 @@ Text shown to people is always `{"vi": "...", "en": "..."}` (written **T** below
 `immich.admin_exists`: `false` on a new installation without an administrator, `null` when it could not be measured. A new installation is not `DB_LOOKS_EMPTY`; in doubt (photo files on disk, a backup that may hold photos, accounts seen earlier) the issue is reported.
 `backup.last_verify_at`, `backup.last_restoretest_at`: epoch or `null`, from the state keys `BACKUP_LAST_VERIFY` and `BACKUP_LAST_RESTORETEST`.
 `updates` always has the five entries. `available:null` means no newer version, but only when `checked` is `true`; `checked:false` means it could not be measured. `current:null` with `checked:true`: not installed. `action:null`: shown, no button (for example an Immich major this tool does not support yet). For `ubuntu`, `available` is a phrase in the tool's language ("4 bản vá").
-`pending`: `null` or `{"workflow":"setup|repair|migrate","needs_reboot":true}`.
+`pending`: `null` or `{"workflow":"setup|repair|migrate","needs_reboot":true,"SETUP_DISK":"","SETUP_BACKUP":"","SETUP_REMOTE":""}`; the last three are the saved answers of an unfinished setup, or `null`.
+`disks`: on the system disk only the `/` entry has `ok_for:["data"]` (the choice `system`); its other partitions have none.
+While an update is unverified, `updates[immich].available` is its target and `UPDATE_UNVERIFIED` offers `immich.update` with that version, which only verifies.
 A value that could not be measured is `null`, never 0. `overall` is `unknown` when Docker or Immich state could not be measured.
 
 **Issue**

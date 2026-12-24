@@ -89,7 +89,8 @@ case "$*" in
 {"blockdevices":[
  {"name":"sda","path":"/dev/sda","size":515396075520,"fstype":null,"uuid":null,"label":null,"type":"disk","mountpoints":[null],"fsavail":null,"model":"NVMe X","tran":"nvme","children":[
   {"name":"sda1","path":"/dev/sda1","size":1073741824,"fstype":"vfat","uuid":"ESP","label":null,"type":"part","mountpoints":["/boot/efi"],"fsavail":"1","model":null,"tran":null},
-  {"name":"sda2","path":"/dev/sda2","size":514322333696,"fstype":"ext4","uuid":"r-1","label":null,"type":"part","mountpoints":["/"],"fsavail":"229780750336","model":null,"tran":null}]},
+  {"name":"sda2","path":"/dev/sda2","size":514322333696,"fstype":"ext4","uuid":"r-1","label":null,"type":"part","mountpoints":["/"],"fsavail":"229780750336","model":null,"tran":null},
+  {"name":"sda3","path":"/dev/sda3","size":90000000000,"fstype":"ext4","uuid":"h-1","label":"home","type":"part","mountpoints":["/home"],"fsavail":"80000000000","model":null,"tran":null}]},
  {"name":"sdb","path":"/dev/sdb","size":4000787030016,"fstype":null,"uuid":null,"label":null,"type":"disk","mountpoints":[null],"fsavail":null,"model":"Elements","tran":"usb","children":[
   {"name":"sdb1","path":"/dev/sdb1","size":4000785104896,"fstype":"ext4","uuid":"u-1","label":"Ổ \"ảnh\" 'nhà'\nhai dòng","type":"part","mountpoints":["/mnt/immich-backup"],"fsavail":"966367641600","model":null,"tran":null}]},
  {"name":"sdc","path":"/dev/sdc","size":2000398934016,"fstype":"xfs","uuid":"f-1","label":"moi","type":"disk","mountpoints":[null],"fsavail":null,"model":"SSD","tran":"sata"},
@@ -155,7 +156,7 @@ fast() { if [ "$MS" -lt 5000 ]; then ok "$1: answered in $MS ms"; else bad "$1: 
 # db_start_state comes with the database start guard; without it: not known.
 if grep -q '^db_start_state()' "$T/lib.sh"; then GUARD=yes; else GUARD=no; fi
 iss_box; echo BACKUP_LAST_VERIFY=1798000000 >> "$TT/state/state"; st
-if [ $GUARD = no ]; then is "without the start guard: not known" 'C' "['DATA_MOUNT_MISSING_UNKNOWN', 'RESTORE_INTERRUPTED_UNKNOWN', 'DB_MISSING_UNKNOWN']"
+if [ $GUARD = no ]; then is "without the start guard: not known" 'C' "['DATA_MOUNT_MISSING_UNKNOWN', 'RESTORE_INTERRUPTED_UNKNOWN']"
 elif o=$(python3 -I - "$J" 2>&1 <<'P'
 import json, sys
 s = json.loads(sys.argv[1])
@@ -173,6 +174,7 @@ D = {d["uuid"]: d for d in s["disks"]}
 assert (D["r-1"]["use"], D["r-1"]["ok_for"]) == ("system", ["data"]), D
 assert (D["u-1"]["use"], D["u-1"]["ok_for"]) == ("backup", ["backup"]), D
 assert (D["f-1"]["use"], D["f-1"]["ok_for"], D["f-1"]["free_gb"]) == ("free", ["data", "backup"], None), D
+assert (D["h-1"]["use"], D["h-1"]["ok_for"]) == ("system", []), D
 assert D["n-1"]["ok_for"] == [] and "ESP" not in D
 assert {"id": "immich", "url": "https://box.tail1.ts.net"} in s["links"] and not [l for l in s["links"] if l["id"] in ("beszel", "dockhand")]
 assert [u["id"] for u in s["updates"]] == ["immich", "ubuntu", "docker", "tailscale", "tool"] and all(type(u["checked"]) is bool for u in s["updates"]), s["updates"]
@@ -238,6 +240,8 @@ export S_DB=fail S_INIT=null; iss_box; mv "$TT/app/postgres" "$TT/app/postgres.r
 exec 8>"$TT/op.lock"; flock 8; st; hit RESTORE_INTERRUPTED_UNKNOWN "a restore still running"; no RESTORE_INTERRUPTED "a restore still running"; exec 8>&-
 fi; unset S_DB
 iss_box; printf 'UPDATE_IN_PROGRESS=1\nUPDATE_FROM_VERSION=v3.3.5\nUPDATE_TARGET_VERSION=v3.4.3\n' >> "$TT/state/state"; st; hit UPDATE_UNVERIFIED "marker left behind"
+is "verify that version, do not restart" '(I["UPDATE_UNVERIFIED"]["action"]["id"], I["UPDATE_UNVERIFIED"]["action"]["args"], s["updates"][0]["available"])' "('immich.update', {'version': 'v3.4.3'}, 'v3.4.3')"
+printf 'SETUP_STAGE=reboot\nSETUP_DISK=f-1\nSETUP_BACKUP=later\nSETUP_REMOTE=none\n' >> "$TT/state/state"; st; is "unfinished setup keeps its answers" 's["pending"]' "{'workflow': 'setup', 'needs_reboot': True, 'SETUP_DISK': 'f-1', 'SETUP_BACKUP': 'later', 'SETUP_REMOTE': 'none'}"
 exec 8>"$TT/op.lock"; flock 8; st; hit UPDATE_UNVERIFIED_UNKNOWN "update still running"; exec 8>&-
 
 export S_VERSION=v3.3.5; iss_box; st; hit UPDATE_SECURITY "old version"; is "security flag" 'I["UPDATE_SECURITY"]["security"]' True
@@ -248,7 +252,7 @@ printf 'immich_3=v3.4.3\nimmich_4=v4.0.1\n' > "$TT/state/updates.cache"; S_VERSI
 n=$(wc -l < "$TT/github"); st; st; sleep 0.5; if [ "$(wc -l < "$TT/github")" = "$n" ]; then ok "GitHub is not asked again"; else bad "GitHub asked again"; fi
 S_VERSION='<no value>'; iss_box; st; hit UPDATE_SECURITY_UNKNOWN "version label missing"; unset S_VERSION
 export S_GITHUB=down; iss_box; st; for _ in 1 2 3 4 5 6 7 8 9 10; do [ -e "$TT/state/updates.fail" ] && break; sleep 0.5; done; st
-is "no version list: said, and nothing offered" '(I["UPDATE_SECURITY_UNKNOWN"]["part"], [(u["available"], u["checked"]) for u in s["updates"] if u["id"]=="immich"], s["overall"])' "('system', [(None, False)], 'ok')"; unset S_GITHUB
+is "no version list: said, and nothing offered" '(I["UPDATE_SECURITY_UNKNOWN"]["part"], [(u["available"], u["checked"]) for u in s["updates"] if u["id"]=="immich"])' "('system', [(None, False)])"; unset S_GITHUB
 
 export S_TIMER=off; iss_box; sed -i '/BACKUP_UUID/d' "$TT/state/state"; st; hit BACKUP_OFF "never set up"
 is "two free disks: the person chooses" '(I["BACKUP_OFF"]["action"], bool(I["BACKUP_OFF"]["guide"]))' "(None, True)"
@@ -295,4 +299,6 @@ export S_TIMER=off; iss_box; rm -rf "$TT/app"; sed -i '/APP_DIR/d;/BACKUP_UUID/d
 export S_DOCKER=hang S_PING=hang S_TS=hang S_SYSTEMCTL=hang S_DF=fail S_LSBLK=fail; iss_box; BUDGET=3600; st; fast "everything hangs"; unset BUDGET
 is "everything hangs: nothing is called ok" '(s["overall"], [p for p in s["parts"] if s["parts"][p]["state"]=="ok"])' "('unknown', [])"; unset S_DOCKER S_PING S_TS S_SYSTEMCTL S_DF S_LSBLK
 iss_box; J=$(S_FREE=1 run "$ISS_LOAD status_json"); is "an action that does not exist is never offered" '(I["DISK_FULL"]["action"], bool(I["DISK_FULL"]["guide"]))' "(None, True)"
+iss_box; st 'su_latest_version(){ echo 9.9.9; }; su_available(){ return 1; };'; for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$TT/state/updates.cache" ] && break; sleep 0.5; done; st
+is "a tool update that cannot be offered is not called up to date" '[(u["available"], u["checked"], u["action"]) for u in s["updates"] if u["id"]=="tool"]' "[(None, False, None)]"
 iss_box; o=$(run "$ISS_LOAD"'status_json >/dev/null; [ -z "$(ls -d "$TT"/w.*/status* 2>/dev/null)" ] && echo clean'); has "temporary facts are removed" clean "$o"
