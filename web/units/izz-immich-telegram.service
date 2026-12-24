@@ -1,0 +1,64 @@
+# The Telegram bot. It only looks: it reads the measurements, the history and the
+# results of jobs, and connects outwards to api.telegram.org. Installed with the
+# control panel, but it runs only after: sudo izz-immich telegram setup
+[Unit]
+Description=izz-immich Telegram bot (read only)
+After=network-online.target izz-immich-collector.service
+Wants=network-online.target
+ConditionPathExists=/var/lib/izz-immich/telegram-token
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+User=izz-tele
+# The group may read status.json, the history and job results. The helper checks
+# the user of whoever connects, and this unit has no Unix sockets at all.
+Group=izz-web
+# The token file is root's; only this process gets a copy.
+LoadCredential=telegram-token:/var/lib/izz-immich/telegram-token
+ExecStart=/usr/bin/python3 -I /opt/izz-immich/web/telegram_bot.py run
+Restart=always
+RestartSec=15
+StateDirectory=izz-immich-telegram
+StateDirectoryMode=0700
+UMask=0077
+MemoryMax=128M
+TasksMax=16
+
+# No AF_UNIX: docker.sock, helper.sock, tailscaled and D-Bus are out of reach.
+RestrictAddressFamilies=AF_INET AF_INET6
+# Nothing on this machine except the name service of systemd-resolved.
+IPAddressDeny=localhost
+IPAddressAllow=127.0.0.53 127.0.0.54
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+InaccessiblePaths=-/run/docker.sock -/run/dbus -/run/tailscale -/var/lib/izz-immich-web
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateUsers=yes
+PrivateIPC=yes
+ProtectProc=invisible
+ProcSubset=pid
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RemoveIPC=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

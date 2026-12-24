@@ -8080,6 +8080,7 @@ main() {
     case "${1:-}" in
         api) shift; api_main "$@"; exit $? ;;
         web) shift; web_main "$@"; exit $? ;;
+        telegram) shift; tele_main "$@"; exit $? ;;
         --version) echo "$VERSION"; exit 0 ;;
     esac
     exec < /dev/tty

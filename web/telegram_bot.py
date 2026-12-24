@@ -16,6 +16,7 @@ version numbers. No text of the status document is ever passed on.
     telegram_bot.py people | unpair N | set KEY VALUE
     telegram_bot.py test             asks the service to send a test message
     telegram_bot.py status [en]      in words, 0 only when it works
+    telegram_bot.py settings | bot-name
     telegram_bot.py state-json       for `izz-immich api status`
 """
 import argparse
@@ -831,7 +832,7 @@ class Bot:
             out.append(L(lang, "Khôi phục thử gần nhất: ", "Last restore test: ") + clock(b["last_restoretest_at"], lang, now))
         nights = [n["state"] for n in history.history_payload(self.p.history, 7, now)["nights"]]
         good = nights.count("ok")
-        out.append(L(lang, "7 ngày qua: ", "Past 7 days: ") + (L(lang, f"{good} ngày có bản tốt", f"good backups on {good}") if nights else dunno))
+        out.append(L(lang, "7 ngày qua: ", "Past 7 days: ") + (L(lang, f"{good} ngày có bản tốt", f"good backups on {good}" + (" day" if good == 1 else " days")) if nights else dunno))
         for i in self.problems({**doc, "issues": [i for i in doc["issues"] if i["part"] == "backup"]})[0]:
             out.append(f"• {collector.SENTENCES[i][lang == 'en']}")
         return "\n".join(out) + self.stamp(lang, doc)
@@ -1091,7 +1092,7 @@ def read_token(path):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description="izz-immich Telegram bot")
-    p.add_argument("what", choices=("run", "check-token", "code", "wait", "people", "unpair", "set", "test", "status", "state-json"))
+    p.add_argument("what", choices=("run", "check-token", "code", "wait", "people", "unpair", "set", "test", "status", "state-json", "settings", "bot-name"))
     p.add_argument("args", nargs="*")
     for f in dataclasses.fields(Paths):
         p.add_argument("--" + f.name, default=f.default)
@@ -1150,6 +1151,11 @@ def main(argv=None):
         return 0 if done.get("id") == nonce and done["sent"] >= len(store.people()) and not done["failed"] else 1
     elif a.what == "status":
         return print_status(store, "en" if a.args == ["en"] else "vi")
+    elif a.what == "settings":
+        for k, v in store.settings().items():
+            print(f"{k}={v}")
+    elif a.what == "bot-name":
+        print(store.settings()["bot"])
     else:
         print(json.dumps(public_state(store)))
     return 0
