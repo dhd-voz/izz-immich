@@ -1157,7 +1157,7 @@ flow_setup_gpu() {
             ensure_docker_running >>"$LOG_FILE" 2>&1 || { flow_err DOCKER_DOWN "Docker không chạy lại sau khi cài driver." "Docker did not start again after the driver installation."; return 2; }
             flow_err GPU_DRIVER "Không cài được driver NVIDIA." "The NVIDIA driver could not be installed."; return 1
         fi
-        if nvidia-smi >/dev/null 2>&1 && ! cmd_has '^nouveau ' lsmod; then
+        if quick 20 nvidia-smi >/dev/null 2>&1 && ! cmd_has '^nouveau ' lsmod; then
             GPU_READY=true
         else
             # MODE=adopt: if the user resumes in the terminal menu instead, it
@@ -1240,7 +1240,7 @@ flow_nested() {   # flow_nested <function>
     done
     return "${PIPESTATUS[0]}"
 }
-flow_ts_connected() { local ip; ip=$(tailscale ip -4 2>/dev/null) || return 1; [[ "$ip" =~ ^100\. ]]; }
+flow_ts_connected() { local ip; ip=$(quick 5 tailscale ip -4 2>/dev/null) || return 1; [[ "$ip" =~ ^100\. ]]; }
 flow_setup_remote() {
     if ! command -v tailscale >/dev/null 2>&1; then
         flow_install_tailscale >>"$LOG_FILE" 2>&1 || log "Tailscale installation reported an error"

@@ -436,7 +436,7 @@ lan_ip() {
 immich_tailscale_url() {
     local port="$1" u a
     [ "$TS_OK" = true ] || return 1
-    u=$(tailscale serve status 2>/dev/null | awk -v a="http://127.0.0.1:$port" -v b="http://localhost:$port" '
+    u=$(quick 5 tailscale serve status 2>/dev/null | awk -v a="http://127.0.0.1:$port" -v b="http://localhost:$port" '
         /^https:\/\// { u=$1; next }
         !done && index($0, "|-- / proxy ") == 1 && ($NF == a || $NF == b) { print u; done=1 }')
     if [ -z "$u" ] && [ -n "$TS_HOST" ]; then
@@ -663,7 +663,7 @@ parent_disks() {
 # the "Self" block first and tolerates whitespace.
 get_ts_hostname() {
     local j
-    j=$(tailscale status --json 2>/dev/null) || return 1
+    j=$(quick 5 tailscale status --json 2>/dev/null) || return 1
     if command -v jq >/dev/null 2>&1; then
         printf '%s' "$j" | jq -r '.Self.DNSName // ""' 2>/dev/null | sed 's/\.$//'
         return 0
@@ -691,34 +691,50 @@ data_paths() {
 # =============================================================================
 #  HARDWARE
 # =============================================================================
+# quick <seconds> <program> [args]: 124 or 137 when it does not answer in time. A dead
+# driver or a stuck daemon must not freeze the menu, or the measurement for the
+# page. A shell function of that name (lib/10-issues.sh) brings its own limit.
+quick() {
+    local secs="$1"; shift
+    if declare -F "$1" >/dev/null; then "$@"; else timeout -k 2 "$secs" "$@"; fi
+}
+
 scan_hardware() {
     CPU_CORES=$(nproc 2>/dev/null) || CPU_CORES=1
     RAM_GB=$(free -g 2>/dev/null | awk '/^Mem:/{print $2}'); RAM_GB="${RAM_GB:-?}"
 
+    local pci ts_rc
+    pci=$(quick 4 lspci 2>/dev/null)
     GPU_TYPE="NONE"
     HAS_GPU="$(t 'Không có / CPU' 'None / CPU')"
-    if lspci 2>/dev/null | grep -i "vga\|3d" | grep -iq nvidia; then
+    if grep -i "vga\|3d" <<< "$pci" | grep -iq nvidia; then
         GPU_TYPE="NVIDIA"; HAS_GPU="NVIDIA (CUDA & NVENC)"
-    elif lspci 2>/dev/null | grep -i "vga\|3d\|display" | grep -iq intel; then
+    elif grep -i "vga\|3d\|display" <<< "$pci" | grep -iq intel; then
         GPU_TYPE="INTEL";  HAS_GPU="Intel (QuickSync & OpenVINO)"
-    elif lspci 2>/dev/null | grep -i "vga\|3d\|display" | grep -iqE "amd|ati|radeon"; then
+    elif grep -i "vga\|3d\|display" <<< "$pci" | grep -iqE "amd|ati|radeon"; then
         GPU_TYPE="AMD";    HAS_GPU="AMD (VAAPI)"
     fi
 
     # Exclude loop devices: snap images always report ROTA=0.
-    HAS_SSD=$(lsblk -d -n -o NAME,ROTA 2>/dev/null | grep -v '^loop' \
+    HAS_SSD=$(quick 4 lsblk -d -n -o NAME,ROTA 2>/dev/null | grep -v '^loop' \
               | awk '$2==0{f=1} END{print (f?"SSD":"HDD")}')
 
     # Tailscale in three layers: binary, assigned IP, interface present.
-    TS_IP=""; TS_OK=false; TS_HOST=""
+    TS_IP=""; TS_OK=false; TS_HOST=""; ts_rc=0
     if command -v tailscale >/dev/null 2>&1; then
-        TS_IP=$(timeout 5 tailscale ip -4 2>/dev/null | head -1)
+        TS_IP=$(quick 5 tailscale ip -4 2>/dev/null); ts_rc=$?
+        TS_IP="${TS_IP%%$'\n'*}"
         if [ -n "$TS_IP" ] && ip link show tailscale0 >/dev/null 2>&1; then
             TS_OK=true
             TS_HOST=$(get_ts_hostname)
         fi
     fi
-    [ "$TS_OK" = true ] || TS_IP="$(t 'Chưa kết nối' 'Not connected')"
+    if [ "$TS_OK" != true ]; then
+        case "$ts_rc" in
+            124|137) TS_IP="$(t 'Không rõ, Tailscale không trả lời' 'Unknown, Tailscale does not answer')" ;;
+            *)       TS_IP="$(t 'Chưa kết nối' 'Not connected')" ;;
+        esac
+    fi
 
     APP_DIR=$(state_get APP_DIR); APP_DIR="${APP_DIR:-$DEFAULT_APP_DIR}"
     IMMICH_INSTALLED=false
@@ -726,7 +742,7 @@ scan_hardware() {
 
     GPU_READY=false
     case "$GPU_TYPE" in
-        NVIDIA) command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi >/dev/null 2>&1 && GPU_READY=true ;;
+        NVIDIA) command -v nvidia-smi >/dev/null 2>&1 && quick 10 nvidia-smi >/dev/null 2>&1 && GPU_READY=true ;;
         INTEL|AMD) [ -d /dev/dri ] && GPU_READY=true ;;
     esac
 }
@@ -967,7 +983,7 @@ health_snapshot() {
         fi
     fi
 
-    [ "$TS_OK" = true ] && H_SERVE=$(tailscale serve status 2>/dev/null | count_matches "^https://")
+    [ "$TS_OK" = true ] && H_SERVE=$(quick 5 tailscale serve status 2>/dev/null | count_matches "^https://")
 
     # ---- Things the user should do ----------------------------------------
     local pw rv_now; pw=$(state_get PENDING_WORKFLOW)
@@ -1357,8 +1373,8 @@ never had photos")" 19 78 "" 3>&1 1>&2 2>&3) || return 1
 
 verify_nvidia() {
     command -v nvidia-smi >/dev/null 2>&1 || { say_bad "$(t 'Chưa có nvidia-smi (chưa khởi động lại?)' 'nvidia-smi missing (not rebooted?)')"; return 1; }
-    nvidia-smi >/dev/null 2>&1 || { say_bad "$(t 'nvidia-smi lỗi' 'nvidia-smi failed')"; return 1; }
-    say_ok "Driver: $(nvidia-smi --query-gpu=name,driver_version --format=csv,noheader 2>/dev/null | head -1)"
+    quick 20 nvidia-smi >/dev/null 2>&1 || { say_bad "$(t 'nvidia-smi lỗi' 'nvidia-smi failed')"; return 1; }
+    say_ok "Driver: $(quick 20 nvidia-smi --query-gpu=name,driver_version --format=csv,noheader 2>/dev/null | head -1)"
     if cmd_has '^nouveau ' lsmod; then
         say_bad "$(t 'nouveau vẫn nạp — cần khởi động lại' 'nouveau still loaded — reboot required')"; return 1
     fi
@@ -4371,7 +4387,7 @@ Enable MagicDNS + HTTPS Certificates at:
         "5" "➖ $(t 'Gỡ một dịch vụ' 'Unpublish a service')" 3>&1 1>&2 2>&3) || return
     case "$c" in
       1) clear; banner "$(t 'DỊCH VỤ ĐÃ MỞ' 'PUBLISHED SERVICES')"
-         tailscale serve status 2>/dev/null || say_info "$(t 'Chưa có' 'None')"
+         quick 10 tailscale serve status 2>/dev/null || say_info "$(t 'Chưa có' 'None')"
          pause_return ;;
       2) local svc hp code
          svc=$(whiptail --backtitle "$BACKTITLE" --inputbox "$(t 'Cổng dịch vụ trên máy (ví dụ 8888):' 'Local service port (e.g. 8888):')" 10 70 "" 3>&1 1>&2 2>&3) || return
@@ -4386,7 +4402,7 @@ Enable MagicDNS + HTTPS Certificates at:
             fi
          done
          [ "$svc" = "$hp" ] && { msg "$(t 'Hai cổng trùng nhau — không hợp lệ' 'The two ports are identical — invalid')" 9 68; return; }
-         local existing; existing=$(serve_https_target "$hp")
+         local existing; existing=$(serve_https_target "$hp") || { msg "$(t 'Không rõ Tailscale đang mở những gì, vì nó không trả lời. Chưa thay đổi gì.' 'It is not known what Tailscale publishes: it does not answer. Nothing was changed.')" 9 72; return; }
          if [ -n "$existing" ] && [ "$existing" != "http://127.0.0.1:${svc}" ] && [ "$existing" != "http://localhost:${svc}" ]; then
              msg "$(t "HTTPS :$hp đang thuộc dịch vụ khác: $existing\nizz-immich sẽ không ghi đè." \
                        "HTTPS :$hp already belongs to another service: $existing\nizz-immich will not overwrite it.")" 10 74
@@ -4411,13 +4427,13 @@ Enable MagicDNS + HTTPS Certificates at:
             else
                 printf "  ❌ ---  %s  ← %s\n" "$base" "$(t 'không kết nối được' 'no connection')"
             fi
-         done < <(tailscale serve status 2>/dev/null | grep -oE "https://[^ ]+" | sort -u)
+         done < <(quick 10 tailscale serve status 2>/dev/null | grep -oE "https://[^ ]+" | sort -u)
          echo ""
          say_info "$(t 'Mã HTTP chưa chắc trang hiển thị đúng — hãy mở thử trên trình duyệt.' \
                        'An HTTP code does not prove the page renders — open it in a browser.')"
          pause_return ;;
       4) clear
-         local port root_target; port=$(get_current_port "$APP_DIR"); root_target=$(serve_root_target)
+         local port root_target; port=$(get_current_port "$APP_DIR"); root_target=$(serve_root_target) || { msg "$(t 'Không rõ Tailscale đang mở những gì, vì nó không trả lời. Chưa thay đổi gì.' 'It is not known what Tailscale publishes: it does not answer. Nothing was changed.')" 9 72; return; }
          if [ -n "$root_target" ] && [ "$root_target" != "http://127.0.0.1:${port}" ]; then
              msg "$(t "Đường dẫn gốc :443 đang thuộc DỊCH VỤ KHÁC:\n  $root_target\n\nizz-immich sẽ không ghi đè. Hãy gỡ/chuyển mapping đó trước." \
                        "Root :443 already belongs to ANOTHER service:\n  $root_target\n\nizz-immich will not overwrite it. Remove/move that mapping first.")" 13 76
@@ -4751,8 +4767,8 @@ fi
 
 if [ "\$(cat "\$SNAP/serve-added" 2>/dev/null)" = yes ]; then
     # A second run after a power cut finds nothing to switch off: that is fine.
-    if tailscale serve --https=443 off >/dev/null 2>&1 \
-       || { st=\$(tailscale serve status 2>/dev/null) && ! grep -qE '^https://[^ :/]+(:443)?([ /]|\$)' <<< "\$st"; }; then
+    if timeout -k 5 30 tailscale serve --https=443 off >/dev/null 2>&1 \
+       || { st=\$(timeout -k 5 10 tailscale serve status 2>/dev/null) && ! grep -qE '^https://[^ :/]+(:443)?([ /]|\$)' <<< "\$st"; }; then
         mark serve ok
     else mark serve failed; fi
 else
@@ -4953,7 +4969,9 @@ fw_verify_restored() {
     systemctl is-active --quiet izz-immich-firewall-sync.timer 2>/dev/null && ok=false
     [ ! -e "$FW_SYNC_TIMER" ] && [ ! -e "$FW_SYNC_SERVICE" ] && [ ! -e "$FW_SYNC_SCRIPT" ] || ok=false
     cmp -s "$FW_SNAP/compose.yml" "${APP_DIR}/docker-compose.yml" || ok=false
-    if [ "$(cat "$FW_SNAP/serve-added" 2>/dev/null)" = yes ] && [ -n "$(serve_root_target)" ]; then ok=false; fi
+    if [ "$(cat "$FW_SNAP/serve-added" 2>/dev/null)" = yes ]; then
+        local left; left=$(serve_root_target) && [ -z "$left" ] || ok=false
+    fi
     [ "$ok" = true ]
 }
 
@@ -5318,7 +5336,7 @@ STOPPED. Manage/remove those foreign rules with the tool that owns them first.")
         return
     fi
 
-    target=$(serve_root_target)
+    target=$(serve_root_target) || { msg "$(t 'Không rõ Tailscale đang mở những gì, vì nó không trả lời. Chưa thay đổi gì.' 'It is not known what Tailscale publishes: it does not answer. Nothing was changed.')" 9 72; return 1; }
     if [ -n "$target" ] && [ "$target" != "http://127.0.0.1:${port}" ]; then
         msg "$(t "Tailscale Serve ở đường dẫn gốc đang trỏ tới DỊCH VỤ KHÁC:
   $target
@@ -5416,8 +5434,13 @@ Continue?")" 24 80 || return
 
     if [ "$failed" = false ]; then
         if [ -z "$target" ]; then
-            if tailscale serve --bg "$port" >>"$LOG_FILE" 2>&1; then echo yes > "$FW_SNAP/serve-added"
-            else failed=true; why="tailscale serve"; fi
+            # Without HTTPS in the tailnet it waits for a click nobody is told about.
+            if quick 60 tailscale serve --bg "$port" >>"$LOG_FILE" 2>&1; then echo yes > "$FW_SNAP/serve-added"
+            else
+                failed=true; why="tailscale serve"
+                # Cut off, yet it may have taken effect: then the way back must remove it.
+                [ "$(serve_root_target)" = "http://127.0.0.1:${port}" ] && echo yes > "$FW_SNAP/serve-added"
+            fi
         fi
         sleep 3
         if [ "$failed" = false ]; then
@@ -5478,7 +5501,7 @@ module_security() {
          echo ""
          ufw_status verbose || say_info "$(t 'Chưa cài ufw' 'ufw not installed')"
          echo ""
-         tailscale serve status 2>/dev/null
+         quick 10 tailscale serve status 2>/dev/null
          echo ""
          echo "$(t 'Chế độ mạng' 'Network mode'): $(fw_mode_label)"
          [ -s "$FW_DEADMAN_LAST" ] && [ "$(deadman_last result)" = ok ] && say_info "$(fw_undone_text)"
@@ -6292,12 +6315,12 @@ report_body() {
     echo "generated: $(date '+%F %T')"
     echo "=== SYSTEM ==="; lsb_release -ds 2>/dev/null; uname -r
     echo "CPU $CPU_CORES | RAM ${RAM_GB}GB | $HAS_SSD | GPU $GPU_TYPE ready=$GPU_READY"
-    lspci 2>/dev/null | grep -i 'vga\|3d'
+    quick 5 lspci 2>/dev/null | grep -i 'vga\|3d'
     echo "=== DISK ==="; df -h -x tmpfs -x devtmpfs -x squashfs 2>/dev/null
     lsblk -o NAME,SIZE,FSTYPE,TYPE,MOUNTPOINT,TRAN,HOTPLUG 2>/dev/null
     echo "=== DOCKER ==="; docker --version 2>/dev/null; docker compose version 2>/dev/null
     docker ps -a --format '{{.Names}}\t{{.Status}}\t{{.Image}}' 2>/dev/null
-    echo "=== GPU ==="; nvidia-smi --query-gpu=name,driver_version --format=csv,noheader 2>/dev/null || echo "no nvidia-smi"
+    echo "=== GPU ==="; quick 20 nvidia-smi --query-gpu=name,driver_version --format=csv,noheader 2>/dev/null || echo "no nvidia-smi"
     echo "nouveau loaded: $(lsmod 2>/dev/null | count_matches '^nouveau')"
     echo "=== IMMICH .env (allowlisted keys only) ==="
     for k in $REPORT_ENV_KEYS; do echo "$k=$(env_get "$k" "${APP_DIR}/.env")"; done
@@ -7731,10 +7754,11 @@ See: cd $APP_DIR && docker compose logs --tail 50")" 11 76
 }
 
 # Tailscale Serve mapping target for one HTTPS listener. The tool never
-# overwrites a listener it does not already own.
+# overwrites a listener it does not already own. 1 = could not be measured, which
+# is not "free".
 serve_https_target() {  # <port>; 443 means the default root listener
     local port="$1" out
-    out=$(tailscale serve status 2>/dev/null) || true
+    out=$(quick 10 tailscale serve status 2>/dev/null) || return 1
     awk -v p="$port" '
         /^https:\/\// {
             u=$1; active=0
