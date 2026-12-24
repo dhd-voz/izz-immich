@@ -267,8 +267,8 @@ class Work(unittest.TestCase):
 
     def test_old_or_missing_measurements_never_look_fine(self):
         p = self.open("ok", "backup"); self.patch(p, "S.offline=true")
-        self.assertIn("Không rõ", self.text(p, "#page h2")); p.evaluate("App.go('update')"); p.wait_for_timeout(80)
-        self.assertIn("Không rõ", self.text(p, "#page h2"))
+        self.assertIn("không rõ", self.text(p, "#page h2").lower()); p.evaluate("App.go('update')"); p.wait_for_timeout(80)
+        self.assertIn("không rõ", self.text(p, "#page h2").lower())
 
     # ---- Update ---------------------------------------------------------------
     def test_security_is_first_and_separate(self):
