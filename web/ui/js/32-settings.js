@@ -76,15 +76,23 @@ async function loadDevices() {
   C.devBusy = false; App.render();
 }
 
+/* status.telegram: { enabled, state, recipients, last_sent_at }. Absent on servers that do not report it: then nothing is claimed. */
+function tele() {
+  const x = !unknown() && S.status && S.status.telegram; if (!x) return { state: 'none', row: unknown() ? t('Không rõ', 'Unknown') : t('Xem cách bật', 'See how to turn it on') };
+  const n = [x.recipients, x.people, x.chats].map(v => Array.isArray(v) ? v.length : v).find(Number.isFinite), people = n == null ? null : n;
+  if (x.enabled === false || x.state === 'off') return { state: 'off', row: t('Chưa bật', 'Off') };
+  if (x.error || (x.state && !['ok', 'on'].includes(x.state))) return { state: 'error', row: t('Có vấn đề', 'Problem') };
+  return { state: 'on', people, last: x.last_sent_at, row: people == null ? t('Đang bật', 'On') : t(`Đang bật, ${people} người nhận`, `On, ${people} ${people === 1 ? 'recipient' : 'recipients'}`) };
+}
 const ROWS = () => {
   const b = (S.status && S.status.backup) || {}, n = net();
   return [
-    ['remote', 'phone', t('Xem ảnh từ xa', 'Remote access'), n === 'unknown' ? t('Không rõ', 'Unknown') : n === 'off' ? t('Chưa bật', 'Off') : n === 'ok' ? t('Đang bật', 'On') : t('Có vấn đề', 'Has a problem'), 'phone'],
+    ['remote', 'phone', t('Xem ảnh từ xa', 'Remote access'), n === 'unknown' ? t('Không rõ', 'Unknown') : n === 'off' ? t('Chưa bật', 'Off') : n === 'ok' ? t('Đang bật', 'On') : t('Có vấn đề', 'Problem'), 'phone'],
     ['backup', 'backup', t('Giờ sao lưu', 'Backup time'), unknown() || b.enabled == null ? t('Không rõ', 'Unknown') : !b.enabled ? t('Đang tắt', 'Off') : b.next_at ? App.clock(b.next_at) + t(' mỗi đêm', ' nightly') : t('Không rõ giờ', 'Time unknown'), 'backup'],
     ['devices', 'system', t('Thiết bị đã ghép', 'Paired devices'), C.devices ? App.num(C.devices.length) : '', null],
     ['pin', 'lock', t('Mã PIN', 'PIN'), S.session && S.session.pin_set ? t('Đã đặt', 'Set') : S.session && S.session.pin_set === false ? t('Chưa đặt', 'Not set') : t('Không rõ', 'Unknown'), null],
-    ['alerts', 'alert', t('Báo tin khi có lỗi', 'Problem alerts'), '', null],
-    ['off', 'off', t('Tắt trang điều khiển', 'Turn off this page'), '', null],
+    ['telegram', 'send', t('Báo tin qua Telegram', 'Telegram notifications'), tele().row, null],
+    ['off', 'off', t('Tắt trang điều khiển', 'Turn off this control panel'), '', null],
   ];
 };
 
@@ -101,49 +109,59 @@ function addresses() {
 const DETAIL = {
   remote() {
     const st = net(), list = addresses(), pick = list.find(a => a[0] === C.qr) || list[0], private_ = pick && !K.loop(pick[2]);
-    if (st === 'unknown') return `<p>${t('Không đo được Tailscale lúc này, nên không biết điện thoại có vào được hay không.', 'Tailscale could not be measured, so it is unknown whether your phone gets in.')}</p><div class="acts"><button type="button" class="btn line" id="set-again" data-a="refresh">${t('Đo lại', 'Measure again')}</button></div>`;
-    if (st === 'off') return `<p>${t('Hiện chỉ xem ảnh được khi nối trực tiếp tới máy chủ. Tailscale cho thiết bị của bạn vào từ bất cứ đâu mà không mở cổng nào ra Internet.', 'Photos can only be seen with a direct connection to the server. Tailscale lets your devices in from anywhere without opening a port to the Internet.')}</p>${probs('net')}<ol class="su-how"><li><strong>${t('Đăng nhập trên máy chủ', 'Sign the server in')}</strong><span>${t('Trang sẽ hiện một liên kết để bạn đăng nhập.', 'The page will show a link for signing in.')}</span></li><li><strong>${t('Cài Tailscale trên điện thoại', 'Install Tailscale on your phone')}</strong><span>${t('Dùng đúng tài khoản vừa đăng nhập.', 'Use the same account.')}</span></li></ol><div class="acts"><button type="button" class="btn" id="set-ts" data-a="set.start:tailscale.up" ${App.busy() ? 'disabled' : ''}>${t('Đăng nhập Tailscale', 'Sign in to Tailscale')}</button></div>`;
+    if (st === 'unknown') return `<p>${t('Không đo được Tailscale lúc này, nên không biết điện thoại có vào được hay không.', 'Tailscale couldn\'t be checked, so we don\'t know if your phone can connect.')}</p><div class="acts"><button type="button" class="btn line" id="set-again" data-a="refresh">${t('Đo lại', 'Check again')}</button></div>`;
+    if (st === 'off') return `<p>${t('Hiện chỉ xem ảnh được khi nối trực tiếp tới máy chủ. Tailscale cho thiết bị của bạn vào từ bất cứ đâu mà không mở cổng nào ra Internet.', 'Right now you can only see your photos with a direct connection to the server. Tailscale lets your own devices connect from anywhere, with nothing open to the internet.')}</p>${probs('net')}<ol class="su-how"><li><strong>${t('Đăng nhập trên máy chủ', 'Sign in on the server')}</strong><span>${t('Trang sẽ hiện một liên kết để bạn đăng nhập.', 'You\'ll get a link to sign in.')}</span></li><li><strong>${t('Cài Tailscale trên điện thoại', 'Install Tailscale on your phone')}</strong><span>${t('Dùng đúng tài khoản vừa đăng nhập.', 'Sign in with the same account.')}</span></li></ol><div class="acts"><button type="button" class="btn" id="set-ts" data-a="set.start:tailscale.up" ${App.busy() ? 'disabled' : ''}>${t('Đăng nhập Tailscale', 'Sign in to Tailscale')}</button></div>`;
     const local = pick && !private_;
-    return `${probs('net')}${!pick ? `<p>${t('Máy đã nối Tailscale nhưng chưa có địa chỉ riêng cho Immich.', 'Tailscale is connected, but Immich has no private address yet.')}</p>` : local ? `<p>${t('Địa chỉ hiện có chỉ mở được ngay trên máy chủ. Điện thoại chưa vào được.', 'The current address only works on the server itself. Phones cannot get in.')}</p><p class="su-addr">${esc(clean(pick[2]))}</p>` : `
+    return `${probs('net')}${!pick ? `<p>${t('Máy đã nối Tailscale nhưng chưa có địa chỉ riêng cho Immich.', 'Tailscale is connected, but Immich doesn\'t have a private address yet.')}</p>` : local ? `<p>${t('Địa chỉ hiện có chỉ mở được ngay trên máy chủ. Điện thoại chưa vào được.', 'The current address only works on the server itself. Your phone can\'t connect yet.')}</p><p class="su-addr">${esc(clean(pick[2]))}</p>` : `
       ${list.length > 1 ? `<div class="lg-seg" role="group" aria-label="${t('Chọn địa chỉ', 'Choose an address')}">${list.map(a => `<button type="button" id="set-qr-${a[0]}" data-a="set.qr:${a[0]}" aria-pressed="${a === pick}">${a[1]}</button>`).join('')}</div>` : ''}
-      <div class="set-qr">${K.qr(clean(pick[2]), t('Mã QR của địa chỉ ', 'QR code of ') + clean(pick[2]))}<div><p>${pick[0] === 'immich' ? t('Quét bằng máy ảnh điện thoại, hoặc nhập địa chỉ này trong ứng dụng Immich.', 'Scan it with the phone camera, or type this address in the Immich app.') : t('Mở trang này trên thiết bị khác. Thiết bị mới phải ghép bằng mã trước.', 'Open this page on another device. A new device must be paired with a code first.')}</p><p class="dim small">${t('Điện thoại cần cài Tailscale, cùng tài khoản với máy chủ.', 'The phone needs Tailscale, signed in to the same account as the server.')}</p></div></div>
+      <div class="set-qr">${K.qr(clean(pick[2]), t('Mã QR của địa chỉ ', 'QR code of ') + clean(pick[2]))}<div><p>${pick[0] === 'immich' ? t('Quét bằng máy ảnh điện thoại, hoặc nhập địa chỉ này trong ứng dụng Immich.', 'Scan this with your phone\'s camera, or enter the address in the Immich app.') : t('Mở trang này trên thiết bị khác. Thiết bị mới phải ghép bằng mã trước.', 'Opens this page on another device. New devices need to be paired with a code first.')}</p><p class="dim small">${t('Điện thoại cần cài Tailscale, cùng tài khoản với máy chủ.', 'Your phone needs Tailscale, signed in to the same account as the server.')}</p></div></div>
       ${K.cmd(clean(pick[2]), t('Chép địa chỉ', 'Copy address'))}`}
       ${!pick || local ? `<div class="acts"><button type="button" class="btn" id="set-serve" data-a="set.start:tailscale.serve" ${App.busy() ? 'disabled' : ''}>${t('Tạo địa chỉ riêng cho Immich', 'Create a private address for Immich')}</button></div>` : ''}
-      ${K.here() ? `<h3>${t('Mở cả trang điều khiển này trên điện thoại', 'Open this control page on your phone too')}</h3><p class="dim">${t('Hiện trang này chỉ mở được qua cửa sổ nối trên máy tính. Muốn mở qua Tailscale, chạy trên máy chủ:', 'It currently opens only through the connection window on your computer. To open it through Tailscale, run this on the server:')}</p>${K.cmd('sudo izz-immich web tailscale')}` : ''}`;
+      ${K.here() ? `<h3>${t('Mở cả trang điều khiển này trên điện thoại', 'Use this control panel on your phone too')}</h3><p class="dim">${t('Hiện trang này chỉ mở được qua cửa sổ nối trên máy tính. Muốn mở qua Tailscale, chạy trên máy chủ:', 'Right now this page only works through the connection on your computer. To open it through Tailscale, run this on the server:')}</p>${K.cmd('sudo izz-immich web tailscale')}` : ''}`;
   },
   backup() {
     const b = (S.status && S.status.backup) || {};
-    if (unknown() || b.enabled == null) return `<p>${t('Không đo được lịch sao lưu lúc này.', 'The backup schedule could not be measured.')}</p><div class="acts"><button type="button" class="btn line" id="set-again" data-a="refresh">${t('Đo lại', 'Measure again')}</button></div>`;
-    if (!b.enabled) return `<p>${t('Sao lưu đang tắt. Mỗi tấm ảnh chỉ có một bản, hỏng ổ là mất.', 'Backup is off. Every photo exists once; if the disk fails, it is gone.')}</p><div class="acts"><button type="button" class="btn" id="set-bk" data-a="go:backup">${t('Bật sao lưu hằng đêm', 'Turn on nightly backup')}</button></div>`;
-    return `<dl class="set-kv"><div><dt>${t('Lần tới', 'Next run')}</dt><dd>${b.next_at ? nextAt(b) : t('Không rõ', 'Unknown')}</dd></div><div><dt>${t('Ổ sao lưu', 'Backup disk')}</dt><dd>${esc(b.disk_label || t('Không rõ', 'Unknown'))}</dd></div><div><dt>${t('Bản tốt gần nhất', 'Last good set')}</dt><dd>${b.last_ok_at ? `${App.clock(b.last_ok_at)} ${App.date(b.last_ok_at)}` : t('Chưa có', 'None yet')}</dd></div></dl>${probs('backup')}
-      <h3>${t('Đổi giờ', 'Change the time')}</h3><p class="dim">${t('Giờ sao lưu đổi trong công cụ trên máy chủ, mục Sao lưu.', 'The time is changed in the tool on the server, under Backup.')}</p>${K.cmd('sudo izz-immich')}<div class="acts"><button type="button" class="btn line" id="set-bk" data-a="go:backup">${t('Mở trang Sao lưu', 'Open the Backup page')}</button></div>`;
+    if (unknown() || b.enabled == null) return `<p>${t('Không đo được lịch sao lưu lúc này.', 'Couldn\'t check the backup schedule.')}</p><div class="acts"><button type="button" class="btn line" id="set-again" data-a="refresh">${t('Đo lại', 'Check again')}</button></div>`;
+    if (!b.enabled) return `<p>${t('Sao lưu đang tắt. Mỗi tấm ảnh chỉ có một bản, hỏng ổ là mất.', 'Backup is off. There\'s only one copy of every photo. If the disk fails, they\'re gone.')}</p><div class="acts"><button type="button" class="btn" id="set-bk" data-a="go:backup">${t('Bật sao lưu hằng đêm', 'Turn on nightly backup')}</button></div>`;
+    return `<dl class="set-kv"><div><dt>${t('Lần tới', 'Next backup')}</dt><dd>${b.next_at ? nextAt(b) : t('Không rõ', 'Unknown')}</dd></div><div><dt>${t('Ổ sao lưu', 'Backup disk')}</dt><dd>${esc(b.disk_label || t('Không rõ', 'Unknown'))}</dd></div><div><dt>${t('Bản tốt gần nhất', 'Last good backup')}</dt><dd>${b.last_ok_at ? `${App.clock(b.last_ok_at)} ${App.date(b.last_ok_at)}` : t('Chưa có', 'None yet')}</dd></div></dl>${probs('backup')}
+      <h3>${t('Đổi giờ', 'Change the time')}</h3><p class="dim">${t('Giờ sao lưu đổi trong công cụ trên máy chủ, mục Sao lưu.', 'To change the time, use the tool on the server, under Backup.')}</p>${K.cmd('sudo izz-immich')}<div class="acts"><button type="button" class="btn line" id="set-bk" data-a="go:backup">${t('Mở trang Sao lưu', 'Go to Backup')}</button></div>`;
   },
   devices() {
     const list = C.devErr ? `<p class="su-note warn" role="alert">${App.ic('alert', 22)}<span>${esc(C.devErr)}</span></p><div class="acts"><button type="button" class="btn line" id="set-devload" data-a="set.devices">${t('Đọc lại', 'Try again')}</button></div>`
-      : !C.devices ? `<p class="x-wait" role="status">${t('Đang đọc danh sách', 'Reading the list')}</p>`
-      : `<ul class="rowlist set-dev">${C.devices.map(d => `<li><div><strong>${esc(d.name || t('Chưa đặt tên', 'No name'))}</strong><span>${d.current ? t('Thiết bị bạn đang dùng', 'The device you are using') : t('Dùng lần cuối ', 'Last used ') + `${App.clock(d.last_seen)} ${App.date(d.last_seen)}`}</span></div>${d.current ? '' : `<button type="button" class="x-link" id="set-rm-${esc(d.id)}" data-a="set.revoke:${esc(d.id)}" aria-label="${t('Gỡ', 'Remove')} ${esc(d.name)}" ${C.revoking === d.id ? 'disabled' : ''}>${C.revoking === d.id ? t('Đang gỡ', 'Removing') : t('Gỡ', 'Remove')}</button>`}</li>`).join('')}</ul>`;
-    return `<p class="dim">${t('Thấy thiết bị lạ thì gỡ ngay, rồi đổi mã PIN.', 'Remove any device you do not recognise, then change the PIN.')}</p>${list}
-      <h3>${t('Thêm thiết bị', 'Add a device')}</h3><p class="dim">${t('Mở trang này trên thiết bị mới, rồi lấy mã ghép trên máy chủ:', 'Open this page on the new device, then get a pairing code on the server:')}</p>${K.cmd('sudo izz-immich web pair')}
-      <h3>${t('Rời khỏi thiết bị này', 'Leave this device')}</h3><p class="dim">${t('Dùng khi cho mượn hoặc bán máy. Muốn vào lại phải ghép lại.', 'Use it before lending or selling this device. You will need to pair again.')}</p><div class="acts"><button type="button" class="btn line" id="set-out" data-a="set.logout">${t('Đăng xuất ở đây', 'Sign out here')}</button></div>`;
+      : !C.devices ? `<p class="x-wait" role="status">${t('Đang đọc danh sách', 'Loading')}</p>`
+      : `<ul class="rowlist set-dev">${C.devices.map(d => `<li><div><strong>${esc(d.name || t('Chưa đặt tên', 'Unnamed device'))}</strong><span>${d.current ? t('Thiết bị bạn đang dùng', 'This device') : t('Dùng lần cuối ', 'Last used ') + `${App.clock(d.last_seen)} ${App.date(d.last_seen)}`}</span></div>${d.current ? '' : `<button type="button" class="x-link" id="set-rm-${esc(d.id)}" data-a="set.revoke:${esc(d.id)}" aria-label="${t('Gỡ', 'Remove')} ${esc(d.name)}" ${C.revoking === d.id ? 'disabled' : ''}>${C.revoking === d.id ? t('Đang gỡ', 'Removing') : t('Gỡ', 'Remove')}</button>`}</li>`).join('')}</ul>`;
+    return `<p class="dim">${t('Thấy thiết bị lạ thì gỡ ngay, rồi đổi mã PIN.', 'Remove any device you don\'t recognize, then change your PIN.')}</p>${list}
+      <h3>${t('Thêm thiết bị', 'Add a device')}</h3><p class="dim">${t('Mở trang này trên thiết bị mới, rồi lấy mã ghép trên máy chủ:', 'Open this page on the new device, then get a pairing code from the server:')}</p>${K.cmd('sudo izz-immich web pair')}
+      <h3>${t('Rời khỏi thiết bị này', 'Sign out')}</h3><p class="dim">${t('Dùng khi cho mượn hoặc bán máy. Muốn vào lại phải ghép lại.', 'Do this before lending or selling this device. You\'ll need to pair it again to come back.')}</p><div class="acts"><button type="button" class="btn line" id="set-out" data-a="set.logout">${t('Đăng xuất ở đây', 'Sign out')}</button></div>`;
   },
   pin() {
     if (S.session && S.session.pin_set === false) return K.pinForm(false);
-    return `<p>${t('Trang hỏi mã này trước khi cài đặt, cập nhật, chọn ổ sao lưu hoặc gỡ thiết bị khác. Nhập sai 5 lần thì khoá 15 phút.', 'The page asks for it before installing, updating, choosing a backup disk or removing another device. Five wrong tries lock it for 15 minutes.')}</p><h3>${t('Đổi hoặc quên mã PIN', 'Change or forgot the PIN')}</h3><p class="dim">${t('Vì an toàn, mã PIN chỉ đặt được trên máy chủ. Mã cũ còn dùng cho tới khi bạn gõ xong mã mới.', 'For safety the PIN can only be set on the server. The old one works until you have typed the new one.')}</p>${K.cmd('sudo izz-immich web pin-reset')}`;
+    return `<p>${t('Trang hỏi mã này trước khi cài đặt, cập nhật, chọn ổ sao lưu hoặc gỡ thiết bị khác. Nhập sai 5 lần thì khoá 15 phút.', 'You\'ll be asked for it before installing, updating, choosing a backup disk or removing another device. After five wrong tries, it locks for 15 minutes.')}</p><h3>${t('Đổi hoặc quên mã PIN', 'Change or reset your PIN')}</h3><p class="dim">${t('Vì an toàn, mã PIN chỉ đặt được trên máy chủ. Mã cũ còn dùng cho tới khi bạn gõ xong mã mới.', 'To keep it secure, the PIN can only be set on the server. Your old PIN works until you enter a new one.')}</p>${K.cmd('sudo izz-immich web pin-reset')}`;
   },
-  alerts: () => `<p>${t('Công cụ có thể nhắn cho bạn qua ntfy hoặc Telegram khi sao lưu hỏng hay ổ sắp đầy, kể cả khi bạn không mở trang này.', 'The tool can message you through ntfy or Telegram when a backup fails or a disk fills up, even when this page is closed.')}</p><p class="su-note">${App.ic('wait', 22)}<span>${t('Trang này chưa đọc được báo tin đang bật hay tắt. Xem và đổi trong công cụ trên máy chủ.', 'This page cannot read yet whether alerts are on. See and change it in the tool on the server.')}</span></p>${K.cmd('sudo izz-immich')}`,
-  off: () => `<p>${t('Lệnh này tắt trang điều khiển ngay. Immich, ảnh và lịch sao lưu vẫn chạy như thường.', 'This turns the control page off at once. Immich, your photos and the backup schedule keep running.')}</p>${K.cmd('sudo izz-immich web off')}<h3>${t('Bật lại', 'Turn it on again')}</h3>${K.cmd('sudo izz-immich web on')}<p class="dim">${t('Tắt rồi thì trang này không mở được nữa, nên hãy chép lệnh bật lại trước.', 'Once it is off this page cannot be opened, so copy the second command first.')}</p>`,
+  telegram() {
+    const x = tele(), can = `<p class="dim">${t('Bot nhắn khi có lỗi, khi sao lưu hỏng và khi mọi thứ ổn trở lại. Bạn cũng hỏi được tình trạng ngay trong Telegram. Bot chỉ xem, không sửa gì trên máy.', 'The bot messages you when something breaks, when a backup fails and when everything is fine again. You can also ask it for the current status. It can only look, never change anything.')}</p>`;
+    if (x.state === 'on') return `${can}<dl class="set-kv"><div><dt>${t('Người nhận', 'Recipients')}</dt><dd>${x.people == null ? t('Không rõ', 'Unknown') : App.num(x.people)}</dd></div><div><dt>${t('Tin gần nhất', 'Last message')}</dt><dd>${x.last ? `${App.clock(x.last)} ${App.date(x.last)}` : t('Chưa có', 'None yet')}</dd></div></dl>
+      <h3>${t('Gửi thử một tin', 'Send a test message')}</h3>${K.cmd('sudo izz-immich telegram test')}<h3>${t('Thêm người nhận', 'Add someone')}</h3>${K.cmd('sudo izz-immich telegram setup')}<h3>${t('Tắt báo tin', 'Turn notifications off')}</h3>${K.cmd('sudo izz-immich telegram off')}`;
+    if (x.state === 'error') return `<p class="su-note warn">${App.ic('alert', 22)}<span><strong>${t('Bot đang không gửi được tin', 'The bot can’t send messages right now')}</strong>${t('Xem lý do bằng lệnh dưới, chạy trên máy chủ.', 'Run this on the server to see why.')}</span></p>${K.cmd('sudo izz-immich telegram status')}<h3>${t('Nối lại từ đầu', 'Set it up again')}</h3>${K.cmd('sudo izz-immich telegram setup')}`;
+    return `${can}<h3>${t('Cách bật', 'How to turn it on')}</h3><p class="dim">${t('Chạy lệnh này trên máy chủ rồi làm theo hướng dẫn, mất khoảng 3 phút:', 'Run this on the server and follow the steps. It takes about 3 minutes:')}</p>${K.cmd('sudo izz-immich telegram setup')}
+      <p class="x-note">${t('Vì an toàn, trang này không nhận mã của bot. Nội dung tin đi qua máy chủ của Telegram.', 'To keep it secure, the bot token is never entered on this page. Messages pass through Telegram’s servers.')}</p>`;
+  },
+  off: () => `<p>${t('Lệnh này tắt trang điều khiển ngay. Immich, ảnh và lịch sao lưu vẫn chạy như thường.', 'This turns off the control panel right away. Immich and your nightly backups keep running.')}</p>${K.cmd('sudo izz-immich web off')}<h3>${t('Bật lại', 'Turn it on again')}</h3>${K.cmd('sudo izz-immich web on')}<p class="dim">${t('Tắt rồi thì trang này không mở được nữa, nên hãy chép lệnh bật lại trước.', 'You won\'t be able to open this page once it\'s off, so copy this command first.')}</p>`,
 };
 
 App.view('settings', {
   title: () => t('Thiết lập', 'Settings'),
+  sub: () => C.open,
+  enter: id => { C.open = id || null; S.sel = PART[C.open] || null; },
+  back: () => C.open ? ['set-back', 'set.open:', t('Thiết lập', 'Settings')] : null,
   render() {
     const rows = ROWS(), cur = rows.find(r => r[0] === C.open);
-    if (cur) return `<div class="x-page set"><button type="button" class="x-back" id="set-back" data-a="set.open:">${App.ic('left', 20)}${t('Thiết lập', 'Settings')}</button><h2 id="set-h" tabindex="-1">${cur[2]}</h2>${DETAIL[cur[0]]()}</div>`;
-    return `<div class="x-page set"><h2>${t('Thiết lập', 'Settings')}</h2><ul class="rowlist">
+    if (cur) return `<div class="x-page set"><h2 id="set-h" tabindex="-1">${cur[2]}</h2>${DETAIL[cur[0]]()}</div>`;
+    return `<div class="x-page set"><ul class="rowlist">
       ${S.status && S.status.installed === false ? `<li><button type="button" class="x-row" id="set-r-setup" data-a="go:setup">${App.ic('immich', 24)}<span><strong>${t('Cài Immich', 'Install Immich')}</strong><span>${t('Chưa cài', 'Not installed')}</span></span>${App.ic('right', 20)}</button></li>` : ''}
       ${rows.map(([id, ic, name, val]) => `<li><button type="button" class="x-row" id="set-r-${id}" data-a="set.open:${id}">${App.ic(ic, 24)}<span><strong>${name}</strong>${val ? `<span>${val}</span>` : ''}</span>${App.ic('right', 20)}</button></li>`).join('')}
       <li class="set-in"><span>${t('Ngôn ngữ', 'Language')}</span><div class="lg-seg" role="group" aria-label="${t('Ngôn ngữ', 'Language')}">${[['vi', 'Tiếng Việt'], ['en', 'English']].map(([l, n]) => `<button type="button" id="set-l-${l}" lang="${l}" data-a="set.lang:${l}" aria-pressed="${S.lang === l}">${n}</button>`).join('')}</div></li>
-      <li class="set-in"><span id="set-tl"><strong>${t('Chi tiết kỹ thuật', 'Technical details')}</strong><span>${t('Hiện thêm dữ liệu thô khi xem vấn đề', 'Shows raw data next to a problem')}</span></span><button type="button" role="switch" class="set-sw" id="set-tech" data-a="tech" aria-checked="${!!S.tech}" aria-labelledby="set-tl"><i></i></button></li></ul>
+      <li class="set-in"><span id="set-tl"><strong>${t('Chi tiết kỹ thuật', 'Technical details')}</strong><span>${t('Hiện thêm dữ liệu thô khi xem vấn đề', 'Show raw data with each problem')}</span></span><button type="button" role="switch" class="set-sw" id="set-tech" data-a="tech" aria-checked="${!!S.tech}" aria-labelledby="set-tl"><i></i></button></li></ul>
       <p class="faint small">izz-immich ${esc((S.status && S.status.tool_version) || '')}</p></div>`;
   },
 });
@@ -159,20 +177,20 @@ App.on('set.problem', part => { App.go('home'); App.select(part); });
 App.on('set.devices', loadDevices);
 App.on('set.revoke', id => {
   const d = (C.devices || []).find(x => String(x.id) === id); if (!d) return;
-  App.dialog({ title: t(`Gỡ ${d.name}?`, `Remove ${d.name}?`), body: `<p>${t('Thiết bị này sẽ không vào được trang điều khiển nữa. Ứng dụng Immich và ảnh trên đó không bị ảnh hưởng.', 'It will lose access to this control page. The Immich app and the photos on it are not affected.')}</p>${S.session && S.session.pin_set === false ? '' : `<label class="field" for="set-rm-pin"><span>${t('Mã PIN 6 số', '6-digit PIN')}</span><input id="set-rm-pin" class="pin" type="password" inputmode="numeric" autocomplete="off" maxlength="6"></label>`}`, actions: [{ label: t('Gỡ thiết bị', 'Remove the device'), a: 'set.revoke-yes:' + id, id: 'set-yes' }] });
+  App.dialog({ title: t(`Gỡ ${d.name}?`, `Remove ${d.name}?`), body: `<p>${t('Thiết bị này sẽ không vào được trang điều khiển nữa. Ứng dụng Immich và ảnh trên đó không bị ảnh hưởng.', 'It will lose access to this control panel. The Immich app and photos on that device aren\'t affected.')}</p>${S.session && S.session.pin_set === false ? '' : `<label class="field" for="set-rm-pin"><span>${t('Mã PIN 6 số', '6-digit PIN')}</span><input id="set-rm-pin" class="pin" type="password" inputmode="numeric" autocomplete="off" maxlength="6"></label>`}`, actions: [{ label: t('Gỡ thiết bị', 'Remove device'), a: 'set.revoke-yes:' + id, id: 'set-yes' }] });
 });
 App.on('set.revoke-yes', async id => {
   const f = document.getElementById('set-rm-pin'), pin = f ? f.value : '';
-  if (f && !/^\d{6}$/.test(pin)) { App.toast(t('Mã PIN gồm đúng 6 số.', 'The PIN has exactly 6 digits.')); return f.focus(); }
+  if (f && !/^\d{6}$/.test(pin)) { App.toast(t('Mã PIN gồm đúng 6 số.', 'The PIN must be 6 digits.')); return f.focus(); }
   App.closeDialog(); C.revoking = id; App.render();
   try {
     await App.data.revoke(id, pin); await loadDevices();
     // The list is read again: the device counts as removed only when it is really gone from it.
     if (C.devices && !C.devices.some(x => String(x.id) === id)) App.toast(t('Đã gỡ thiết bị.', 'Device removed.'));
-    else if (C.devices && !App.data.demo) App.toast(t('Thiết bị vẫn còn trong danh sách. Thử lại.', 'The device is still on the list. Try again.'));
+    else if (C.devices && !App.data.demo) App.toast(t('Thiết bị vẫn còn trong danh sách. Thử lại.', 'The device is still listed. Try again.'));
   } catch (e) { App.toast(K.err(e)); }
   C.revoking = ''; App.render();
 });
-App.on('set.logout', () => App.dialog({ title: t('Đăng xuất khỏi thiết bị này?', 'Sign out of this device?'), body: `<p>${t('Muốn vào lại, bạn phải lấy mã ghép mới trên máy chủ.', 'To return you will need a new pairing code from the server.')}</p>`, actions: [{ label: t('Đăng xuất', 'Sign out'), a: 'set.logout-yes', id: 'set-yes' }] }));
+App.on('set.logout', () => App.dialog({ title: t('Đăng xuất khỏi thiết bị này?', 'Sign out of this device?'), body: `<p>${t('Muốn vào lại, bạn phải lấy mã ghép mới trên máy chủ.', 'To sign back in, you\'ll need a new pairing code from the server.')}</p>`, actions: [{ label: t('Đăng xuất', 'Sign out'), a: 'set.logout-yes', id: 'set-yes' }] }));
 App.on('set.logout-yes', async () => { App.closeDialog(); try { await App.data.logout(); C.devices = null; App.go('home'); } catch (e) { App.toast(K.err(e)); } });
 })();

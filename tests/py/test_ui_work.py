@@ -38,7 +38,7 @@ class Work(unittest.TestCase):
         cls.br.close(); cls.pw.stop(); shutil.rmtree(cls.tmp, ignore_errors=True)
 
     def open(self, s="ok", view="home", w=1440, h=900, speed=10, extra=""):
-        ctx = self.br.new_context(viewport={"width": w, "height": h}, reduced_motion="reduce", has_touch=w < 800)
+        ctx = self.br.new_context(viewport={"width": w, "height": h}, reduced_motion="reduce", locale="vi-VN", has_touch=w < 800)
         self.addCleanup(ctx.close)
         p = ctx.new_page(); p.set_default_timeout(8000)
         self.errors = []
@@ -108,7 +108,7 @@ class Work(unittest.TestCase):
           S.job=App.newJob({{id:'j9',action:'disk.clean',args:{{}},title:i.title,state:'running',started_at:1}});
           App.applyEvents(S.job,[{{type:'steps',steps:[{{id:'a',title:i.title,check:i.title}}]}},{{type:'step',id:'a',state:'run'}},{{type:'progress',id:'a',done:1,total:2,unit:x}},{{type:'log',line:x}},{{type:'link',url:'javascript:window.pwn=1',title:i.title}}]);""")
         self.assertEqual(p.locator("#page a[href^='javascript']").count(), 0)
-        p.click("#iss-DISK_FULL"); p.wait_for_timeout(150)
+        p.evaluate("App.actions.issue('DISK_FULL')"); p.wait_for_timeout(150)
         self.assertEqual(p.locator("#page img, #jobdock img").count(), 0)
         self.assertIsNone(p.evaluate("window.pwn || null"))
 
@@ -230,9 +230,9 @@ class Work(unittest.TestCase):
           if (!e) return false; const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2).closest(s) === e; }""", sel)
         for i in range(12):
             if i == 5:
-                p.click("#page [data-a=whole]")
+                p.click("#row-disk")                      # reading something else while it runs
             self.assertTrue(seen(".job-now" if i < 5 else "#jobdock button"), i); p.wait_for_timeout(250)
-        p.click("#jobdock button"); p.wait_for_selector("[data-sheet='1'] #job")
+        p.click("#jobdock button"); p.wait_for_selector("#job"); self.assertEqual(p.locator("#jobdock button").count(), 0)
 
     # ---- Backup ---------------------------------------------------------------
     OFF = "S.status.backup={enabled:false,last_ok_at:null,next_at:null,disk_label:'',sets:[]};"

@@ -13,7 +13,7 @@ const App = window.App = {
   $, store, query: q,
   s: { status: null, age: null, stale: false, offline: false, session: null, history: null, activity: null,
        job: null, view: 'home', sel: null, open: null,
-       lang: q.get('lang') || store.get('lang') || 'vi', tech: (q.get('tech') || store.get('tech')) === '1' },
+       lang: [q.get('lang'), store.get('lang')].find(l => l === 'vi' || l === 'en') || ((navigator.languages || [navigator.language]).some(l => /^vi\b/i.test(l)) ? 'vi' : 'en'), tech: (q.get('tech') || store.get('tech')) === '1' },
   data: null, views: {}, actions: {}, hooks: [], regions: {},
 };
 const S = App.s;
@@ -57,6 +57,7 @@ const P = {
   spin: '<path d="M12 3a9 9 0 1 0 9 9"/>', shield: '<path d="M12 3l7.500 3v5.500c0 4.600-3.100 7.900-7.500 9.500-4.400-1.600-7.500-4.900-7.500-9.500V6z"/>',
   refresh: '<path d="M20 11a8 8 0 1 0-1 5M20 5v6h-6"/>', open: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
   copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>', lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  send: '<path d="M21 4L3 11.500l6.500 2.300L12 20.500z M9.500 13.800L21 4"/>',
   bolt: '<path d="M13 3L5 14h6l-1 7 8-11h-6z"/>', off: '<path d="M12 4v8M7 7a7.500 7.500 0 1 0 10 0"/>',
 };
 App.ic = (n, size = 24, cls = '') => `<svg class="ic ${cls}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[n] || P.wait}</svg>`;
@@ -137,7 +138,7 @@ App.on('go', v => App.go(v));
 App.on('select', p => App.select(p && p !== S.sel ? p : null));
 App.on('lang', () => { S.lang = S.lang === 'vi' ? 'en' : 'vi'; store.set('lang', S.lang); App.render(); });
 App.on('tech', () => { S.tech = !S.tech; store.set('tech', S.tech ? '1' : '0'); App.render(); });
-App.on('refresh', async () => { await App.data.refresh(); App.toast(App.unknown() ? App.t('Vẫn chưa đo được.', 'Still no measurement.') : App.t('Đã đo lại.', 'Measured again.')); });
+App.on('refresh', async () => { await App.data.refresh(); App.toast(App.unknown() ? App.t('Vẫn chưa đo được.', 'Still couldn\'t check the server.') : App.t('Đã đo lại.', 'Checked just now.')); });
 App.on('close-dialog', () => App.closeDialog());
 App.on('copy', async (_, el) => {
   const text = el.dataset.copy || '';
