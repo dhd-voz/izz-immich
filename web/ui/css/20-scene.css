@@ -24,7 +24,7 @@
 .hs{position:absolute;z-index:2;display:flex;align-items:center;gap:12px;min-height:58px;padding:9px 13px 10px 16px;border:1px solid #ffffff1f;border-radius:var(--r);background:#2a2c31;color:var(--ink);text-align:left;line-height:1.25;white-space:nowrap;cursor:pointer;transform:translate(-50%,-100%);transition:opacity .25s,background .15s,border-color .15s,visibility .25s}
 .hs:hover{background:#34363c;border-color:#ffffff38}
 #app .hs b{display:block;font-size:16px;font-weight:500}.hs span span{display:block;max-width:170px;overflow:hidden;text-overflow:ellipsis;font-size:14px;color:var(--ink-3)}
-.hs>.ic{color:var(--ink-3)}
+#app .hs :is(b,span){text-wrap:nowrap}.hs>.ic{color:var(--ink-3)}
 .hs::after{content:"";position:absolute;left:50%;top:100%;width:1px;height:var(--l,26px);margin-top:1px;background:#ffffff66;pointer-events:none}
 .hs.dn{transform:translate(-50%,0)}.hs.dn::after{top:auto;bottom:100%;margin:0 0 1px}
 /* This line crosses the lower bay, so a dot says where it ends. */

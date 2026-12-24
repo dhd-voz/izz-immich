@@ -141,12 +141,13 @@ class Overview(unittest.TestCase):
 
     def test_pills_stay_apart_and_inside(self):
         for size in ((1440, 900), (1100, 800), (1920, 1080), (1280, 720), (820, 1180), (700, 900)):
-            for sc in ("ok", "bad", "patch", "warn", "offline", "update"):
-                with self.subTest(size=size, sc=sc):
-                    p = self.open(sc, size); p.evaluate("document.fonts.ready"); p.wait_for_timeout(300)
+            for sc, loc in (("ok", "vi"), ("ok", "en"), ("bad", "vi"), ("bad", "en"), ("patch", "en"), ("warn", "vi"), ("offline", "en"), ("update", "en")):
+                with self.subTest(size=size, sc=sc, loc=loc):
+                    p = self.open(sc, size, locale=loc); p.evaluate("document.fonts.ready"); p.wait_for_timeout(300)
                     r = p.evaluate("[...document.querySelectorAll('.hs')].map(e => e.getBoundingClientRect()).map(r => [r.left, r.top, r.right, r.bottom])")
                     s = p.evaluate("(r => [r.left, r.top, r.right, r.bottom])(document.querySelector('#scene').getBoundingClientRect())")
                     self.assertEqual(len(r), 4)
+                    self.assertLessEqual(max(x[3] - x[1] for x in r), 60)          # one line each for the name and the state
                     for i, a in enumerate(r):
                         self.assertTrue(a[0] >= s[0] and a[1] >= s[1] and a[2] <= s[2] and a[3] <= s[3], (a, s))
                         for b in r[i + 1:]: self.assertTrue(a[2] <= b[0] or b[2] <= a[0] or a[3] <= b[1] or b[3] <= a[1], (a, b))

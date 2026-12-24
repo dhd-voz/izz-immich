@@ -21,8 +21,8 @@
 
 **Never:** cards inside cards, gradients on text, glass blur panels, violet, uppercase letter-spaced labels, emoji, English words where Vietnamese exists, dashes as pause marks in copy, captions under the picture.
 
-**Copy.** Vietnamese first, plain words, short. A button names what will happen ("Dọn 23,7 GB"). An error says what happened, what is safe, what to do. Never "nguyên vẹn" unless it was measured.
+**Copy.** Two languages, each written as a native speaker would say it, never word for word. The browser decides which one is shown (Vietnamese if it is among its languages, else English) until the reader chooses. No words in the pictures. Plain words, short. A button names what will happen ("Dọn 23,7 GB"). An error says what happened, what is safe, what to do. Never "nguyên vẹn" unless it was measured.
 
 **States every view must have:** normal, loading, empty, measurement old or connection lost ("Không rõ tình trạng", grey scene, time of the last measurement), job running, job failed, not paired, not installed.
 
-**Scene pictures** (one 1800x1012 frame, in percent): pills phone 11.6/33.4, Immich 46.2/37, disk 33.6/66, backup 85.4/51.8. The frame is cut into two halves that fade into each other between 70% and 71.5%: `nas-{ok,disk,bar,off}.webp` (left) and `copy-{ok,warn,off}.webp` (right), drawn with `mix-blend-mode:plus-lighter` so that their sum is exact. disk: a bay is out; bar: only the light strip is orange (Immich stopped); off: no light (unknown, not installed). Together under 600 KB.
+**Scene pictures** (one 1800x1012 frame, in percent): pills phone 11.6/33.4, Immich 46.2/37, disk 33.6/56 (28.2/57 while the bay is out), backup 85.4/51.8. The frame is cut into two halves that fade into each other between 70% and 71.5%: `nas-{ok,disk,bar,off}.webp` (left) and `copy-{ok,warn,off}.webp` (right), drawn with `mix-blend-mode:plus-lighter` so that their sum is exact. disk: a bay is out; bar: only the light strip is orange (Immich stopped); off: no light (unknown, not installed). Together under 600 KB.
