@@ -44,7 +44,7 @@ q() { { cat "$W/pre.sh"; echo "$1"; } > "$W/q.sh"; python3 "$HERE/ptyrun.py" "" 
 count() { q 'asset_count "$(svc_cid database immich_postgres)" postgres immich'; }
 ver()   { q 'get_running_version'; }
 # web <command...>: the real command on a real terminal; every question gets the answer of the owner.
-ANSWERS='[["Choose language \\[1\\]: $", "1"], ["dongy.*: $", "dongy"], ["Gõ .cai. để cài.*: $", "cai"], ["Gõ .nho.*: $", "nho"], ["Mã PIN mới.*: $", "'$PIN'"], ["Gõ lại: $", "'$PIN'"], ["Gõ .go. .*: $", "go"], ["Gõ .xoa. .*: $", ""]]'
+ANSWERS='[["Choose language \\[[12]\\]: $", "1"], ["dongy.*: $", "dongy"], ["Gõ .cai. để cài.*: $", "cai"], ["Gõ .nho.*: $", "nho"], ["Mã PIN mới.*: $", "'$PIN'"], ["Gõ lại: $", "'$PIN'"], ["Gõ .go. .*: $", "go"], ["Gõ .xoa. .*: $", ""]]'
 web() { local t="$TOOL"; [ -x "$t" ] && [ "$1" != install ] || t="$SRC"
         python3 "$HERE/ptyexpect.py" 600 "$ANSWERS" bash "$t" web "$@" 2>&1 | tr -d '\r' | tee "$W/web.out"; return "${PIPESTATUS[0]}"; }
 code() { sed -nE 's/^ +(([A-Z2-7]{5} ){4}[A-Z2-7]{6})$/\1/p' "$W/web.out" | tail -1; }

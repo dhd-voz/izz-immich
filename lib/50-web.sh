@@ -51,8 +51,8 @@ izz-immich v${VERSION}: $(t 'trang điều khiển' 'control panel')
   sudo izz-immich web install     $(t 'cài hoặc cập nhật trang, in mã ghép thiết bị' 'install or update the page, print a pairing code')
   sudo izz-immich web pair        $(t 'tạo mã ghép mới' 'make a new pairing code')
   sudo izz-immich web status      $(t 'xem trang có đang chạy tốt không' 'see if the page works')
-  sudo izz-immich web off | on    $(t 'tắt hoặc bật trang' 'close or open the page')
-  sudo izz-immich web tailscale   $(t 'mở trang qua Tailscale (HTTPS)' 'open the page through Tailscale (HTTPS)')
+  sudo izz-immich web off | on    $(t 'tắt hoặc bật trang' 'turn the page off or on')
+  sudo izz-immich web tailscale   $(t 'mở trang qua Tailscale (HTTPS)' 'publish the page through Tailscale (HTTPS)')
   sudo izz-immich web pin-reset   $(t 'đặt mã PIN, hoặc đặt lại khi quên' 'set the PIN, or replace a forgotten one')
   sudo izz-immich web review      $(t 'xem dấu hiệu bất thường, ghi nhớ máy hiện tại làm mốc' 'look at unusual signs, remember the machine as it is now')
   sudo izz-immich web remove      $(t 'gỡ trang khỏi máy, giữ lịch sử' 'remove the page, keep its history')
@@ -65,13 +65,15 @@ USAGE
 web_main() {
     local verb="${1:-help}" rc
     [ $# -gt 0 ] && shift
+    # For the messages that come before the saved choice can be read.
+    LANG_UI=$(state_get LANG_UI); LANG_UI="${LANG_UI:-$(lang_default)}"
     case "$verb" in
         self-check) web_files_check; return $? ;;   # used by the build and before an update: no root, no traces
         help|-h|--help) web_usage; return 0 ;;
         install|upgrade|pair|status|off|on|tailscale|pin-reset|review|remove) ;;
         *) echo "❌ $(t 'Không có lệnh này' 'Unknown command'): web $verb"; web_usage; return 2 ;;
     esac
-    [ "$EUID" -eq 0 ] || { echo "❌ Cần quyền root / Requires root: sudo izz-immich web $verb"; return 1; }
+    [ "$EUID" -eq 0 ] || { echo "❌ $(t 'Cần quyền root' 'Root rights are needed'): sudo izz-immich web $verb"; return 1; }
     mkdir -p "$STATE_DIR" && chmod 700 "$STATE_DIR" || return 1
     touch "$LOG_FILE" && chmod 600 "$LOG_FILE" || return 1
     WORK_DIR=$(mktemp -d /tmp/izz-immich.XXXXXX) || return 1
@@ -82,7 +84,7 @@ web_main() {
     [ -r /etc/os-release ] && [ "$(. /etc/os-release && echo "${ID:-}${VERSION_ID:-}")" = "ubuntu24.04" ] && PLATFORM_CAN_MUTATE=true
     LANG_UI=$(state_get LANG_UI)
     if [ -z "$LANG_UI" ]; then
-        LANG_UI="vi"
+        LANG_UI=$(lang_default)
         [ "$verb" = install ] && web_has_tty && choose_language
     fi
     log "web $verb $*"
@@ -408,7 +410,7 @@ web_check_page() {   # web_check_page <port> [seconds to wait]
         if [ -z "$uids" ]; then WEB_WHY=$(t 'dịch vụ web không chạy' 'the web service is not running')
         elif [ "$uids" != "$id,$id,$id,$id" ]; then WEB_WHY=$(t "trang không chạy bằng người dùng $WEB_USER" "the page does not run as $WEB_USER")
         elif [ "$(web_port_owner "$port")" != ours ]; then WEB_WHY=$(t "trang không nghe ở cổng $port" "the page does not listen on port $port")
-        elif ! port_is_loopback_only "$port"; then WEB_WHY=$(t 'trang đang nghe ra ngoài máy này' 'the page listens beyond this machine')
+        elif ! port_is_loopback_only "$port"; then WEB_WHY=$(t 'trang đang nghe ra ngoài máy này' 'the page can be reached from outside this machine')
         elif ! body=$(web_get "$port" /) || ! grep -qF '<title>izz-immich</title>' <<< "$body"; then WEB_WHY=$(t 'trang không trả lời đúng' 'the page does not answer correctly')
         elif ! body=$(web_get "$port" /api/session) || ! grep -qE '"paired": *false' <<< "$body"; then WEB_WHY=$(t 'phần đăng nhập của trang không trả lời đúng' 'the sign-in part of the page does not answer correctly')
         else return 0; fi
@@ -488,7 +490,7 @@ web_install() {
     web_prune_releases
     if declare -F tele_after_install >/dev/null; then tele_after_install; fi
     if [ "$WEB_WAS_ON" = false ]; then
-        say_ok "$(t "Đã đặt trang v$VERSION. Trang đang tắt nên chưa kiểm được. Bật: sudo izz-immich web on" "Page v$VERSION is in place. It is switched off, so it was not tested. Open it: sudo izz-immich web on")"; return 0
+        say_ok "$(t "Đã đặt trang v$VERSION. Trang đang tắt nên chưa kiểm được. Bật: sudo izz-immich web on" "Page v$VERSION is in place. It is switched off, so it was not tested. Turn it on: sudo izz-immich web on")"; return 0
     fi
     say_ok "$(t "Trang điều khiển v$VERSION đã chạy, trả lời đúng, chỉ nghe trong máy này" "Control panel v$VERSION is running, answers correctly, listens on this machine only")"
     [ "$mode" = upgrade ] && return 0
@@ -517,7 +519,7 @@ web_rollback() {
     fi
     if [ "$WEB_NEW_MADE" = true ] && [ "$(web_current)" != "$WEB_NEW" ]; then web_release_delete "$WEB_NEW" || ok=false; fi
     if [ "$ok" != true ]; then
-        say_bad "$(t 'Trả về bản trước KHÔNG trọn vẹn. Trang có thể không mở được, nhưng menu sudo izz-immich vẫn dùng được.' 'Going back did NOT fully work. The page may not open, but the menu sudo izz-immich still works.')${WEB_WHY:+ ($WEB_WHY)}"
+        say_bad "$(t 'Trả về bản trước KHÔNG trọn vẹn. Trang có thể không mở được, nhưng menu sudo izz-immich vẫn dùng được.' 'Going back did NOT work completely. The page may not open, but the menu sudo izz-immich still works.')${WEB_WHY:+ ($WEB_WHY)}"
     elif [ -z "$WEB_PREV" ]; then
         say_ok "$(t 'Đã gỡ phần vừa cài. Ảnh và Immich không bị động tới.' 'What was just installed is gone. Photos and Immich were not touched.')"
     elif [ "$WEB_WAS_ON" = true ]; then
@@ -604,7 +606,7 @@ web_host_save() { web_settings_write "$(web_port)" "$1" && state_set WEB_TAILNET
 web_pair() {
     local code hash
     web_need_installed || return 1
-    web_check_page "$(web_port)" || { say_bad "$(t 'Trang chưa chạy' 'The page is not running'): $WEB_WHY"; say_info "$(t 'Bật trang: sudo izz-immich web on' 'Open it: sudo izz-immich web on')"; return 1; }
+    web_check_page "$(web_port)" || { say_bad "$(t 'Trang chưa chạy' 'The page is not running'): $WEB_WHY"; say_info "$(t 'Bật trang: sudo izz-immich web on' 'Turn it on: sudo izz-immich web on')"; return 1; }
     code=$(head -c 20 /dev/urandom | base32); code="${code:0:26}"
     [[ "$code" =~ ^[A-Z2-7]{26}$ ]] || { say_bad "$(t 'Không tạo được mã' 'Could not make a code')"; return 1; }
     hash=$(printf '%s' "$code" | sha256sum); hash="${hash%% *}"
@@ -667,7 +669,7 @@ web_status() {
     web_installed || { echo "○  $(t 'Trang điều khiển: chưa cài' 'Control panel: not installed')"; return 1; }
     port=$(web_port); v=$(web_current); v="${v##*/}"
     if ! web_enabled && ! web_main_pid >/dev/null; then
-        echo "○  $(t "Trang điều khiển $v: đang TẮT. Bật: sudo izz-immich web on" "Control panel $v: OFF. Open it: sudo izz-immich web on")"; return 1
+        echo "○  $(t "Trang điều khiển $v: đang TẮT. Bật: sudo izz-immich web on" "Control panel $v: OFF. Turn it on: sudo izz-immich web on")"; return 1
     fi
     if web_check_page "$port"; then echo "✅ $(t "Trang $v trả lời đúng ở http://127.0.0.1:$port, chỉ nghe trong máy này" "Page $v answers at http://127.0.0.1:$port, on this machine only")"
     else echo "❌ $(t "Trang $v không ổn" "Page $v has a problem"): $WEB_WHY"; rc=1; fi
@@ -741,8 +743,8 @@ web_off() {
     fi
     [ "$ok" = true ] || return 1
     say_ok "$(t 'Đã tắt trang điều khiển, kể cả sau khi khởi động lại máy' 'The control panel is off, also after a reboot')"
-    say_info "$(t 'Immich, sao lưu và cảnh báo vẫn chạy. Việc đang làm dở vẫn chạy tới khi xong.' 'Immich, backups and alerts keep running. A job that is running goes on until it ends.')"
-    say_info "$(t 'Bật lại: sudo izz-immich web on' 'Open it again: sudo izz-immich web on')"
+    say_info "$(t 'Immich, sao lưu và cảnh báo vẫn chạy. Việc đang làm dở vẫn chạy tới khi xong.' 'Immich, backups and alerts keep running. A running job continues until it is finished.')"
+    say_info "$(t 'Bật lại: sudo izz-immich web on' 'Turn it on again: sudo izz-immich web on')"
     [ "$ts" = true ]
 }
 
@@ -877,7 +879,7 @@ web_tailscale() {
     for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18; do
         body=$(curl -fsS --noproxy '*' --max-time 5 "https://$host:$WEB_TS_PORT/api/session" 2>/dev/null) || body=""
         if grep -qE '"paired": *false' <<< "$body"; then
-            say_ok "$(t 'Mở được qua Tailscale' 'Works through Tailscale'): https://$host:$WEB_TS_PORT"
+            say_ok "$(t 'Mở được qua Tailscale' 'Available through Tailscale'): https://$host:$WEB_TS_PORT"
             say_info "$(t 'Ghép điện thoại: sudo izz-immich web pair' 'Pair a phone: sudo izz-immich web pair')"
             return 0
         fi

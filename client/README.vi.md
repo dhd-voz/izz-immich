@@ -17,7 +17,9 @@ Máy chủ Ubuntu không cần màn hình sau lần cài đầu. Bạn dán mộ
 
 ## Kết nối
 
-Lấy khối lệnh ở **trang phát hành** (khối ở đó đã điền phiên bản và mã SHA-256). Tệp trong thư mục này chưa được điền nên sẽ từ chối chạy.
+Lấy khối lệnh ở **trang phát hành** (khối ở đó đã điền phiên bản và mã SHA-256). Tệp trong thư mục này chưa được điền nên sẽ từ chối chạy. `build/build.sh` ghi bản đã điền vào `dist/client/`.
+
+Khối lệnh nói tiếng Việt khi máy của bạn dùng tiếng Việt, còn lại là tiếng Anh. Muốn tự chọn: đặt biến `IZZ_LANG` là `vi` hoặc `en` trước khi dán.
 
 | Máy của bạn | Tệp | Cách dùng |
 |---|---|---|

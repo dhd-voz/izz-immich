@@ -36,7 +36,7 @@ Dòng thứ ba phải in `izz-immich.sh: OK`. Bước này phát hiện tệp t�
 
 Lệnh cuối sẽ lần lượt:
 
-1. Hỏi ngôn ngữ và yêu cầu đồng ý điều khoản.
+1. Hỏi ngôn ngữ (gợi ý sẵn theo ngôn ngữ của máy bạn) và yêu cầu đồng ý điều khoản.
 2. Kiểm tra máy có dấu hiệu bất thường không. Thường bạn sẽ được hỏi xem lại, gõ `cai` để cài tiếp (xem mục "Kiểm tra dấu hiệu bất thường").
 3. Chép công cụ vào `/usr/local/bin/izz-immich` và bật trang. Từ đây bạn gõ `sudo izz-immich`.
 4. Hỏi mã PIN 6 số.
@@ -110,7 +110,7 @@ Cài Immich lần đầu cũng làm được trên trang.
 
 ## Cảnh báo ra điện thoại
 
-**Mặc định tắt.** Chỉ thiết lập được bằng lệnh, và cần đã cài trang điều khiển. Trên trang chưa xem hay bật được.
+**Mặc định tắt.** Cần đã cài trang điều khiển. Cách dễ nhất: `sudo izz-immich`, chọn **Trang điều khiển, cảnh báo, bảo mật, cập nhật**, rồi **Cảnh báo ra điện thoại**. Ở đó thiết lập ntfy, gửi tin thử, tạm im, tắt, và mở menu của bot Telegram. Trang cho xem tình trạng bot Telegram ở mục Cài đặt, nhưng không đổi được.
 
 ### Bot Telegram
 
@@ -161,10 +161,10 @@ Thiết lập trong trang (mục Sao lưu) hoặc trong menu. Ổ sao lưu phả
 Mỗi lần sao lưu gồm database, ảnh và video, cấu hình.
 
 - **Giữ bản cũ:** ảnh đã xoá trong Immich vẫn còn trên ổ sao lưu. Tệp bị thay đổi thì bản cũ được chuyển vào `versions/` trước khi chép bản mới. Ảnh gốc cũ không bao giờ tự xoá. Bộ database cũ hơn 14 ngày được dọn, nhưng luôn giữ 3 bộ tốt mới nhất.
-- **Thay đổi bất thường:** hơn 20 ảnh gốc bị sửa hay biến mất, số ảnh hoặc người dùng tụt mạnh, thì công cụ giữ mọi thứ, không xoá gì và báo cho bạn. Nếu chính bạn làm: `sudo /usr/local/bin/izz-immich-backup.sh accept`. Nếu không phải, đừng chạy lệnh đó và đừng xoá gì.
-- **Kiểm mã băm:** mỗi đêm đọc lại một phần ổ sao lưu (khoảng 20 phút). Muốn đọc toàn bộ thì chọn kiểm tra bộ sao lưu trên trang.
-- **Khôi phục thử:** mỗi tháng nạp bản database mới nhất vào một database tạm, không nối mạng, rồi đếm ảnh, người dùng và tìm tệp ảnh. Thiếu chỗ thì bỏ qua và báo.
-- **Bản rút khỏi máy:** cắm ổ thứ ba, chạy lệnh dưới để xem UUID, rồi chạy lại kèm UUID. Chép xong thì rút ra, cất nơi khác. Công cụ không định dạng ổ. Quá 35 ngày chưa chép sẽ được nhắc.
+- **Thay đổi bất thường:** hơn 20 ảnh gốc bị sửa hay biến mất, số ảnh hoặc người dùng tụt mạnh, thì công cụ giữ mọi thứ, không xoá gì và báo cho bạn. Nếu chính bạn làm: vào menu, **Kiểm tra bản sao lưu**, chọn chấp nhận (hoặc `sudo /usr/local/bin/izz-immich-backup.sh accept`). Nếu không phải, đừng chấp nhận và đừng xoá gì.
+- **Kiểm mã băm:** mỗi đêm đọc lại một phần ổ sao lưu (khoảng 20 phút). Muốn đọc toàn bộ thì chọn kiểm tra bộ sao lưu trên trang hoặc trong menu.
+- **Khôi phục thử:** mỗi tháng nạp bản database mới nhất vào một database tạm, không nối mạng, rồi đếm ảnh, người dùng và tìm tệp ảnh. Thiếu chỗ thì bỏ qua và báo. Menu và trang cho chạy ngay. Khôi phục thử không đạt, có tệp hỏng hay có thay đổi bất thường đều hiện ở màn hình chính của menu.
+- **Bản rút khỏi máy:** cắm ổ thứ ba, vào menu, **Kiểm tra bản sao lưu**, chọn chép bản rút khỏi máy. Hoặc chạy lệnh dưới để xem UUID, rồi chạy lại kèm UUID. Chép xong thì rút ra, cất nơi khác. Công cụ không định dạng ổ. Quá 35 ngày chưa chép sẽ được nhắc.
 
 ```bash
 sudo /usr/local/bin/izz-immich-backup.sh offline
@@ -210,18 +210,20 @@ Công cụ xem một số thứ hay bị lợi dụng: tài khoản lạ có quy
 
 **Không thấy gì không có nghĩa là máy sạch.** Kẻ đã chiếm quyền root có thể giấu được.
 
-Thấy dấu hiệu đáng ngờ thì công cụ từ chối cài trang điều khiển. Hiện chưa có lệnh lưu "mốc so sánh", nên trang vẫn báo "Chưa kiểm được đủ" và lúc cài bạn được hỏi xem lại.
+Thấy dấu hiệu đáng ngờ thì công cụ từ chối cài trang điều khiển.
+
+**Mốc so sánh:** khi chưa có mốc, công cụ không biết khoá SSH, dịch vụ hay cổng nào là mới, nên trang báo "Chưa kiểm được đủ" và lúc cài bạn được hỏi xem lại. Muốn lưu mốc: trong menu chọn **Kiểm tra dấu hiệu bất thường**, đọc kết quả, rồi gõ `luu`. Chỉ lưu trên máy bạn tin là sạch. Máy đang đáng ngờ thì công cụ không cho lưu, trừ khi bạn gõ xác nhận riêng. Sau khi chính bạn thêm dịch vụ, khoá, hoặc cập nhật công cụ, hãy xem lại và lưu mốc mới.
 
 ## Menu trong terminal
 
-`sudo izz-immich` có chế độ đơn giản và nâng cao, tiếng Việt và tiếng Anh. Ngoài những việc trên, menu còn: nhập ảnh từ ổ cứng ngoài (APFS, NTFS, exFAT, ext4, btrfs, ổ Synology; chỉ đọc), cấu hình GPU (NVIDIA, Intel, AMD), chỉ cho truy cập Immich qua Tailscale, sửa lỗi, chuyển sang máy khác, chẩn đoán.
+`sudo izz-immich` có chế độ đơn giản và nâng cao, tiếng Việt và tiếng Anh. Đổi ngôn ngữ ở mục **Đổi ngôn ngữ / Change language**. Ngoài những việc trên, menu còn: cài, tắt, bật, gỡ trang điều khiển và tạo mã ghép, nhập ảnh từ ổ cứng ngoài (APFS, NTFS, exFAT, ext4, btrfs, ổ Synology; chỉ đọc), cấu hình GPU (NVIDIA, Intel, AMD), chỉ cho truy cập Immich qua Tailscale, sửa lỗi, chuyển sang máy khác, chẩn đoán.
 
 ## Giới hạn đã biết
 
 - Một số phần mới được thử bằng bộ thử tự động và máy ảo, chưa thử trên máy thật. Hãy xem là bản mới và giữ sao lưu.
 - Chưa tự cập nhật được (chưa có khoá ký).
-- Cảnh báo chỉ thiết lập bằng lệnh. Trang chưa cho biết cảnh báo đang bật hay tắt.
-- Chưa lưu được mốc so sánh cho phần kiểm tra dấu hiệu bất thường.
+- Cảnh báo thiết lập trong menu hoặc bằng lệnh. Trang chưa cho biết ntfy đang bật hay tắt.
+- Tin ntfy viết bằng cả hai ngôn ngữ.
 - Không khôi phục được từ trang điều khiển.
 - Mỗi lúc trang chỉ chạy một việc.
 - Immich v4 còn thử nghiệm.

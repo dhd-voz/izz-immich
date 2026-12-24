@@ -86,7 +86,7 @@ tree17() {
         -e "s#^STATE_DIR=.*#STATE_DIR=\"$TT/state\"#" -e "s#^LOG_FILE=.*#LOG_FILE=\"$TT/log\"#" \
         -e "s#^DEFAULT_APP_DIR=.*#DEFAULT_APP_DIR=\"$TT/app\"#" -e "s#^BACKUP_MOUNT=.*#BACKUP_MOUNT=\"$TT/bk\"#" \
         -e "s#^OP_LOCK=.*#OP_LOCK=\"$TT/op.lock\"#" "$R17/izz-immich.sh" > "$d/izz-immich.sh"
-    cp "$R17/lib/00-api.sh" "$d/lib/"
+    cp "$R17/lib/00-api.sh" "$d/lib/"; cp -rL "$R17/client" "$d/"
     sed -e "s#^WEB_ROOT=.*#WEB_ROOT=\"$TT/opt\"#" -e "s#^WEB_PORT_DEFAULT=.*#WEB_PORT_DEFAULT=$P17#" -e "s#^WEB_USER=.*#WEB_USER=\"$U17\"#" \
         -e "s#^WEB_RUN=.*#WEB_RUN=\"$TT/run\"#" -e "s#^WEB_DB_DIR=.*#WEB_DB_DIR=\"$TT/webdb\"#" -e "s#^WEB_JOBS_DIR=.*#WEB_JOBS_DIR=\"$TT/jobs\"#" \
         -e "s#^WEB_HISTORY_DIR=.*#WEB_HISTORY_DIR=\"$TT/history\"#" -e "s#^WEB_UNIT_DIR=.*#WEB_UNIT_DIR=\"$TT/units\"#" \
@@ -128,7 +128,7 @@ X
 }
 mk17() { tree17 "$TT/src-$1" "$1" "${2:-good}" && "$R17/build/build.sh" --root "$TT/src-$1" --out "$TT/dist-$1" 2>&1; }
 pub17() { mkdir -p "$TT/net/$1"; "$R17/build/sign.sh" "$T/key1" "$TT/dist-$1" >/dev/null 2>&1; cp "$TT/dist-$1/izz-immich.sh" "$TT/dist-$1/izz-immich.sh.sig" "$TT/net/$1/"; }
-new17() { fresh; mkdir -p "$TT/run" "$TT/units" "$TT/bin"; ALL17+=("$TT"); }
+new17() { fresh; mkdir -p "$TT/run" "$TT/units" "$TT/bin"; ALL17+=("$TT"); echo LANG_UI=vi >> "$TT/state/state"; }
 x17() { PATH="$B17:$PATH" FAKE_WEB_USER="$U17" timeout 120 setsid -w bash "$@" </dev/null 2>&1; }
 page17() { curl -s --noproxy '*' --max-time 3 "http://127.0.0.1:${1:-$P17}/"; }
 halt17() { local p; for p in "$TT"/sys/*.pid; do [ -f "$p" ] && kill "$(cat "$p")" 2>/dev/null; done; }

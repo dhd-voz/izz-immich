@@ -83,49 +83,49 @@ def L(lang, vi, en):
 # code -> why (vi, en), what to do (vi, en)
 EXPLAIN = {
     "DOCKER_DOWN": ("Immich chạy bên trong Docker, nên cũng dừng theo.", "Immich runs inside Docker, so it has stopped too.",
-                    "Bấm nút bật Docker trên trang điều khiển.", "Use the button on the control page to start Docker."),
+                    "Bấm nút bật Docker trên trang điều khiển.", "Use the button on the control panel to start Docker."),
     "IMMICH_DOWN": ("Các dịch vụ của Immich đã dừng, điện thoại không xem và không tải ảnh lên được.", "Its services have stopped, so phones cannot view or upload photos.",
-                    "Bấm nút bật Immich trên trang điều khiển.", "Use the button on the control page to start Immich."),
+                    "Bấm nút bật Immich trên trang điều khiển.", "Use the button on the control panel to start Immich."),
     "IMMICH_PARTIAL": ("Một vài dịch vụ của Immich đã dừng.", "Some of its services have stopped.",
-                       "Bấm nút bật Immich trên trang điều khiển.", "Use the button on the control page to start Immich."),
+                       "Bấm nút bật Immich trên trang điều khiển.", "Use the button on the control panel to start Immich."),
     "IMMICH_NO_ANSWER": ("Dịch vụ đang chạy nhưng không phản hồi. Có thể vừa khởi động xong.", "It is running but does not respond. It may have just started.",
-                         "Đợi vài phút. Vẫn vậy thì chọn Sửa Immich trên trang điều khiển.", "Wait a few minutes. If nothing changes, choose Repair Immich on the control page."),
+                         "Đợi vài phút. Vẫn vậy thì chọn Sửa Immich trên trang điều khiển.", "Wait a few minutes. If nothing changes, choose Repair Immich on the control panel."),
     "RESTART_LOOP": ("Dịch vụ gặp lỗi ngay sau khi khởi động.", "The service fails right after it starts.",
-                     "Mở trang điều khiển để xem nguyên nhân.", "Open the control page to see the cause."),
+                     "Mở trang điều khiển để xem nguyên nhân.", "Open the control panel to see the cause."),
     "DISK_FULL": ("Khi hết chỗ, Immich và database có thể dừng.", "When space runs out, Immich and its database can stop.",
-                  "Dọn ổ từ trang điều khiển. Việc này không đụng tới ảnh.", "Free up space from the control page. This does not touch your photos."),
+                  "Dọn ổ từ trang điều khiển. Việc này không đụng tới ảnh.", "Free up space from the control panel. This does not touch your photos."),
     "DISK_LOW": ("Ảnh và video mới sẽ dần dùng hết chỗ còn lại.", "New photos and videos will use up what is left.",
-                 "Dọn ổ từ trang điều khiển, hoặc tính chuyện thêm ổ.", "Free up space from the control page, or plan for a bigger disk."),
+                 "Dọn ổ từ trang điều khiển, hoặc tính chuyện thêm ổ.", "Free up space from the control panel, or plan for a bigger disk."),
     "DB_LOOKS_EMPTY": ("Có thể ổ dữ liệu chưa được gắn, hoặc Immich đang mở nhầm chỗ.", "The data disk may not be mounted, or Immich may be looking in the wrong place.",
-                       "Đừng tạo tài khoản mới và đừng xoá gì. Mở trang điều khiển.", "Do not create an account and do not delete anything. Open the control page."),
+                       "Đừng tạo tài khoản mới và đừng xoá gì. Mở trang điều khiển.", "Do not create an account and do not delete anything. Open the control panel."),
     "DB_MISSING": ("Không có database thì Immich không biết các ảnh của bạn.", "Without its database Immich does not know about your photos.",
-                   "Đừng cài lại. Mở trang điều khiển xem hướng dẫn.", "Do not reinstall. Open the control page for guidance."),
+                   "Đừng cài lại. Mở trang điều khiển xem hướng dẫn.", "Do not reinstall. Open the control panel for guidance."),
     "DATA_MOUNT_MISSING": ("Ổ chứa ảnh có thể bị lỏng dây, mất điện hoặc hỏng.", "The disk with your photos may be unplugged, without power or broken.",
-                           "Kiểm tra dây và nguồn của ổ, rồi gắn lại từ trang điều khiển.", "Check its cable and power, then mount it again from the control page."),
+                           "Kiểm tra dây và nguồn của ổ, rồi gắn lại từ trang điều khiển.", "Check its cable and power, then mount it again from the control panel."),
     "RESTORE_INTERRUPTED": ("Dữ liệu có thể mới về được một phần.", "Only part of the data may be back.",
                             "Đừng khởi động Immich. Chọn Sửa lỗi trong công cụ trên máy chủ.", "Do not start Immich. Choose Repair in the tool on the server."),
     "UPDATE_UNVERIFIED": ("Lần cập nhật trước chưa kiểm tra xong.", "The last update did not finish its checks.",
-                          "Mở trang điều khiển để kiểm tra lại.", "Open the control page to run the checks again."),
+                          "Mở trang điều khiển để kiểm tra lại.", "Open the control panel to run the checks again."),
     "UPDATE_SECURITY": ("Bản Immich đang dùng có lỗi bảo mật đã được công bố.", "The installed Immich has a publicly known security flaw.",
-                        "Cập nhật Immich hôm nay từ trang điều khiển.", "Update Immich today from the control page."),
+                        "Cập nhật Immich hôm nay từ trang điều khiển.", "Update Immich today from the control panel."),
     "BACKUP_OFF": ("Nếu ổ hỏng, ảnh sẽ mất.", "If the disk fails, your photos are gone.",
-                   "Thiết lập sao lưu trên trang điều khiển.", "Set up backups on the control page."),
+                   "Thiết lập sao lưu trên trang điều khiển.", "Set up backups on the control panel."),
     "BACKUP_DISK_OFFLINE": ("Ổ có thể đã bị rút, mất điện hoặc hỏng.", "It may be unplugged, without power or broken.",
-                            "Cắm lại ổ, rồi gắn từ trang điều khiển.", "Plug it in again, then mount it from the control page."),
+                            "Cắm lại ổ, rồi gắn từ trang điều khiển.", "Plug it in again, then mount it from the control panel."),
     "BACKUP_FAILED": ("Lần sao lưu gần nhất dừng vì lỗi.", "The latest backup stopped with an error.",
-                      "Mở trang điều khiển xem lý do, rồi sao lưu lại.", "See the reason on the control page, then back up again."),
+                      "Mở trang điều khiển xem lý do, rồi sao lưu lại.", "See the reason on the control panel, then back up again."),
     "BACKUP_PARTIAL": ("Lần sao lưu gần nhất thiếu một phần.", "Part of the latest backup is missing.",
-                       "Sao lưu lại từ trang điều khiển.", "Back up again from the control page."),
+                       "Sao lưu lại từ trang điều khiển.", "Back up again from the control panel."),
     "BACKUP_STALE": ("Bản mới nhất đã cũ. Ảnh thêm sau đó chưa có bản sao.", "The newest one is old. Photos added since then have no copy.",
-                     "Sao lưu ngay từ trang điều khiển.", "Back up now from the control page."),
+                     "Sao lưu ngay từ trang điều khiển.", "Back up now from the control panel."),
     "BACKUP_TIMER_OFF": ("Máy sẽ không tự sao lưu mỗi đêm.", "Nightly backups will not run.",
-                         "Bật lại lịch trên trang điều khiển.", "Turn the schedule back on from the control page."),
+                         "Bật lại lịch trên trang điều khiển.", "Turn the schedule back on from the control panel."),
     "BACKUP_DISK_LOW": ("Hết chỗ thì lần sao lưu sau sẽ hỏng.", "Once it is full, backups will fail.",
                         "Chuẩn bị một ổ lớn hơn.", "Plan for a larger disk."),
     "BACKUP_SUSPECT": ("Nhiều ảnh gốc bị đổi hoặc biến mất cùng lúc. Công cụ đang giữ mọi bản cũ.", "Many originals changed or disappeared at once. All older copies are being kept.",
-                       "Đừng xoá gì. Mở trang điều khiển kiểm tra.", "Do not delete anything. Look into it on the control page."),
+                       "Đừng xoá gì. Mở trang điều khiển kiểm tra.", "Do not delete anything. Look into it on the control panel."),
     "BACKUP_CORRUPT": ("Có tệp trên ổ sao lưu không còn giống lúc chép. Ổ có thể đang hỏng.", "Some files no longer match what was written. The disk may be failing.",
-                       "Kiểm tra lại từ trang điều khiển và chuẩn bị ổ thay thế.", "Verify the backup from the control page and have a replacement disk ready."),
+                       "Kiểm tra lại từ trang điều khiển và chuẩn bị ổ thay thế.", "Verify the backup from the control panel and have a replacement disk ready."),
     "BACKUP_OFFLINE_OLD": ("Bản cất ngoài máy không có ảnh gần đây.", "The copy you keep elsewhere lacks recent photos.",
                            "Cắm ổ đó vào và chép lại.", "Plug that disk in and copy again."),
     "LAN_EXPOSED": ("Mọi thiết bị trong mạng nhà đều mở được Immich.", "Any device on your home network can open Immich.",
@@ -133,19 +133,19 @@ EXPLAIN = {
     "FIREWALL_DRIFT": ("Luật tường lửa không còn đúng như đã đặt.", "Its rules no longer match your settings.",
                        "Xem mục Bảo mật mạng trong công cụ.", "See Network security in the tool."),
     "TAILSCALE_DOWN": ("Khi ra khỏi nhà, điện thoại không vào được Immich.", "Phones cannot reach Immich away from home.",
-                       "Nối lại Tailscale từ trang điều khiển.", "Reconnect Tailscale from the control page."),
+                       "Nối lại Tailscale từ trang điều khiển.", "Reconnect Tailscale from the control panel."),
     "TAILSCALE_KEY_EXPIRING": ("Hết hạn thì mất truy cập từ xa.", "Remote access stops when it expires.",
-                               "Đăng nhập lại Tailscale từ trang điều khiển.", "Sign in to Tailscale again from the control page."),
+                               "Đăng nhập lại Tailscale từ trang điều khiển.", "Sign in to Tailscale again from the control panel."),
     "SERVE_MISMATCH": ("Địa chỉ Tailscale không dẫn tới Immich.", "The Tailscale address does not lead to Immich.",
-                       "Sửa từ trang điều khiển.", "Fix it from the control page."),
+                       "Sửa từ trang điều khiển.", "Fix it from the control panel."),
     "GPU_UNAVAILABLE": ("Xử lý ảnh và video sẽ chậm hơn. Ảnh không bị ảnh hưởng.", "Photos and videos are processed more slowly. Your photos are not affected.",
-                        "Khởi động lại máy khi tiện. Vẫn lỗi thì chọn Sửa lỗi trong công cụ.", "Restart the server when convenient. If it stays, choose Repair in the tool."),
+                        "Khởi động lại máy khi tiện. Vẫn lỗi thì chọn Sửa lỗi trong công cụ.", "Restart the server when convenient. If the problem remains, choose Repair in the tool."),
     "REBOOT_REQUIRED": ("Bản vá đã cài chỉ có tác dụng sau khi khởi động lại.", "Installed updates take effect only after a restart.",
                         "Khởi động lại máy chủ khi không ai đang dùng.", "Restart the server when nobody is using it."),
     "PATCHES_PENDING": ("Bản vá sửa các lỗi mà kẻ xấu có thể lợi dụng.", "They fix flaws that attackers could use.",
                         "Cài bản vá trên máy chủ.", "Install them on the server."),
     "SIGNS_OF_INTRUSION": ("Có thứ lạ trên máy. Có thể bạn tự cài, cũng có thể là người khác.", "Something unfamiliar is on the server. It may be yours, or someone else's.",
-                           "Xem từng mục trên trang điều khiển. Không nhận ra thì rút dây mạng.", "Go through the items on the control page. If you do not recognise them, unplug the network cable."),
+                           "Xem từng mục trên trang điều khiển. Không nhận ra thì rút dây mạng.", "Go through the items on the control panel. If you do not recognise them, unplug the network cable."),
     "NO_MEASUREMENT": ("Phần đo của công cụ đã dừng hoặc gặp lỗi.", "The part of the tool that takes measurements has stopped or failed.",
                        "Kiểm tra trên máy chủ: sudo izz-immich web status", "Check on the server: sudo izz-immich web status"),
     "HISTORY_NOT_SAVED": ("Thường là vì ổ hệ thống đã đầy.", "This usually means the system disk is full.",
@@ -153,7 +153,7 @@ EXPLAIN = {
     "TELEGRAM_FAILED": ("Bot gặp trục trặc.", "The bot ran into trouble.",
                         "Kiểm tra trên máy chủ: sudo izz-immich telegram status", "Check on the server: sudo izz-immich telegram status"),
     "OTHER_ISSUE": ("Tin nhắn này không có chi tiết.", "This message has no details.",
-                    "Mở trang điều khiển để xem.", "Open the control page to see it."),
+                    "Mở trang điều khiển để xem.", "Open the control panel to see it."),
 }
 PARTS = {"immich": ("Immich", "Immich"), "phone": ("Điện thoại", "Phones"), "net": ("Kết nối", "Network"), "disk": ("Ổ đĩa", "Disk"),
          "backup": ("Sao lưu", "Backup"), "system": ("Hệ thống", "System")}
@@ -637,7 +637,7 @@ class Bot:
             return False
         times.append(now)
         if len(times) > RATE_MAX:
-            self.enqueue(who, L(self.lang(person), "Bạn hỏi hơi nhanh. Đợi một phút rồi thử lại.", "That was a lot of questions. Try again in a minute."), ANSWER_TTL_S)
+            self.enqueue(who, L(self.lang(person), "Bạn hỏi hơi nhanh. Đợi một phút rồi thử lại.", "That was a lot of messages. Try again in a minute."), ANSWER_TTL_S)
             return False
         return True
 
@@ -724,7 +724,7 @@ class Bot:
             m = None
         if m:
             return L(lang, "Xem và sửa: ", "View and fix: ") + f"https://{m[1]}:{PAGE_PORT}"
-        return L(lang, "Để xem và sửa, mở trang điều khiển trên máy tính của bạn.", "To view and fix things, open the control page on your computer.")
+        return L(lang, "Để xem và sửa, mở trang điều khiển trên máy tính của bạn.", "To view and fix things, open the control panel on your computer.")
 
     def blind(self, lang, at):
         last = L(lang, f"Lần đo gần nhất lúc {clock(at, lang, self.now())}, đã quá cũ.", f"The last measurement, at {clock(at, lang, self.now())}, is too old.") if at \
@@ -981,7 +981,7 @@ class Bot:
             if end is None or end <= since or job.get("state") not in RESULTS:
                 continue
             last = max(last, int(end))
-            title, result = JOBS.get(str(job.get("action")), ("Một việc trên trang điều khiển", "A task from the control page")), RESULTS[job["state"]]
+            title, result = JOBS.get(str(job.get("action")), ("Một việc trên trang điều khiển", "A task from the control panel")), RESULTS[job["state"]]
             if conf["jobs"] == "on":
                 self.tell(lambda lang, title=title, result=result, end=end: f"{result[lang == 'en'].split(' ', 1)[0]} {title[lang == 'en']}: {result[lang == 'en'].split(' ', 1)[1]} ({clock(end, lang, self.now())})")
         if last != since:
@@ -1082,7 +1082,7 @@ def print_status(store, lang):
     on = {"on": L(lang, "bật", "on"), "off": L(lang, "tắt", "off")}
     print(L(lang, "   Tóm tắt mỗi ngày: ", "   Daily summary: ") + on.get(conf["summary"], conf["summary"]))
     print(L(lang, f"   Báo sao lưu xong: {on[conf['backup']]}, bản vá bảo mật Immich: {on[conf['security']]}, việc từ trang điều khiển: {on[conf['jobs']]}",
-            f"   Backup finished: {on[conf['backup']]}, Immich security updates: {on[conf['security']]}, tasks from the control page: {on[conf['jobs']]}"))
+            f"   Backup finished: {on[conf['backup']]}, Immich security updates: {on[conf['security']]}, tasks from the control panel: {on[conf['jobs']]}"))
     return 0 if d["state"] == "ok" else 1
 
 

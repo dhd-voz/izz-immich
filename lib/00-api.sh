@@ -102,7 +102,7 @@ api_main() {
     chmod 700 "$WORK_DIR"
     trap 'rm -rf -- "$WORK_DIR"' EXIT
     [ -r /etc/os-release ] && [ "$(. /etc/os-release && echo "${ID:-}${VERSION_ID:-}")" = "ubuntu24.04" ] && PLATFORM_CAN_MUTATE=true
-    LANG_UI=$(state_get LANG_UI); LANG_UI="${LANG_UI:-vi}"
+    LANG_UI=$(state_get LANG_UI); LANG_UI="${LANG_UI:-$(lang_default)}"
     api_enter
     scan_hardware
     case "$verb" in

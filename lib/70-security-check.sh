@@ -12,6 +12,7 @@
 #  A check that cannot measure adds a *_UNKNOWN issue. Nothing here ever says
 #  the machine is clean: a compromised root can hide from every one of these.
 # =============================================================================
+SEC_REPORT_SECS=150               # the whole report
 SEC_ROOT=""                       # prefix for /etc, /proc, ... (tests only)
 # Minimum safe versions, from the security review of 2026-12-23. They go out of
 # date: after SEC_FLOOR_EXPIRES "above the floor" no longer means "patched".
@@ -90,13 +91,13 @@ sec_patch_json() {
     fi
 
     if ! command -v apt-get >/dev/null 2>&1 || ! sim=$(sec_apt_sim); then
-        unk+=("$(sec_item 'Không hỏi được apt' 'Could not ask apt' apt-get)")
+        unk+=("$(sec_item 'Không hỏi được apt' 'apt did not answer' apt-get)")
     else
         n=$(grep -c '^Inst ' <<< "$sim")
         nsec=$(grep -c '^Inst .*-security' <<< "$sim")
         if [ "$n" -gt 0 ]; then
             ev+=("$(sec_item 'Gói Ubuntu chờ vá' 'Ubuntu packages waiting' "$n")")
-            ev+=("$(sec_item 'Trong đó là vá bảo mật' 'Of those, security fixes' "$nsec")")
+            ev+=("$(sec_item 'Trong đó là vá bảo mật' 'Of these, security fixes' "$nsec")")
             [ "$nsec" -gt 0 ] && security=true
         fi
         sec_apt_lists_fresh \
@@ -115,7 +116,7 @@ sec_patch_json() {
         out+=("$(sec_issue PATCHES_PENDING_UNKNOWN info false \
             'Không rõ đã vá đủ chưa' 'Patch level unknown' \
             'Có mục không kiểm được.' 'Some checks could not run.' \
-            'Không kiểm được thì không thể nói là ổn.' 'What cannot be checked cannot be called fine.' \
+            'Không kiểm được thì không thể nói là ổn.' 'If something was not checked, it cannot be reported as fine.' \
             'Xem từng mục bên dưới.' 'See the items below.' 'sudo apt update' "$(sec_join "${unk[@]}")")")
     fi
 
@@ -326,7 +327,7 @@ sec_scan_now() {
     if [ -e "$SEC_ROOT/etc/ld.so.preload" ]; then
         if line=$(sec_read "$SEC_ROOT/etc/ld.so.preload"); then
             line=$(grep -vE '^[[:space:]]*(#|$)' <<< "$line" | tr '\n' ' ')
-            [ -n "$line" ] && sec_crit 'Thư viện bị chèn vào mọi chương trình (ld.so.preload)' 'Library injected into every program (ld.so.preload)' "$line"
+            [ -n "$line" ] && sec_crit 'Thư viện bị chèn vào mọi chương trình (ld.so.preload)' 'Library loaded into every program (ld.so.preload)' "$line"
         else sec_unk 'Không đọc được ld.so.preload' 'Could not read ld.so.preload' /etc/ld.so.preload; fi
     fi
 
@@ -364,7 +365,7 @@ sec_scan_now() {
         img="${img#docker.io/}"
         [[ "$img" =~ ^(ghcr\.io/immich-app/|(ghcr\.io/)?henrygd/beszel(-agent)?([:@]|$)|(ghcr\.io/)?fnsys/dockhand([:@]|$)) ]] && continue
         if [ "$priv" = true ]; then sec_crit 'Container đặc quyền lạ' 'Unknown privileged container' "$name ($img)"
-        elif [[ ",$mounts" == *,/,* ]]; then sec_crit 'Container lạ gắn toàn bộ ổ hệ thống' 'Unknown container mounts the whole system' "$name ($img)"
+        elif [[ ",$mounts" == *,/,* ]]; then sec_crit 'Container lạ gắn toàn bộ ổ hệ thống' 'Unknown container has access to the whole system disk' "$name ($img)"
         elif [[ "$mounts" == *docker.sock* ]]; then sec_warn 'Container lạ điều khiển được Docker' 'Unknown container can control Docker' "$name ($img)"; fi
     done <<< "$raw"
 }
@@ -404,7 +405,7 @@ sec_signs_json() {
             "Thấy ${#ev[@]} mục khác thường." "${#ev[@]} unusual items found." \
             'Có thể do bạn tự làm, cũng có thể do người khác.' 'You may have made these changes, or someone else did.' \
             "Đừng xoá gì. Nếu không phải bạn làm: rút mạng, giữ nguyên máy, nhờ người hiểu kỹ thuật.${cmd:+ Nếu mọi mục đều do bạn làm, chạy lệnh này để công cụ ghi nhớ.}" \
-            "Delete nothing. If this was not you: unplug the network, leave the machine as it is, ask someone technical.${cmd:+ If every item is your own work, run this so that the tool remembers it.}" \
+            "Delete nothing. If this was not you: unplug the network, leave the machine as it is, and ask someone technical for help.${cmd:+ If every item is your own work, run this so that the tool remembers it.}" \
             "$cmd" "$(sec_join "${ev[@]:0:40}")")")
     fi
     if [ "${#SEC_UNK[@]}" -gt 0 ]; then
@@ -412,7 +413,7 @@ sec_signs_json() {
         out+=("$(sec_issue SIGNS_OF_INTRUSION_UNKNOWN info false \
             'Chưa kiểm được đủ' 'Check incomplete' \
             'Có mục không kiểm được.' 'Some checks could not run.' \
-            'Không kiểm được thì không thể nói là bình thường.' 'What cannot be checked cannot be called normal.' \
+            'Không kiểm được thì không thể nói là bình thường.' 'If something was not checked, it cannot be reported as normal.' \
             'Xem từng mục. Mốc so sánh chỉ lập trên máy bạn tin là sạch.' 'See each item. Only take a baseline on a machine you trust.' \
             "$cmd" "$(sec_join "${SEC_UNK[@]}")")")
     fi
@@ -429,10 +430,17 @@ sec_verdict() {
     esac
 }
 
+SEC_VERDICT=unknown               # what the last sec_report showed; unknown: it could not check
 sec_report() {
-    local j
-    j=$(sec_signs_json)
-    case "$(sec_verdict "$j")" in
+    local j rc
+    SEC_VERDICT=unknown
+    j=$(api_limit "$SEC_REPORT_SECS" sec_signs_json); rc=$?
+    if [ "$rc" -ne 0 ] || [[ "$j" != '['*']' ]]; then
+        t 'Kết quả: KHÔNG RÕ. Phần kiểm tra không trả lời hoặc hết giờ.' 'Result: UNKNOWN. The check did not answer or ran out of time.'; echo ""
+        return 1
+    fi
+    SEC_VERDICT=$(sec_verdict "$j")
+    case "$SEC_VERDICT" in
         suspicious) t 'Kết quả: ĐÁNG NGỜ' 'Result: SUSPICIOUS' ;;
         review)     t 'Kết quả: CẦN XEM' 'Result: NEEDS A LOOK' ;;
         normal)     t 'Kết quả: bình thường trong các mục đã kiểm' 'Result: normal for the items checked' ;;

@@ -41,7 +41,7 @@ ssh-ed25519 AAAA... izz-immich-release-2"
 1. `build/build.sh`, rồi chạy bộ kiểm thử trên `dist/izz-immich.sh`.
 2. Chép kho mã và `dist/` sang máy ngoại tuyến. Đối chiếu SHA-256 in ra ở hai máy.
 3. `build/sign.sh /đường/dẫn/izz-release-1`
-4. Đăng ba tệp vào bản phát hành GitHub `vX.Y.Z`: `izz-immich.sh`, `izz-immich.sh.sig`, `SHA256SUMS`.
+4. Đăng ba tệp vào bản phát hành GitHub `vX.Y.Z`: `izz-immich.sh`, `izz-immich.sh.sig`, `SHA256SUMS`. Các khối kết nối trong `dist/client/` cũng lấy từ đúng lần dựng này: chúng chứa SHA-256 của tệp vừa ký.
 
 Dựng lại thì phải ký lại: `build.sh` xoá chữ ký cũ.
 
@@ -64,7 +64,7 @@ The tool updates itself only when `izz-immich.sh` carries your signature. Whoeve
 1. **Create two keys** on a clean machine without network (commands above), each with its own passphrase. Key 1 is for daily use, key 2 is the reserve.
 2. **Back up**: key 1 on two USB sticks in two places, key 2 on another stick elsewhere, passphrases apart from them. Test each copy with `ssh-keygen -y -f <key file>`. Never upload a private key, nor use it in GitHub Actions.
 3. **Embed** both public keys in `SU_PUBLIC_KEYS`, one per line. Publish the same lines in the README and on the download page.
-4. **Sign each release**: `build/build.sh`, test, move to the offline machine, compare the SHA-256, `build/sign.sh <key 1>`. Publish `izz-immich.sh`, `izz-immich.sh.sig` and `SHA256SUMS` under the tag `vX.Y.Z`.
+4. **Sign each release**: `build/build.sh`, test, move to the offline machine, compare the SHA-256, `build/sign.sh <key 1>`. Publish `izz-immich.sh`, `izz-immich.sh.sig` and `SHA256SUMS` under the tag `vX.Y.Z`. Take the connect blocks from `dist/client/` of the same build: they hold the SHA-256 of the signed file.
 5. **Replace a key**: sign with key 2, which every machine already trusts, and in that release drop key 1 and add a new reserve. If key 1 leaked, announce it: machines that have not updated still trust it. If both are lost, users must download a new version by hand.
 
 A signature does not protect the very first download: that machine has no key yet. Compare the SHA-256 from GitHub and from the download page.

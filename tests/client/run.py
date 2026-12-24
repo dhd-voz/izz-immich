@@ -182,7 +182,7 @@ def page_ok():
 
 
 setup()
-ENV = dict(os.environ, IZZ_SSH_PORT=str(PORT), IZZ_LOCAL_PANEL=str(PANEL), IZZ_LOCAL_PHOTO=str(PHOTO),
+ENV = dict(os.environ, IZZ_LANG="en", IZZ_SSH_PORT=str(PORT), IZZ_LOCAL_PANEL=str(PANEL), IZZ_LOCAL_PHOTO=str(PHOTO),
            IZZ_BROWSER=os.path.join(T, "browser.cmd" if WIN else "browser"))
 if WIN:   # test the OpenSSH that ships with Windows, not the one from Git
     ENV["PATH"] = r"C:\Windows\System32\OpenSSH;" + ENV["PATH"]

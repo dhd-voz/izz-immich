@@ -325,7 +325,7 @@ SENTENCES = {
     "BACKUP_DISK_LOW": ("Ổ sao lưu sắp đầy.", "Backup disk is nearly full."),
     "BACKUP_SUSPECT": ("Bản sao lưu có dấu hiệu bất thường.", "The backup looks unusual."),
     "BACKUP_CORRUPT": ("Bản sao lưu bị hỏng.", "The backup is damaged."),
-    "BACKUP_OFFLINE_OLD": ("Bản sao rút khỏi máy đã cũ.", "The unplugged copy is old."),
+    "BACKUP_OFFLINE_OLD": ("Bản sao rút khỏi máy đã cũ.", "The offline copy is old."),
     "LAN_EXPOSED": ("Máy đang mở ra mạng nội bộ.", "Open to the local network."),
     "FIREWALL_DRIFT": ("Tường lửa đã bị đổi.", "Firewall has changed."),
     "TAILSCALE_DOWN": ("Tailscale không chạy.", "Tailscale is down."),
@@ -401,15 +401,40 @@ def compose(problems, recovered):
     return "\n".join(out)
 
 
+# Read from the backup disk. While that disk is away, or while the schedule is
+# off, nobody looks at them, so their absence is not good news.
+ON_BACKUP_DISK = {"BACKUP_FAILED", "BACKUP_PARTIAL", "BACKUP_STALE", "BACKUP_DISK_LOW"}
+HIDDEN_BY = {"BACKUP_DISK_OFFLINE": ON_BACKUP_DISK | {"BACKUP_SUSPECT", "BACKUP_CORRUPT"},
+             "BACKUP_TIMER_OFF": ON_BACKUP_DISK | {"BACKUP_DISK_OFFLINE"},
+             "BACKUP_OFF": ON_BACKUP_DISK | {"BACKUP_DISK_OFFLINE", "BACKUP_SUSPECT", "BACKUP_CORRUPT"}}
+
+
+def not_measured(issues):
+    """Parts, and single codes, that this measurement says nothing about."""
+    out = set()
+    for i in issues:
+        code = i["code"].removesuffix("_UNKNOWN")
+        if code == i["code"]:
+            out |= HIDDEN_BY.get(code, set())
+        elif code == "BACKUP_OFFLINE_OLD":
+            out.add(code)
+        elif code == "BACKUP_CORRUPT":
+            # "Not checked lately" is about damage alone. It can last for weeks and
+            # must not hold back the news that the backup itself works again. Without
+            # evidence the disk was not read at all.
+            out |= {code} if i.get("evidence") else {code, "BACKUP_SUSPECT"}
+        else:
+            out.add(i["part"])
+    return out
+
+
 def find_problems(doc):
-    """({code: part}, {parts that could not be measured}) of a checked status."""
-    present, unmeasured = {}, set()
+    """({code: part}, what could not be measured) of a checked status."""
+    present = {}
     for i in doc["issues"]:
-        if i["code"].endswith("_UNKNOWN"):
-            unmeasured.add(i["part"])
-        elif i["severity"] != "info":
+        if not i["code"].endswith("_UNKNOWN") and i["severity"] != "info":
             present[i["code"] if i["code"] in SENTENCES else "OTHER_ISSUE"] = i["part"]
-    return present, unmeasured
+    return present, not_measured(doc["issues"])
 
 
 class Alerter:
@@ -424,8 +449,8 @@ class Alerter:
         self.retry_at = 0
 
     def observe(self, present, unmeasured=()):
-        """present: {code: part}. unmeasured: parts (or "*") that could not be
-        checked, whose problems must not be reported as recovered."""
+        """present: {code: part}. unmeasured: parts, codes (or "*") that could not
+        be checked and must not be reported as recovered."""
         before = json.dumps(self.state, sort_keys=True)
         for code, part in present.items():
             s = self.state.setdefault(code, {"bad": 0, "good": 0, "sent_at": 0, "part": part})
@@ -435,7 +460,7 @@ class Alerter:
             s["bad"] = 0
             if not s["sent_at"]:
                 del self.state[code]
-            elif "*" in unmeasured or s["part"] in unmeasured:
+            elif "*" in unmeasured or s["part"] in unmeasured or code in unmeasured:
                 s["good"] = 0
             else:
                 s["good"] = min(s["good"] + 1, STREAK)
@@ -559,7 +584,7 @@ def main(argv=None):
         cfg["enabled"] = False
     else:
         if not 0 <= a.mute <= 24 * 30:
-            say("Số giờ từ 0 đến 720.", "Hours must be 0 to 720.")
+            say("Số giờ từ 0 đến 720.", "The number of hours must be between 0 and 720.")
             return 1
         cfg["mute_until"] = int(time.time() + a.mute * 3600) if a.mute else 0
     save_json(a.alerts, cfg)

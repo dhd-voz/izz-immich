@@ -148,7 +148,7 @@ v4_compose_change() {   # v4_compose_change cache | db-image <ref>
     v4_replace "$d/new.yml" "$f" || { say_bad "docker-compose.yml"; return 1; }
     if v4_model "$d/after.json" && v4_py same "$d/before.json" "$d/after.json" "$@" 2>>"$LOG_FILE"; then rm -rf "$d"; return 0; fi
     v4_replace "$d/old.yml" "$f" || { say_bad "$(t 'Không trả lại được docker-compose.yml, bản cũ ở' 'Could not put docker-compose.yml back, the old copy is at'): $d/old.yml"; return 1; }
-    say_bad "$(t 'Compose không nhận thay đổi như dự kiến. Đã trả lại file cũ.' 'Compose did not take the change as intended. The old file is back.')"
+    say_bad "$(t 'Compose không nhận thay đổi như dự kiến. Đã trả lại file cũ.' 'Compose did not apply the change as intended. The old file is back.')"
     rm -rf "$d"; return 1
 }
 
@@ -253,11 +253,11 @@ v4_preflight() {   # v4_preflight <running> <target>; 0 = may go ahead
     if [ -z "$free" ]; then v4_note block "Không đo được chỗ trống trên ổ hệ thống." "Could not measure free space on the system disk."
     elif [ "$free" -lt "$V4_IMAGE_GB" ]; then v4_note block "Ổ hệ thống còn ${free}GB, cần ít nhất ${V4_IMAGE_GB}GB để tải bản mới." "The system disk has ${free}GB left, at least ${V4_IMAGE_GB}GB is needed for the download."; fi
 
-    v4_note change "Sao lưu đầy đủ trước khi đổi" "Take a complete backup first"
+    v4_note change "Sao lưu đầy đủ trước khi đổi" "Make a complete backup first"
     [ "$(v4_fact cache)" = yes ] || v4_note change "Thêm thư mục đệm /cache cho Immich" "Add the /cache folder for Immich"
-    v4_note change "Chuyển Immich từ $cur lên $target, giữ nguyên PostgreSQL hiện tại" "Move Immich from $cur to $target, keeping the current PostgreSQL"
+    v4_note change "Chuyển Immich từ $cur lên $target, giữ nguyên PostgreSQL hiện tại" "Upgrade Immich from $cur to $target, keeping the current PostgreSQL"
 
-    v4_note warn "Sau khi lên v4 thì không quay lại v3 được, trừ khi khôi phục từ bản sao lưu." "After moving to v4 there is no way back to v3 except restoring the backup."
+    v4_note warn "Sau khi lên v4 thì không quay lại v3 được, trừ khi khôi phục từ bản sao lưu." "After the upgrade to v4, the only way back to v3 is restoring the backup."
     n=$(v4_sql "SELECT count(*) FROM session WHERE \"appVersion\" ~ '^v?[12][.]' AND \"updatedAt\" > now() - interval '60 days'") || n=""
     if [[ "$n" =~ ^[1-9][0-9]*$ ]]; then
         v4_note warn "Có $n điện thoại còn dùng ứng dụng Immich bản cũ (v2). Hãy cập nhật ứng dụng trước, nếu không điện thoại sẽ không kết nối được." "$n phones still use the old Immich app (v2). Update the app first or they cannot connect."
@@ -309,7 +309,7 @@ v4_apply() {   # v4_apply <running> <target> <backup set>
         return 1
     fi
     v4_ev ev_no_return upgrade
-    say "$(t 'Khởi động Immich v4 và chuyển đổi database. Thư viện lớn có thể mất lâu, đừng tắt máy.' 'Starting Immich v4 and converting the database. A big library can take long, do not switch off.')"
+    say "$(t 'Khởi động Immich v4 và chuyển đổi database. Thư viện lớn có thể mất lâu, đừng tắt máy.' 'Starting Immich v4 and converting the database. A large library can take a long time. Do not turn the machine off.')"
     if ! (cd "$APP_DIR" && docker compose up -d) >>"$LOG_FILE" 2>&1 || ! v4_wait immich-server immich_server v4_immich_ready "$port"; then
         state_set UPDATE_STAGE verify_failed; v4_ev ev_step upgrade fail; return 2
     fi
@@ -338,7 +338,7 @@ v4_abort() {
         || say_bad "$(t 'Immich chưa chạy lại. Hãy vào Sửa lỗi.' 'Immich is not running again. Open Repair.')"
 }
 
-# True only when <backup set> itself was loaded into a throw-away database and
+# True only when <backup set> itself was loaded into a temporary database and
 # passed. The move to v4 is one-way, so "could not be tested" counts as failed.
 v4_backup_tested() {
     local f="$BACKUP_MOUNT/.izz-restoretest"
@@ -348,7 +348,7 @@ v4_restore_test() {   # v4_restore_test <backup set>
     if ! declare -F api_run_backup_restoretest >/dev/null; then
         say_bad "$(t 'Bản công cụ này không khôi phục thử được bản sao lưu.' 'This release cannot test-restore a backup.')"; return 1
     fi
-    say "$(t 'Khôi phục thử bản sao lưu vào database tạm...' 'Restoring the backup into a throw-away database...')"
+    say "$(t 'Khôi phục thử bản sao lưu vào database tạm...' 'Restoring the backup into a temporary database...')"
     # Its events must not mix with ours, and it accepts no arguments of ours.
     # shellcheck disable=SC2034  # read by the sourced API helpers
     ( API_MODE=true; API_OUT=4; API_ARG=(); api_run_backup_restoretest ) 4>>"$LOG_FILE" >>"$LOG_FILE" 2>&1 || return 1
@@ -358,7 +358,7 @@ v4_restore_test() {   # v4_restore_test <backup set>
 
 v4_upgrade() {   # terminal: v4_upgrade <running> <target>
     local cur="$1" target="$2" rc
-    clear; banner "$(t 'NÂNG LÊN IMMICH v4' 'MOVE TO IMMICH v4')"
+    clear; banner "$(t 'NÂNG LÊN IMMICH v4' 'UPGRADE TO IMMICH v4')"
     if ! v4_preflight "$cur" "$target"; then
         say_bad "$(t 'Chưa nâng được. Cần xử lý trước:' 'Not possible yet. First take care of:')"; v4_notes block; pause_return; return 1
     fi
@@ -370,7 +370,7 @@ v4_upgrade() {   # terminal: v4_upgrade <running> <target>
     update_confirm "$cur" "$target" "$UPDATE_BACKUP_SET" || return 1
     run_locked v4_apply "$cur" "$target" "$UPDATE_BACKUP_SET"; rc=$?
     case "$rc" in
-        0) msg "$(t "✅ ĐÃ LÊN IMMICH $target\n\nBản sao lưu trước khi nâng:\n$UPDATE_BACKUP_SET" "✅ IMMICH $target IS RUNNING\n\nBackup from before the move:\n$UPDATE_BACKUP_SET")" 13 78 ;;
+        0) msg "$(t "✅ ĐÃ LÊN IMMICH $target\n\nBản sao lưu trước khi nâng:\n$UPDATE_BACKUP_SET" "✅ IMMICH $target IS RUNNING\n\nBackup from before the upgrade:\n$UPDATE_BACKUP_SET")" 13 78 ;;
         2) msg "$(t "⚠️ CHƯA KIỂM CHỨNG ĐƯỢC $target\n\nĐừng tự đổi về v3. Hãy vào Sửa lỗi. Nếu vẫn không được, khôi phục bản:\n$UPDATE_BACKUP_SET" "⚠️ $target IS NOT VERIFIED\n\nDo not change back to v3 by hand. Open Repair. If that does not help, restore:\n$UPDATE_BACKUP_SET")" 15 78 ;;
     esac
     pause_return; [ "$rc" -eq 0 ]
@@ -383,9 +383,10 @@ v4_api_plan() {
     flow_args_only version && flow_update_check "$1" full || { api_refuse "$FLOW_CODE" "$FLOW_VI" "$FLOW_EN"; return 1; }
     cur=$(get_running_version "$APP_DIR") || cur=""
     if ! v4_preflight "$cur" "$1"; then
-        api_refuse V4_NOT_READY "Chưa lên v4 được:"$'\n'"$(LANG_UI="vi" v4_notes block)" "Cannot move to v4 yet:"$'\n'"$(LANG_UI="en" v4_notes block)"; return 1
+        local why_vi="Chưa lên v4 được:" why_en="Cannot upgrade to v4 yet:"
+        api_refuse V4_NOT_READY "$why_vi"$'\n'"$(LANG_UI="vi" v4_notes block)" "$why_en"$'\n'"$(LANG_UI="en" v4_notes block)"; return 1
     fi
-    api_plan_json immich.update "Nâng Immich lên $1" "Move Immich to $1" "$(v4_notes_json change)" "$(v4_notes_json warn)" 30
+    api_plan_json immich.update "Nâng Immich lên $1" "Upgrade Immich to $1" "$(v4_notes_json change)" "$(v4_notes_json warn)" 30
 }
 v4_api_run() {
     local cur target="$1" rc
@@ -396,12 +397,12 @@ v4_api_run() {
         verify "Kiểm chứng" "Verify" "Đủ ảnh, người dùng, album" "All photos, users and albums present"
     ev_step check run
     if ! { flow_args_only version && flow_update_check "$target" full; }; then
-        ev_step check fail; ev_result failed "Chưa lên v4 được" "Cannot move to v4 yet" "$FLOW_VI" "$FLOW_EN"; return 1
+        ev_step check fail; ev_result failed "Chưa lên v4 được" "Cannot upgrade to v4 yet" "$FLOW_VI" "$FLOW_EN"; return 1
     fi
     cur=$(get_running_version "$APP_DIR") || cur=""
     if ! v4_preflight "$cur" "$target"; then
         ev_step check fail; v4_notes block
-        ev_result failed "Chưa lên v4 được" "Cannot move to v4 yet" "$(LANG_UI="vi" v4_notes block)" "$(LANG_UI="en" v4_notes block)"; return 1
+        ev_result failed "Chưa lên v4 được" "Cannot upgrade to v4 yet" "$(LANG_UI="vi" v4_notes block)" "$(LANG_UI="en" v4_notes block)"; return 1
     fi
     ev_step check ok; ev_step backup run
     if ! update_preupgrade_backup "$cur" || ! v4_restore_test "$UPDATE_BACKUP_SET"; then
@@ -425,7 +426,7 @@ pg19_preflight() {
     local cur db major used free x
     v4_common_checks
     cur=$(get_running_version "$APP_DIR") || cur=""
-    [ "$(immich_major "${cur:-v0}")" -ge 4 ] || v4_note block "Hãy lên Immich v4 trước." "Move to Immich v4 first."
+    [ "$(immich_major "${cur:-v0}")" -ge 4 ] || v4_note block "Hãy lên Immich v4 trước." "Upgrade to Immich v4 first."
     major=$(v4_pg_major) || major=""
     db=$(v4_dbdir)
     if [ -z "$major" ]; then v4_note block "Chưa rõ phiên bản database: không đọc được." "The database version is unknown: it could not be read."
@@ -441,7 +442,7 @@ pg19_preflight() {
     if ! [[ "$used" =~ ^[0-9]+$ && "$free" =~ ^[0-9]+$ ]]; then v4_note block "Không đo được chỗ trống cho database." "Could not measure the space for the database."
     # a full second copy, plus images and new indexes
     elif [ "$free" -lt $((used * 3 / 2 + 5 * 1073741824)) ]; then v4_note block "Không đủ chỗ: nâng cấp cần thêm một bản sao của database." "Not enough space: the upgrade needs a second copy of the database."; fi
-    v4_note change "Sao lưu đầy đủ, rồi dừng Immich" "Take a complete backup, then stop Immich"
+    v4_note change "Sao lưu đầy đủ, rồi dừng Immich" "Make a complete backup, then stop Immich"
     v4_note change "Chuyển database từ PostgreSQL ${major:-?} sang 19. Bản cũ được giữ tại $db/${major:-?}.bak" "Move the database from PostgreSQL ${major:-?} to 19. The old one is kept at $db/${major:-?}.bak"
     ! v4_has block
 }
@@ -480,7 +481,7 @@ pg19_rollback() {   # pg19_rollback <db folder> <old major> <config copy> <count
     say_warn "$(t "Quay lại PostgreSQL $2..." "Returning to PostgreSQL $2...")"
     if ! (cd "$APP_DIR" && docker compose stop immich-server immich-machine-learning database) >>"$LOG_FILE" 2>&1 || ! pg19_db_stopped \
        || ! pg19_put_back "$1" "$2" "$(date +%Y%m%d-%H%M%S)" || ! v4_put_config_back "$3"; then
-        say_bad "$(t "Không tự quay lại được. Immich đang dừng, chưa mất dữ liệu. Database: $1, cấu hình cũ: $3" "Could not return by itself. Immich is stopped, no data is lost. Database: $1, old configuration: $3")"; return 1
+        say_bad "$(t "Không tự quay lại được. Immich đang dừng, chưa mất dữ liệu. Database: $1, cấu hình cũ: $3" "Could not go back automatically. Immich is stopped, no data is lost. Database: $1, old configuration: $3")"; return 1
     fi
     if ! (cd "$APP_DIR" && docker compose up -d) >>"$LOG_FILE" 2>&1 || ! v4_wait immich-server immich_server v4_immich_ready "$(get_current_port "$APP_DIR")" \
        || ! now=$(v4_counts) || ! { [ -z "$4" ] || v4_counts_ok "$4" "$now"; }; then
@@ -519,7 +520,7 @@ pg19_apply() {   # pg19_apply <backup set>
        || ! state_write_pairs PG19_IN_PROGRESS 1 PG19_OLD "$old" PG19_RBDIR "$rb" PG19_COUNTS "$before"; then
         v4_abort "$rb" upgrade; (cd "$APP_DIR" && docker compose start) >>"$LOG_FILE" 2>&1; return 1
     fi
-    say "$(t 'Chuyển đổi database. Đừng tắt máy.' 'Converting the database. Do not switch off.')"
+    say "$(t 'Chuyển đổi database. Đừng tắt máy.' 'Converting the database. Do not turn the machine off.')"
     if ! (cd "$APP_DIR" && docker compose stop database && docker compose up -d --no-deps database) >>"$LOG_FILE" 2>&1 \
        || ! v4_wait database immich_postgres v4_db_ready 19 || ! after=$(v4_counts) || [ "$after" != "$before" ]; then
         say_bad "$(t "Chuyển đổi không đạt. Trước: $before, sau: ${after:-không rõ}" "The conversion failed. Before: $before, after: ${after:-unknown}")"
