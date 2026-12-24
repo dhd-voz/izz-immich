@@ -1,5 +1,55 @@
 # Changelog / Lịch sử thay đổi
 
+## v4.0.0
+
+### Tiếng Việt
+
+**Mới**
+- Trang điều khiển trên trình duyệt: `sudo izz-immich web install`. Ghép thiết bị bằng mã dùng một lần, mã PIN 6 số đặt trong terminal, `web off` và `web on`, mở qua Tailscale.
+- Khối lệnh kết nối và chép ảnh cho Windows, macOS (thư mục `client/`), kèm tắt đăng nhập SSH bằng mật khẩu có tự quay lui.
+- Nút sửa lỗi trên trang, có xem trước thay đổi và đo lại sau khi làm.
+- Cài Immich, cập nhật Immich và thiết lập sao lưu làm được trên trang.
+- Sao lưu 2.0: giữ bản cũ của tệp bị thay đổi, dừng dọn khi thấy bất thường, kiểm mã băm, khôi phục thử hằng tháng, chép ra ổ rút khỏi máy.
+- Cảnh báo ra điện thoại qua ntfy hoặc Telegram. Mặc định tắt, thiết lập bằng lệnh.
+- Kiểm tra dấu hiệu bất thường và bản vá còn chờ. Không thấy gì không có nghĩa là máy sạch.
+- Báo phần ổ LVM còn bỏ trống.
+- Nâng lên Immich v4 ở mức thử nghiệm, mặc định tắt (`sudo IZZ_ENABLE_V4=1 izz-immich`).
+
+**Bảo mật**
+- Ổ dữ liệu, ổ sao lưu và ổ nguồn được gắn với `nosuid,nodev`.
+- Trang chỉ nghe trong máy chủ, chạy bằng người dùng riêng không có quyền quản trị. Thiết bị ký mỗi phiên bằng khoá không xuất ra được.
+- Việc khó quay lại và gỡ thiết bị khác cần PIN.
+
+**Cần biết khi nâng từ v3.x**
+- Mở menu của bản mới một lần (`sudo izz-immich`, hoặc `sudo bash izz-immich.sh` nếu chưa cài trang) để tác vụ sao lưu được thay bằng bản mới.
+- Tệp `izz-immich.sh` cài đặt lấy từ bản phát hành. Tệp ở gốc kho mã giờ chỉ là mã nguồn.
+
+**Chưa có:** tự cập nhật (chưa có khoá ký), bật cảnh báo từ trang, lưu mốc so sánh cho phần kiểm tra dấu hiệu bất thường.
+
+### English
+
+**New**
+- A control page in the browser: `sudo izz-immich web install`. Devices pair with a one-time code, a 6-digit PIN set in the terminal, `web off` and `web on`, access through Tailscale.
+- Blocks for Windows and macOS to connect and copy photos (`client/`), and to turn SSH password login off with an automatic rollback.
+- Fix buttons on the page, showing the changes first and measuring afterwards.
+- Installing Immich, updating it and setting up backup can be done from the page.
+- Backup 2.0: old copies of changed files are kept, cleanup stops on unusual changes, hash checks, a monthly restore test, a copy to an unplugged disk.
+- Phone alerts through ntfy or Telegram. Off by default, set up by command.
+- A check for unusual signs and waiting updates. Finding nothing does not mean the machine is clean.
+- Unused LVM space is reported.
+- Experimental upgrade to Immich v4, off by default (`sudo IZZ_ENABLE_V4=1 izz-immich`).
+
+**Security**
+- Data, backup and source disks are mounted `nosuid,nodev`.
+- The page listens on the server only and runs as its own user without administrator rights. A device signs every session with a key that cannot be exported.
+- Hard-to-undo actions and removing another device need the PIN.
+
+**Coming from v3.x**
+- Open the new menu once (`sudo izz-immich`, or `sudo bash izz-immich.sh` without the control page) so that the backup job is replaced.
+- Install with `izz-immich.sh` from the release. The file in the repository root is now source code only.
+
+**Not yet:** self-update (no signing key), turning alerts on from the page, saving a baseline for the unusual-signs check.
+
 ## v3.4.1
 
 ### Tiếng Việt
