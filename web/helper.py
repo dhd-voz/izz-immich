@@ -115,7 +115,7 @@ ACTIONS = {
     "backup.run": ("low", {}),
     "backup.mount": ("low", {}),
     "backup.timer": ("low", {}),
-    "backup.setup": ("medium", {"disk": disk("backup")}),
+    "backup.setup": ("high", {"disk": disk("backup")}),
     "backup.verify": ("low", {}),
     "backup.restoretest": ("low", {}),
     "immich.update": ("high", {"version": version("immich", rf"v{NUM}\.{NUM}\.{NUM}")}),
