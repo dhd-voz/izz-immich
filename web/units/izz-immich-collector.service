@@ -28,8 +28,9 @@ UMask=0077
 # - Network and sockets: docker, tailscale, checking for versions, and HTTPS to
 #   ntfy for alerts (Telegram: izz-immich-telegram.service).
 # - Devices: nvidia-smi, /dev/dri, disk health.
+# - NoNewPrivileges: with it systemd 255 starts this unit without CAP_SETUID
+#   (measured), and the state of the Telegram bot is asked as the user of the bot.
 # Only what measuring can never need is taken away:
-NoNewPrivileges=yes
 CapabilityBoundingSet=~CAP_SYS_TIME CAP_SYS_BOOT CAP_MAC_ADMIN CAP_MAC_OVERRIDE CAP_LINUX_IMMUTABLE CAP_WAKE_ALARM CAP_AUDIT_CONTROL
 RestrictRealtime=yes
 RestrictSUIDSGID=yes
