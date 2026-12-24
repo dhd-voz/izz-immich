@@ -160,8 +160,8 @@ App.t(vi, en)            App.T({vi,en})           App.esc(s)      App.ic(name, s
 App.num(x, digits)       App.gb(x)                App.ago(sec)    App.clock(epoch)   App.date(epoch)
 App.s                    // {status, age, stale, offline, session, history, job:{job,events}|null, view, sel, tech, lang}
 App.view(name, {title(){}, render(){return html}, mounted(el){}, wide:true|false, part:'backup'|null})
-                         // every view is drawn in #page (the right panel); wide:true widens it, part selects that part in the scene
-App.region(id, fn)       // html for #rail #head #controls #strip, redrawn only when it changed
+                         // every view is drawn in #page (the column); part selects that part in the scene; back(){return [id, action, label]} gives a view its own way back
+App.region(id, fn)       // html for #head #controls, redrawn only when it changed (#rail and #strip stay empty and hidden)
 App.onRender(fn)         // for elements that keep their own DOM (#scene)
 App.issueOfPart(name)    App.unknown()            App.busy()
 App.newJob(job)          App.applyEvents(j, events)   // S.job = {job, steps:[{id,title,check,state}], progress:{id:event}, links, measures, log, noReturn, result}

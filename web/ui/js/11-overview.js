@@ -66,7 +66,7 @@ App.region('head', () => {
 
 /* ---------- round controls ---------- */
 App.region('controls', () => {
-  if (S.view !== 'home' || S.sel || (S.open && S.open !== '@job') || guest() || !S.status || App.unknown() || App.busy() || open('critical').length) return '';
+  if (S.view !== 'home' || S.sel || (S.open && S.open !== '@job') || guest() || !S.status || App.unknown() || S.job || open('critical').length) return '';
   const im = link('immich'), bk = (S.status.backup || {}).enabled && !App.issueOfPart('backup'), dot = patches().length ? `<u class="mk"></u><span class="sr">, ${t('có bản vá bảo mật', 'security fix waiting')}</span>` : '';
   const btn = (id, icon, label, a, more = '', aria = '') => `<li><button type="button" id="qc-${id}" class="qc" data-a="${a}" ${aria ? `aria-label="${aria}"` : ''}><i>${ic(icon, 26)}</i><span>${label}${more}</span></button></li>`;
   return `<ul>${im ? `<li><a id="qc-open" class="qc" href="${esc(im)}" target="_blank" rel="noopener noreferrer"><i>${ic('open', 26)}</i><span>${t('Mở Immich', 'Open Immich')}</span></a></li>` : btn('open', 'open', t('Mở Immich', 'Open Immich'), 'part:immich')}

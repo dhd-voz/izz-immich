@@ -1,22 +1,23 @@
 # Design: the machine is the interface
 
-**Idea.** A car app shows the car, and everything is done on the car. Here the rendered home server stands in that place: phone (left), Immich board with the fan, drive bay, external backup disk (right). What is broken glows ember, on the part itself. Select it: the camera moves in and the right-hand panel shows cause, measurement and the fix. When nothing is wrong there is no colour at all.
+**Idea.** A car app shows the car, and everything is done on the car. Here the rendered home server stands in that place: phone (left), server with four bays (middle), backup disk (right). What is wrong shows on the part itself: the bay slides out, a light turns orange. Press a part or a line of the list: the camera moves in and the column shows the detail.
 
-**Mood.** Night garage: near-black warm ground, brushed graphite, light thin type, one ember. Quiet, precise, nothing decorative. References from the owner: the Tesla vehicle app (one large object, few words, round quick controls, lists with chevrons) and the CyFocus dashboard (warm charcoal, ember glow, instrument strip, hot spots). Take the attitude, never their logos, names, icons or layouts.
+**Mood.** Studio at night: neutral dark grey, brushed metal, white light. Quiet, precise, nothing decorative. Take the attitude of a car app, never the logos, names, icons or layouts of a maker. The number of bays is an illustration; no disk count is written on the picture.
 
-**Colour has one meaning.** Ember `--ember #FF5A1F` = "this needs your hand": critical issues and the one button that fixes them. `--amber #F2B24A` = warning. `--ok #9FE3C1` only for a tick after something was verified. Everything else is white at four strengths. Buttons that are not a fix are white or outlined. Colour never stands alone: always with a word or an icon.
+**Colour has one meaning.** Ember `--ember #FF5A1F` (text: `--ember-soft #FF8A5C`) = "this needs your hand": critical problems and the one button that fixes them. `--amber #F2B24A` = warning. `--ok #3FCF7F` = the battery, good nights and a tick after something was verified. Everything else is white at three strengths. Buttons that are not a critical fix are white or grey. Colour never stands alone: always with a word.
 
 | Token | Value |
 |---|---|
-| `--bg` | `#0B0A09` ground, `--bg-2 #131110` panel, `--bg-3 #1C1917` control, `--line #ffffff17` hairline |
-| `--ink` | `#F5F2EF`, `--ink-2 #B9B2AB` (≥7:1), `--ink-3 #8E867F` (≥4.5:1, labels only) |
-| radius | 14px panels and buttons, 999px round controls; nothing else |
-| type | "Be Vietnam Pro" 300/400/500/600, embedded. Status line 300 at `clamp(34px,4.4vw,64px)`, tracking -0.035em. Numbers `tabular-nums`. Text ≥15px, labels ≥13px |
+| `--bg` | `#141517` column; scene and phone ground `--ground`, a radial gradient `#33363b` to `#141517` |
+| `--ink` | `#fff`, `--ink-2 #c9ccd1`, `--ink-3 #a3a6ac` |
+| radius | 14px buttons, pills and dialogs, full circle for round controls |
+| type | "Be Vietnam Pro" 400/500/600, embedded. Name 34px/600 (phone 28), line title 17px/500, second line 14.5px. Numbers `tabular-nums` |
 
-**Desktop (≥1100px), one screen, no page scroll at 1440x900:** left rail 208px (name, five links, language, technical details); stage in the middle with the status line top-left over the render, round quick controls under the object; right panel 400px, scrolls by itself; instrument strip along the bottom of the stage (free space, 30 backup nights, CPU, memory, temperature), divided by hairlines, not cards.
-**Phone (390px):** status line, scene (object cropped to the machine, 4:3), round controls, list of issues, strip as a 2-column list; bottom bar with five entries; selecting an issue opens a full-height sheet from below.
+**Desktop (≥1100px), one screen, no page scroll:** column 430px (padding 34): name, state sentence, battery with the free space, four round controls (62px), list of seven lines. The scene fills the rest, with four pills that can be pressed. A detail replaces the column (way back on top); the scene stays, moves to the part and fades the others.
+**One column (<1100px):** name, battery, sentence, scene, controls, list. From 700px the scene shows everything with pills; below that only the server, or the backup disk when that is the one with the problem, and the list names the parts. No bottom bar, no sheet.
+**A problem:** the sentence turns orange, then ONE big button for the root cause, then the other problems in order. A critical problem takes the place of the round controls. **A job:** its steps stand where the button was; the pill of the part shows the progress; a bar at the bottom follows while another page is open.
 
-**Motion.** Camera move 700ms `cubic-bezier(.2,.8,.2,1)`; ember breathes slowly (3.2s, opacity only); sheet 320ms; buttons press 1px. Nothing moves on scroll. `prefers-reduced-motion`: everything jumps, ember steady.
+**Motion.** Camera 650ms `cubic-bezier(.2,.8,.2,1)`; change of picture 300ms; detail slides 14px in 220ms; the light on a working part breathes (2.6s). `prefers-reduced-motion`: everything jumps.
 
 **Never:** cards inside cards, gradients on text, glass blur panels, violet, uppercase letter-spaced labels, emoji, English words where Vietnamese exists, dashes as pause marks in copy, captions under the picture.
 
@@ -24,4 +25,4 @@
 
 **States every view must have:** normal, loading, empty, measurement old or connection lost ("Không rõ tình trạng", grey scene, time of the last measurement), job running, job failed, not paired, not installed.
 
-**Scene geometry** (percent of the picture 1800x936): phone 10.2/58.6, net (between phone and box) 19/52, immich 36.7/39.6, disk 68.8/32.8, backup 87.9/54.5; box top-left corner 24.9/24.4. Pictures: `img/base.webp`, `img/disk.webp`, `img/board.webp`, `img/copy.webp` (ember light passes on black, `mix-blend-mode:screen`, same framing).
+**Scene pictures** (one 1800x1012 frame, in percent): pills phone 11.6/33.4, Immich 46.2/37, disk 33.6/66, backup 85.4/51.8. The frame is cut into two halves that fade into each other between 70% and 71.5%: `nas-{ok,disk,bar,off}.webp` (left) and `copy-{ok,warn,off}.webp` (right), drawn with `mix-blend-mode:plus-lighter` so that their sum is exact. disk: a bay is out; bar: only the light strip is orange (Immich stopped); off: no light (unknown, not installed). Together under 600 KB.
