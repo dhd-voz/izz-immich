@@ -301,6 +301,10 @@ iss_box; m='bk_issues_json(){ printf "[{\"code\":\"BACKUP_SUSPECT\",\"severity\"
 st "$m"; hit BACKUP_SUSPECT "issue from the backup module"; is "missing keys are filled in" 'sorted(I["BACKUP_SUSPECT"])==sorted(["code","severity","part","title","summary","why","evidence","blocked_by","action","guide","security","tech"])' True
 for _ in 1 2 3 4 5 6; do [ -e "$TT/run/sec_signs.json" ] && break; sleep 0.5; done
 st "$m"' bk_issues_json(){ return 1; };'; hit BACKUP_CORRUPT_UNKNOWN "backup module fails"; hit SIGNS_OF_INTRUSION_UNKNOWN "unreadable answer"; no PATCHES_PENDING_UNKNOWN "empty list is an answer"
+tg='tele_state_json(){ command sleep 8; };'
+st "$m$tg"; hit BACKUP_SUSPECT "a slow Telegram bot hides no backup problem"; hit TELEGRAM_FAILED_UNKNOWN "a slow bot is not known, not fine"
+st "$m"' bk_issues_json(){ command sleep 8; };'; hit BACKUP_CORRUPT_UNKNOWN "a slow backup check is not known, not fine"
+( exec 5>"$TT/run/modules.lock"; flock 5; command sleep 7 ) & st "$m"; hit BACKUP_CORRUPT_UNKNOWN "a check that never started is not known, not fine"; wait $! 2>/dev/null
 iss_box; d="$TT/app/Ảnh \"nhà\" 'mình'"; mv "$TT/app/library" "$d"; sed -i "s#^UPLOAD_LOCATION=.*#UPLOAD_LOCATION=$d#" "$TT/app/.env"; export S_WHERE="$d" S_FREE=2; st
 hit DISK_FULL "accents and quotes in a path"; has "the path is kept as written" 'Ảnh \"nhà\"' "$J"; unset S_WHERE S_FREE
 export S_APPS=$'hub|henrygd/beszel:0.12|0.0.0.0:8888->8090/tcp, [::]:8888->8090/tcp\nagent|henrygd/beszel-agent|\ndh|fnsys/dockhand|127.0.0.1:3000->3000/tcp\n'; iss_box; st

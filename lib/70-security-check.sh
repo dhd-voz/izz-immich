@@ -267,7 +267,7 @@ SEC_OWN_UNIT='(izz-immich-(web|web-taken|helper|collector|backup|telegram|firewa
 sec_own_lines() {   # today's lines of our own files and of the port of Immich
     local port; port=$(get_current_port "${APP_DIR:-$(state_get APP_DIR)}" 2>/dev/null) || port=""
     { api_limit "$SEC_PART_SECS" sec_collect_auto && api_limit "$SEC_PART_SECS" sec_collect_ports; } \
-        | grep -E $'^(auto\t/etc/systemd/system/([a-z.-]+\\.(wants|requires)/)?'"$SEC_OWN_UNIT"$'(\\.d/izz-immich\\.conf)?\t|port\ttcp '"${port:-0}"$' docker-proxy\t)'
+        | grep -E $'^(auto\t/etc/systemd/system/([a-z.-]+\\.(wants|requires)/)?'"$SEC_OWN_UNIT"$'(\\.d/izz-immich(-dns)?\\.conf)?\t|port\ttcp '"${port:-0}"$' docker-proxy\t)'
     [ "${PIPESTATUS[0]}" = 0 ]
 }
 sec_own_names() { cut -f1,2 | sort -u; }

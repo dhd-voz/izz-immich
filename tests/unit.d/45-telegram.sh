@@ -110,6 +110,8 @@ echo "1001 /status" >> "$TT/say"; sent45 "Measured at" && ok "a question is answ
 o=$(x45 status); has "status is good" "rc=0" "$o"; has "one person" "Đã ghép: 1" "$o"
 o=$(L45=en x45 status); has "English status" "connected to Telegram" "$o"; hasnt "without Vietnamese" "Đã" "$o"
 o=$(x45 fn tele_state_json); has "status document: ok" '"enabled": true, "state": "ok", "recipients": 1' "$o"; hasnt "no ids in it" 1001 "$o"
+mv "$TT/tele/people.json" "$TT/tele/people.keep"; mkfifo "$TT/tele/people.json"; t0=$SECONDS; o=$(x45 fn tele_state_json); rm -f "$TT/tele/people.json"; mv "$TT/tele/people.keep" "$TT/tele/people.json"
+[ $((SECONDS - t0)) -lt 5 ] && has "a pipe in the bot's folder holds nobody up" '"recipients": null' "$o" || bad "a pipe held the status up" "$o"
 o=$(x45 test); has "test message" "rc=0" "$o"
 o=$(x45 summary 25:00); has "a wrong time is refused" "rc=1" "$o"; o=$(x45 summary 7:30); has "a time is accepted" "07:30" "$o"; has "and shown" "07:30" "$(x45 status)"
 o=$(x45 notify backup on); has "choice stored" "rc=0" "$o"; o=$(x45 notify everything on); has "unknown choice refused" "rc=2" "$o"

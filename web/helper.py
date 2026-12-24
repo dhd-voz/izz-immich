@@ -344,8 +344,8 @@ class Helper:
         os.makedirs(config.jobs_dir, 0o750, exist_ok=True)
         try:
             self.reconcile()                             # after a power cut
-        except Refuse:
-            log("could not ask systemd about unfinished jobs; will try again")
+        except Refuse as e:
+            log(f"unfinished jobs could not be closed ({e}); will try again")
 
     # -- requests
     def handle(self, req):
@@ -523,9 +523,19 @@ class Helper:
                         ended = os.stat(self.job_path(job_id, "events.jsonl")).st_mtime
                     except OSError:
                         ended = self.now()
-                    self.write_job({**job, "state": "interrupted", "ended_at": int(ended)})
+                    try:
+                        self.write_job({**job, "state": "interrupted", "ended_at": int(ended)})
+                    except OSError as e:
+                        raise self.not_recorded(job_id, e) from None
                     log(f"job {job_id} was interrupted")
             return running
+
+    @staticmethod
+    def not_recorded(job_id, e):
+        log(f"job {job_id} could not be recorded: {type(e).__name__} {e}")
+        return Refuse("NO_SPACE" if e.errno in (errno.ENOSPC, errno.EDQUOT) else "JOB_NOT_RECORDED",
+                      "Không ghi được việc này xuống ổ hệ thống, có thể ổ đã đầy. Mở terminal, chạy: sudo izz-immich, rồi chọn Dọn dẹp.",
+                      "This job could not be written to the system disk, which may be full. In a terminal run: sudo izz-immich, then choose Cleanup.")
 
     def refuse_if_busy(self):
         if self.reconcile():
@@ -546,11 +556,8 @@ class Helper:
             self.write_job(job)
             sync_dir(self.cfg.jobs_dir)
         except OSError as e:
-            log(f"job {job_id} could not be recorded: {type(e).__name__} {e}")
             shutil.rmtree(folder, ignore_errors=True)
-            raise Refuse("NO_SPACE" if e.errno in (errno.ENOSPC, errno.EDQUOT) else "JOB_NOT_RECORDED",
-                         "Không ghi được việc này xuống ổ hệ thống, có thể ổ đã đầy. Mở terminal, chạy: sudo izz-immich, rồi chọn Dọn dẹp.",
-                         "This job could not be written to the system disk, which may be full. In a terminal run: sudo izz-immich, then choose Cleanup.") from None
+            raise self.not_recorded(job_id, e) from None
         why = ""
         try:
             r = self.systemctl("start", f"izz-immich-job@{job_id}.service", timeout=40)

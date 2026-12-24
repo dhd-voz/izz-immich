@@ -894,6 +894,20 @@ class Port(Base):
         self.assertTrue(os.path.exists(srv.taken_file(self.cfg)))
         self.assertEqual(self.server.store.devices, {})
 
+    def test_the_note_also_ends_devices_that_could_not_be_read(self):
+        a, _ = self.pair()
+        srv.mark_taken(self.cfg)
+        real = srv.Store.load
+        def broken(store):
+            raise srv.sqlite3.OperationalError("database is locked")
+        srv.Store.load = broken
+        try:
+            self.restart()
+        finally:
+            srv.Store.load = real
+        self.restart()
+        self.assertEqual(self.rq("GET", "/api/session", who=a), (200, {"paired": False}))
+
     def test_devices_of_an_old_port_are_removed_those_of_the_tailnet_stay(self):
         self.pair("a", "CODE-A")
         self.pair("phone", "CODE-B", Host=TAILNET + ":10443", Origin=f"https://{TAILNET}:10443")

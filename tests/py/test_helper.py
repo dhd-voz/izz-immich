@@ -5,6 +5,7 @@
 systemd is replaced by a small stand-in that starts the real job_runner.py; the
 izz-immich tool is replaced by a script whose behaviour each test chooses.
 """
+import errno
 import importlib.util
 import json
 import os
@@ -593,6 +594,26 @@ class Jobs(Case):
         n = len(self.box.calls())
         self.box.make()                                                       # a new helper does not restart it
         self.assertEqual(len(self.box.calls()), n)
+
+    def test_a_full_disk_does_not_stop_the_helper(self):
+        self.box.mode(run="slow")
+        jid = self.start()
+        self.box.wait_child()
+        os.kill(self.box.runner_pid(jid), signal.SIGKILL)
+        time.sleep(0.2)
+        cls, real = type(self.h), type(self.h).write_job
+        def full(*a, **k):
+            raise OSError(errno.ENOSPC, "full")
+        cls.write_job = full
+        try:
+            h = self.box.make()                                               # starts, and says why it refuses
+            with self.assertRaises(helper.Refuse) as r:
+                h.refuse_if_busy()
+            self.assertEqual(r.exception.code, "NO_SPACE")
+        finally:
+            cls.write_job = real
+        h.reconcile()
+        self.assertEqual(self.box.job(jid)["state"], "interrupted")
 
     def test_after_a_reboot(self):
         self.box.mode(run="slow")

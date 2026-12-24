@@ -525,10 +525,15 @@ class Store:
             return self.save("UPDATE devices SET revoked=1, token='', key='' WHERE id=?", id_)
 
     def distrust(self, ids, title, now):
-        """These devices have to pair again. True only when that is on disk."""
+        """These devices have to pair again; None means every one, also those that could not be read
+        at the start. True only when that is on disk."""
         with self.lock:
+            everyone = ids is None
+            ids = list(self.devices) if everyone else ids
             for id_ in ids:
                 self.forget(id_)
+            if everyone:
+                self.save("UPDATE devices SET revoked=1, token='', key=''")
             if ids:
                 LOG.warning("%s", json.dumps({"event": "devices removed", "why": title["en"], "count": len(ids)}))
                 self.record("izz-immich", title, now)
@@ -580,7 +585,7 @@ class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
         """Was the port ours all the time?"""
         store, now, marker = self.store, self.cfg.now(), taken_file(self.cfg)
         if os.path.lexists(marker):
-            if store.distrust(list(store.devices), {"vi": "Gỡ mọi thiết bị: cổng của trang từng không do trang này giữ", "en": "Removed every device: the port of this page was not ours for a while"}, now):
+            if store.distrust(None, {"vi": "Gỡ mọi thiết bị: cổng của trang từng không do trang này giữ", "en": "Removed every device: the port of this page was not ours for a while"}, now):
                 with contextlib.suppress(FileNotFoundError):
                     os.unlink(marker)
         # After a change of port nobody guards the old one, and it may become ours again one day.

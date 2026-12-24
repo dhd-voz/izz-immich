@@ -23,6 +23,7 @@ import re
 import secrets
 import signal
 import sqlite3
+import stat
 import subprocess
 import sys
 import tempfile
@@ -103,7 +104,10 @@ def save_json(path, value):
 def load_json(path):
     """{} when absent, None when unreadable or damaged (never overwrite that)."""
     try:
-        with open(path, "rb") as f:
+        # Some of these belong to another user: a pipe or a link there must not hold or mislead us.
+        with open(os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC), "rb") as f:
+            if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+                raise OSError("not a regular file")
             value = json.loads(f.read(MAX_BYTES))
     except FileNotFoundError:
         return {}

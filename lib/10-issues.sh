@@ -273,12 +273,17 @@ iss_probe_disks() {
 # may print with api_emit or with printf.
 iss_probe_modules() {
     local fn
-    if declare -F tele_state_json >/dev/null; then iss_put telegram "$(tele_state_json)"; fi
     for fn in bk_issues_json bk_offline_issue_json headless_issues_json; do
         declare -F "$fn" >/dev/null || continue
         iss_put "mod_$fn" "!failed"
         ( API_OUT=1; "$fn" ) > "$ISS_DIR/mod.$fn" && mv "$ISS_DIR/mod.$fn" "$ISS_DIR/f/mod_$fn"
     done
+}
+
+# On its own: a bot that is slow or damaged must never cost another measurement.
+iss_probe_telegram() {
+    declare -F tele_state_json >/dev/null || return 0
+    iss_put telegram "$(tele_state_json)"
 }
 
 # ---- Slow facts: refreshed in the background, never waited for ----------------
@@ -364,7 +369,7 @@ iss_status() {
     elif [ -e "$ISS_DIR/f/app_dir_saved" ] && ! restore_expected_mount_ok "$APP_DIR" >/dev/null 2>&1; then ISS_WAS_INSTALLED=true; fi
     iss_put installed "$ISS_WAS_INSTALLED"
 
-    for p in docker services containers web version db paths health backup net disks modules; do iss_spawn "$p"; done
+    for p in docker services containers web version db paths health backup net disks modules telegram; do iss_spawn "$p"; done
     while :; do
         all=true
         for p in "${ISS_JOBS[@]}"; do [ -e "$ISS_DIR/done/$p" ] || all=false; done
@@ -378,7 +383,9 @@ iss_status() {
     done
     iss_refresh
     for a in "${!API_ACTIONS[@]}"; do printf '%s %s\n' "$a" "${API_ACTIONS[$a]}"; done > "$ISS_DIR/f/actions"
-    for a in sec_patch_json sec_signs_json; do declare -F "$a" >/dev/null && : > "$ISS_DIR/f/has_$a"; done
+    for a in sec_patch_json sec_signs_json bk_issues_json bk_offline_issue_json headless_issues_json tele_state_json; do
+        declare -F "$a" >/dev/null && : > "$ISS_DIR/f/has_$a"
+    done
 
     if iss_assemble > "$ISS_DIR/out" 2>"$ISS_DIR/err" && [ -s "$ISS_DIR/out" ]; then
         api_emit "$(cat "$ISS_DIR/out")"; i=0
@@ -999,13 +1006,18 @@ def foreign(text):
 for name, code, vi, en in (("bk_issues_json", "BACKUP_CORRUPT", "bản sao lưu có bị hỏng không", "whether the backup is damaged"),
                            ("bk_offline_issue_json", "BACKUP_OFFLINE_OLD", "bản sao rút khỏi máy còn mới không", "whether the offline copy is recent")):
     text = fact("mod_" + name)
-    if not installed or text is None:
+    if not installed or fact("has_" + name) is None:
         continue
     got = foreign(text)
-    if got is None or (name == "bk_issues_json" and not text.strip()):
+    # No answer at all (the probe ran out of time) is "not known", never "nothing wrong".
+    if text is None or got is None or (name == "bk_issues_json" and not text.strip()):
         unknown(code, "backup", vi, en)
     issues += [i for i in got or [] if not has(i["code"])]
-for i in foreign(fact("mod_headless_issues_json")) or []:
+text = fact("mod_headless_issues_json")
+got = foreign(text)
+if fact("has_headless_issues_json") is not None and (text is None or got is None) and not has("DISK_LOW_UNKNOWN"):
+    unknown("DISK_LOW", "system", "ổ hệ thống còn chỗ chưa dùng không", "whether the system disk has unused space")
+for i in got or []:
     low = next((x for x in issues if x["code"] in ("DISK_FULL", "DISK_LOW")), None)
     if i["code"].endswith("_UNKNOWN"):
         i["part"] = "system"            # unused LVM space says nothing about free space
@@ -1031,7 +1043,7 @@ try:
     telegram = json.loads(fact("telegram") or "null")
 except ValueError:
     pass
-telegram = telegram if isinstance(telegram, dict) else {"enabled": True, "state": "unknown"} if fact("telegram") is not None else None
+telegram = telegram if isinstance(telegram, dict) else {"enabled": True, "state": "unknown"} if fact("has_tele_state_json") is not None else None
 tg = (telegram or {}).get("state")
 tg_words = {"revoked": ("Telegram không nhận token của bot nữa.", "Telegram no longer accepts the token of the bot."),
             "conflict": ("Có chương trình khác đang dùng cùng token.", "Another program is using the same token."),

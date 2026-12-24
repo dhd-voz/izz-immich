@@ -85,8 +85,9 @@ tele_active() { systemctl is-active --quiet "$TELE_UNIT" 2>/dev/null; }
 
 # The program as the bot's own user, with an empty environment. The test address
 # is honoured by the program only for 127.0.0.1 and never inside the unit.
+# TELE_LIMIT: seconds; its files belong to that user, so they may be anything.
 tele_py() {
-    setpriv --reuid "$TELE_USER" --regid "$WEB_USER" --clear-groups --no-new-privs \
+    ${TELE_LIMIT:+timeout -k 0.3 "$TELE_LIMIT"} setpriv --reuid "$TELE_USER" --regid "$WEB_USER" --clear-groups --no-new-privs \
         env -i -C / PATH=/usr/bin:/bin LC_ALL=C.UTF-8 ${IZZ_TELEGRAM_TEST_API:+"IZZ_TELEGRAM_TEST_API=$IZZ_TELEGRAM_TEST_API"} \
         "$WEB_PYTHON" -I "$WEB_ROOT/web/telegram_bot.py" "$@" --state "$TELE_DIR" 2>>"$LOG_FILE"
 }
@@ -388,7 +389,7 @@ tele_state_json() {
     local word out on=true
     if ! tele_has_token || ! tele_enabled; then word=off; on=false
     elif ! tele_active; then word=stopped
-    elif out=$(tele_py state-json) && [[ "$out" == '{"enabled": true, "state": "'* ]]; then printf '%s\n' "$out"; return 0
+    elif out=$(TELE_LIMIT=2.5 tele_py state-json) && [[ "$out" == '{"enabled": true, "state": "'* ]]; then printf '%s\n' "$out"; return 0
     else word=unknown; fi
     printf '{"enabled": %s, "state": "%s", "recipients": null, "last_sent_at": null}\n' "$on" "$word"
 }
