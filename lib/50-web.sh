@@ -7,7 +7,7 @@
 #    status               what is really running, 0 only if everything is fine
 #    off | on             close / open the page (backup and alerts keep running)
 #    tailscale [off]      https://<machine>.<tailnet>:10443
-#    pin-reset            forget the 6-digit PIN
+#    pin-reset            set or replace the 6-digit PIN
 #    remove               take the page off this machine, keep its history
 #
 #  /opt/izz-immich/releases/<version>/{web,units}   one folder per release
@@ -31,9 +31,11 @@ WEB_JOBS_DIR="/var/lib/izz-immich-jobs"
 WEB_HISTORY_DIR="/var/lib/izz-immich-history"
 WEB_UNIT_DIR="/etc/systemd/system"
 WEB_DROPIN="/etc/systemd/system/izz-immich-web.service.d/izz-immich.conf"
+WEB_SOCKET="izz-immich-web.socket"      # systemd holds the port, also while the page restarts
 WEB_TMPFILES="/etc/tmpfiles.d/izz-immich-web.conf"
 WEB_LOCK="/run/izz-immich-web.lock"
 WEB_PYTHON="/usr/bin/python3"
+WEB_GATE_SECS=150            # the whole check of the machine before installing
 WEB_WAIT_SEC=25              # how long a freshly started page may take to answer
 WEB_SERVICES=(izz-immich-collector izz-immich-helper izz-immich-web)   # start order
 
@@ -50,7 +52,7 @@ izz-immich v${VERSION}: $(t 'trang điều khiển' 'control panel')
   sudo izz-immich web status      $(t 'xem trang có đang chạy tốt không' 'see if the page works')
   sudo izz-immich web off | on    $(t 'tắt hoặc bật trang' 'close or open the page')
   sudo izz-immich web tailscale   $(t 'mở trang qua Tailscale (HTTPS)' 'open the page through Tailscale (HTTPS)')
-  sudo izz-immich web pin-reset   $(t 'quên mã PIN: đặt lại' 'forgot the PIN: reset it')
+  sudo izz-immich web pin-reset   $(t 'đặt mã PIN, hoặc đặt lại khi quên' 'set the PIN, or replace a forgotten one')
   sudo izz-immich web remove      $(t 'gỡ trang khỏi máy, giữ lịch sử' 'remove the page, keep its history')
 
 $(t "Cổng mặc định là ${WEB_PORT_DEFAULT}. Đổi cổng: web install --port 8687" "The default port is ${WEB_PORT_DEFAULT}. Another port: web install --port 8687")
@@ -121,6 +123,9 @@ web_current() { readlink -f "$WEB_ROOT/current" 2>/dev/null; }
 web_installed() { [ -L "$WEB_ROOT/current" ] && [ -f "$WEB_ROOT/current/web/server.py" ]; }
 web_enabled() { systemctl is-enabled --quiet izz-immich-web.service 2>/dev/null; }
 web_main_pid() { local p; p=$(systemctl show -p MainPID --value izz-immich-web.service 2>/dev/null); [[ "$p" =~ ^[0-9]+$ ]] && [ "$p" -gt 1 ] && printf '%s' "$p"; }
+web_socket_unit() { [ -e "$WEB_UNIT_DIR/$WEB_SOCKET" ]; }      # releases before 4.0 have none
+# Is it our own unit that has the port, and does it have this one?
+web_socket_listens() { systemctl is-active --quiet "$WEB_SOCKET" 2>/dev/null && [ "$(systemctl show -p Listen --value "$WEB_SOCKET" 2>/dev/null)" = "127.0.0.1:$1 (Stream)" ]; }
 # Never through a proxy: the question is what answers on THIS machine.
 web_get() { curl -fsS --noproxy '*' --max-time 5 "http://127.0.0.1:$1$2" 2>/dev/null; }
 
@@ -279,6 +284,8 @@ web_port_owner() {
     out=$(ss -Htlnp "sport = :$1" 2>/dev/null) || return 1
     [ -n "$out" ] || { printf free; return 0; }
     if pid=$(web_main_pid) && ! grep -qv "pid=$pid," <<< "$out"; then printf ours; return 0; fi
+    # Between two runs of the page only systemd (1) has it, for us.
+    if ! grep -qv '"systemd",pid=1,' <<< "$out" && web_socket_listens "$1"; then printf ours; return 0; fi
     out=$(grep -oE 'users:\(\("[^"]+"' <<< "$out" | head -1) || out=""
     out="${out#*\"}"; out="${out%\"}"
     printf '%s' "${out:-?}"
@@ -309,7 +316,10 @@ web_sec_gate() {
         say_bad "$(t 'Không rõ: bản này thiếu phần kiểm tra dấu hiệu bất thường. Từ chối cài trang điều khiển.' 'Unknown: this copy lacks the check for unusual signs. The control panel is not installed.')"; return 1
     fi
     say_info "$(t 'Đang kiểm tra dấu hiệu bất thường trên máy' 'Checking the machine for unusual signs')"
-    json=$(sec_signs_json 2>>"$LOG_FILE") || json=""
+    json=$(api_limit "$WEB_GATE_SECS" sec_signs_json 2>>"$LOG_FILE")
+    if [ $? = 124 ]; then
+        say_bad "$(t 'Không rõ: kiểm tra máy đã hết giờ mà chưa xong. Từ chối cài trang điều khiển.' 'Unknown: the machine check ran out of time. The control panel is not installed.')"; return 1
+    fi
     detail=$("$WEB_PYTHON" -I -c '
 import json, sys
 def text(x):
@@ -347,6 +357,15 @@ web_terms() {
 # ---- Start and check ------------------------------------------------------------------
 web_start() {
     local s
+    # The port first. When it is already ours it is never let go: only the page restarts.
+    if web_socket_unit; then
+        systemctl enable "$WEB_SOCKET" >>"$LOG_FILE" 2>&1 || { WEB_WHY="$WEB_SOCKET: $(t 'không bật được' 'could not be enabled')"; return 1; }
+        if ! web_socket_listens "$(web_port)"; then
+            # systemd refuses to open the socket while the page runs on another one.
+            systemctl stop "$WEB_SOCKET" izz-immich-web.service >>"$LOG_FILE" 2>&1 || log "stopping the page before moving its port failed"
+            systemctl start "$WEB_SOCKET" >>"$LOG_FILE" 2>&1 || { WEB_WHY="$WEB_SOCKET: $(t 'không giữ được cổng' 'could not take the port')"; return 1; }
+        fi
+    fi
     for s in "${WEB_SERVICES[@]}"; do
         systemctl enable "$s.service" >>"$LOG_FILE" 2>&1 || { WEB_WHY="$s: $(t 'không bật được' 'could not be enabled')"; return 1; }
         systemctl restart "$s.service" >>"$LOG_FILE" 2>&1 || { WEB_WHY="$s: $(t 'không khởi động được' 'could not be started')"; return 1; }
@@ -373,6 +392,7 @@ web_check_page() {   # web_check_page <port> [seconds to wait]
 }
 web_check_services() {
     local s
+    if web_socket_unit && ! web_socket_listens "$(web_port)"; then WEB_WHY="$WEB_SOCKET: $(t 'không giữ cổng của trang' 'does not hold the port of the page')"; return 1; fi
     for s in "${WEB_SERVICES[@]}"; do
         systemctl is-active --quiet "$s.service" || { WEB_WHY="$s: $(t 'không chạy' 'not running')"; return 1; }
     done
@@ -401,6 +421,10 @@ web_install() {
     if [ "$mode" = install ]; then
         banner "$(t 'CÀI TRANG ĐIỀU KHIỂN' 'INSTALL THE CONTROL PANEL')"
         web_need_no_job && web_terms || return 1
+    fi
+    # Tailscale would go on sending visitors to the old port, where anybody may answer next.
+    if [ "$port" != "$(web_port)" ] && [ -n "$(state_get WEB_TAILNET)" ]; then
+        say_bad "$(t 'Trang đang mở qua Tailscale. Trước khi đổi cổng, chạy: sudo izz-immich web tailscale off' 'The page is published through Tailscale. Before changing the port, run: sudo izz-immich web tailscale off')"; return 1
     fi
     web_need_port "$port" && web_need_python || return 1
     [ "$mode" = upgrade ] || web_sec_gate || return 1
@@ -442,6 +466,7 @@ web_install() {
     say_ok "$(t "Trang điều khiển v$VERSION đã chạy, trả lời đúng, chỉ nghe trong máy này" "Control panel v$VERSION is running, answers correctly, listens on this machine only")"
     [ "$mode" = upgrade ] && return 0
     web_wait_status || say_warn "$(t 'Trang mở được nhưng chưa có số đo. Đợi một phút rồi xem lại: sudo izz-immich web status' 'The page opens but has no measurements yet. Wait a minute, then: sudo izz-immich web status')"
+    web_pin_first
     web_pair && web_print_access "$port"
 }
 web_has_systemd() { [ -d /run/systemd/system ]; }
@@ -474,8 +499,16 @@ web_rollback() {
     [ "$ok" = true ]
 }
 
+# Before the page is stopped, or the next visitor would start it again.
+web_socket_close() {
+    web_socket_unit || return 0
+    systemctl disable --now "$WEB_SOCKET" >>"$LOG_FILE" 2>&1 || log "disable $WEB_SOCKET failed"
+    if systemctl is-active --quiet "$WEB_SOCKET"; then say_bad "$WEB_SOCKET: $(t 'vẫn đang chạy' 'still running')"; return 1; fi
+}
+
 web_take_down() {   # stop everything and remove the unit files of <release dir>
     local s f ok=true
+    web_socket_close || ok=false
     for s in izz-immich-web izz-immich-helper izz-immich-collector; do
         [ -e "$WEB_UNIT_DIR/$s.service" ] || continue
         systemctl disable --now "$s.service" >>"$LOG_FILE" 2>&1 || log "disable $s failed"
@@ -486,7 +519,7 @@ web_take_down() {   # stop everything and remove the unit files of <release dir>
     fi
     rm -f -- "${WEB_ROOT:?}/current" "${WEB_TMPFILES:?}"
     if [ -L "$WEB_ROOT/web" ]; then rm -f -- "${WEB_ROOT:?}/web"; fi
-    rm -f -- "${WEB_DROPIN:?}"
+    rm -f -- "${WEB_DROPIN:?}" "${WEB_UNIT_DIR:?}/$WEB_SOCKET.d/izz-immich.conf"
     systemctl daemon-reload || ok=false
     [ ! -e "$WEB_ROOT/current" ] && [ "$ok" = true ]
 }
@@ -512,17 +545,21 @@ web_print_access() {
     echo "$(t 'Ngồi ngay tại máy chủ thì chỉ cần bước 2 và 3.' 'At the server itself, steps 2 and 3 are enough.')"
 }
 
-# ---- Settings of the page: a systemd drop-in, written as a whole ------------------------------
-# Only two values exist, both checked before they get here.
+# ---- Settings of the page: systemd drop-ins, written as a whole ------------------------------
+# Only two values exist, both checked before they get here. The port is written
+# twice: for the socket that listens and for the page, which compares them.
 web_settings_write() {   # <port> <tailnet host or empty>
-    local d="${WEB_DROPIN%/*}" tmp
-    install -d -m 755 "$d" || return 1
-    tmp=$(mktemp "$d/.new.XXXXXX") || return 1
-    if { echo "# written by: izz-immich web"; echo "[Service]"
-         [ "$1" = "$WEB_PORT_DEFAULT" ] || echo "Environment=IZZ_WEB_PORT=$1"
-         [ -z "$2" ] || echo "Environment=IZZ_WEB_TAILNET=$2"; } > "$tmp" && chmod 644 "$tmp" && mv -f "$tmp" "$WEB_DROPIN"; then
-        systemctl daemon-reload; return
-    fi
+    web_dropin "$WEB_DROPIN" "[Service]" \
+        "$([ "$1" = "$WEB_PORT_DEFAULT" ] || echo "Environment=IZZ_WEB_PORT=$1")" "$([ -z "$2" ] || echo "Environment=IZZ_WEB_TAILNET=$2")" || return 1
+    # An empty ListenStream= takes back the port of the unit file.
+    web_dropin "$WEB_UNIT_DIR/$WEB_SOCKET.d/izz-immich.conf" "[Socket]" \
+        "$([ "$1" = "$WEB_PORT_DEFAULT" ] || printf 'ListenStream=\nListenStream=127.0.0.1:%s' "$1")" || return 1
+    systemctl daemon-reload
+}
+web_dropin() {   # <file> <section> <lines...>
+    local f="$1" d="${1%/*}" tmp; shift
+    install -d -m 755 "$d" && tmp=$(mktemp "$d/.new.XXXXXX") || return 1
+    if { echo "# written by: izz-immich web"; printf '%s\n' "$@" | grep .; } > "$tmp" && chmod 644 "$tmp" && mv -f "$tmp" "$f"; then return 0; fi
     rm -f -- "${tmp:?}"
     return 1
 }
@@ -558,16 +595,38 @@ web_put_file() {   # <path> <text>: root writes, izz-web may read
     return 1
 }
 
-web_pin_reset() {
-    local f
-    if [ ! -e "$STATE_DIR/pin" ] && [ ! -e "$STATE_DIR/pin-tries" ]; then say_info "$(t 'Chưa có mã PIN nào. Đặt mã trên trang điều khiển.' 'There is no PIN yet. Set one on the page.')"; return 0; fi
-    echo "$(t 'Mã PIN cũ sẽ bị xoá. Sau đó thiết bị đã ghép nào đặt trước thì mã đó có hiệu lực, nên hãy đặt mã mới ngay.' 'The old PIN is removed. The first paired device to set a new one decides it, so set it right away.')"
-    plain_yes "$(t "  Gõ 'datlai' để xoá mã PIN cũ (Enter để thôi):" "  Type 'reset' to remove the old PIN (Enter to stop):")" "$(t datlai reset)" || { say_info "$(t 'Không thay đổi gì.' 'Nothing changed.')"; return 1; }
-    for f in pin pin-tries; do
-        rm -f -- "${STATE_DIR:?}/${f:?}"
-        [ ! -e "$STATE_DIR/$f" ] || { say_bad "$(t 'Không xoá được mã PIN' 'Could not remove the PIN')"; return 1; }
+# The PIN is typed here and never on the page: whoever got hold of the page, or
+# of its process, before the owner did could choose the first one.
+web_pin_ask() {   # 0 stored, 1 nothing changed
+    local a b out n
+    web_has_tty || { say_bad "$(t 'Cần một cửa sổ gõ được để đặt mã PIN. Dùng: ssh -t' 'A real terminal is needed to set the PIN. Use: ssh -t')"; return 1; }
+    echo "$(t 'Mã PIN gồm 6 chữ số, trang hỏi mã này trước những việc khó quay lại. Chữ số không hiện khi gõ.' 'The PIN has 6 digits. The page asks for it before steps that are hard to undo. The digits are not shown while you type.')"
+    for n in 1 2 3 4 5; do
+        read -rsp "$(t '  Mã PIN mới (Enter để thôi):' '  New PIN (Enter to stop):') " a < /dev/tty || a=""; echo
+        [ -n "$a" ] || return 1
+        read -rsp "$(t '  Gõ lại:' '  Again:') " b < /dev/tty || b=""; echo
+        if [ "$a" != "$b" ]; then say_warn "$(t 'Hai lần gõ khác nhau.' 'The two entries differ.')"; continue; fi
+        # Through a pipe: arguments of a program are visible to every user.
+        if out=$(printf '%s\n' "$a" | "$WEB_PYTHON" -I "$WEB_ROOT/web/helper.py" set-pin "$STATE_DIR" 2>>"$LOG_FILE") && [ -s "$STATE_DIR/pin" ]; then
+            log "web: a PIN was set"; say_ok "$(t 'Đã đặt mã PIN' 'The PIN is set')"; return 0
+        fi
+        out=$("$WEB_PYTHON" -I -c 'import json, sys; print(json.loads(sys.argv[1])["message"][sys.argv[2]])' "$out" "$LANG_UI" 2>/dev/null) || out=$(t 'Không lưu được mã PIN. Xem nhật ký.' 'The PIN could not be stored. See the log.')
+        say_warn "$out"
     done
-    say_ok "$(t 'Đã xoá mã PIN cũ. Mở trang điều khiển và đặt mã mới ngay.' 'The old PIN is gone. Open the page and set a new one now.')"
+    return 1
+}
+web_pin_first() {   # while installing: the page works without a PIN, only the important steps do not
+    [ ! -e "$STATE_DIR/pin" ] || return 0
+    echo
+    if web_has_tty; then web_pin_ask && return 0; fi
+    say_warn "$(t 'Chưa có mã PIN, nên trang chưa làm được các việc quan trọng như cập nhật. Đặt mã: sudo izz-immich web pin-reset' 'There is no PIN, so the page cannot do important steps such as updates yet. Set one: sudo izz-immich web pin-reset')"
+}
+web_pin_reset() {
+    web_need_installed || return 1
+    web_pin_ask && return 0
+    if [ -e "$STATE_DIR/pin" ]; then say_info "$(t 'Không thay đổi gì. Mã PIN cũ vẫn dùng.' 'Nothing changed. The old PIN stays.')"
+    else say_info "$(t 'Vẫn chưa có mã PIN.' 'There is still no PIN.')"; fi
+    return 1
 }
 
 # ---- Status, off, on --------------------------------------------------------------------------
@@ -584,6 +643,10 @@ web_status() {
         if systemctl is-active --quiet "$s.service"; then echo "✅ $s: $(t 'đang chạy' 'running')"
         else echo "❌ $s: $(t 'KHÔNG chạy' 'NOT running')"; rc=1; fi
     done
+    if web_socket_unit; then
+        if web_socket_listens "$port"; then echo "✅ $(t "Cổng $port do systemd giữ, chương trình khác không chiếm được" "Port $port is held by systemd; no other program can take it")"
+        else echo "❌ $(t "Cổng $port KHÔNG do systemd giữ. Chạy: sudo izz-immich web on" "Port $port is NOT held by systemd. Run: sudo izz-immich web on")"; rc=1; fi
+    fi
     tool=$(su_file_version "$TOOL_BIN")
     if [ "${v%%-r*}" != "$tool" ]; then
         echo "⚠️  $(t "Trang ở bản ${v%%-r*}, công cụ ở bản ${tool:-?}. Chạy: sudo izz-immich web install" "The page is version ${v%%-r*}, the tool is ${tool:-?}. Run: sudo izz-immich web install")"; rc=1
@@ -602,26 +665,53 @@ web_status() {
             ours)    echo "✅ Tailscale: https://$(state_get WEB_TAILNET):$WEB_TS_PORT" ;;
             funnel)  echo "❌ $(t 'Tailscale Funnel đang mở máy này ra Internet. Hãy tắt nếu không cố ý.' 'Tailscale Funnel publishes this machine to the Internet. Turn it off unless you meant it.')"; rc=1 ;;
             unknown) echo "⚠️  $(t 'Tailscale: không rõ' 'Tailscale: unknown')" ;;
-            *)       echo "○  $(t 'Tailscale: chưa mở trang này' 'Tailscale: this page is not published')" ;;
+            *)       if [ -n "$(state_get WEB_TAILNET)" ]; then echo "❌ $(t 'Tailscale: trang này chưa được mở lại. Chạy: sudo izz-immich web on' 'Tailscale: this page is not published again yet. Run: sudo izz-immich web on')"; rc=1
+                     else echo "○  $(t 'Tailscale: chưa mở trang này' 'Tailscale: this page is not published')"; fi ;;
         esac
     fi
     return "$rc"
 }
 
+# While the page is off its port is free for any program on this machine. An
+# address in the tailnet that still leads there would show visitors a page of
+# somebody else under our name and certificate.
+web_ts_withdraw() {
+    local st left
+    command -v tailscale >/dev/null 2>&1 || return 0        # without the program nothing is published
+    if ! st=$(web_ts_state "$(web_port)"); then
+        [ -n "$(state_get WEB_TAILNET)" ] || { say_warn "$(t 'Không hỏi được Tailscale. Trang này chưa từng được mở qua Tailscale bằng công cụ.' 'Tailscale did not answer. This tool never published the page through it.')"; return 0; }
+        return 1
+    fi
+    if [ "$st" = ours ]; then
+        timeout 30 tailscale serve --https="$WEB_TS_PORT" off >>"$LOG_FILE" 2>&1 </dev/null || log "tailscale serve off failed"
+    fi
+    left=$(web_ts_left "$(web_port)") || return 1
+    [ -z "$left" ] && return 0
+    say_bad "$(t 'Tailscale vẫn dẫn tới cổng của trang' 'Tailscale still leads to the port of the page'): $left"
+    return 1
+}
+
 web_off() {
-    local s ok=true
+    local s who ok=true ts=true
     web_need_installed || return 1
+    web_ts_withdraw || ts=false
+    web_socket_close || ok=false
     # The collector stays: it also sends the alerts and keeps the history.
     for s in izz-immich-web izz-immich-helper; do
         systemctl disable --now "$s.service" >>"$LOG_FILE" 2>&1 || log "disable $s failed"
         systemctl is-active --quiet "$s.service" && { ok=false; say_bad "$s: $(t 'vẫn đang chạy' 'still running')"; }
     done
     web_enabled && { ok=false; say_bad "$(t 'Trang vẫn tự bật khi khởi động máy' 'The page would still start at boot')"; }
-    web_get "$(web_port)" / >/dev/null && { ok=false; say_bad "$(t 'Vẫn có thứ trả lời ở cổng của trang' 'Something still answers on the port of the page')"; }
+    who=$(web_port_owner "$(web_port)") || who="?"
+    [ "$who" = free ] || { ok=false; say_bad "$(t "Vẫn có chương trình nghe ở cổng của trang: $who" "A program still listens on the port of the page: $who")"; }
+    if [ "$ts" = false ]; then
+        say_bad "$(t "Không chắc Tailscale đã thôi mở trang này. Chạy: sudo tailscale serve --https=$WEB_TS_PORT off, rồi xem: tailscale serve status" "It is not certain that Tailscale stopped publishing this page. Run: sudo tailscale serve --https=$WEB_TS_PORT off, then look at: tailscale serve status")"
+    fi
     [ "$ok" = true ] || return 1
     say_ok "$(t 'Đã tắt trang điều khiển, kể cả sau khi khởi động lại máy' 'The control panel is off, also after a reboot')"
     say_info "$(t 'Immich, sao lưu và cảnh báo vẫn chạy. Việc đang làm dở vẫn chạy tới khi xong.' 'Immich, backups and alerts keep running. A job that is running goes on until it ends.')"
     say_info "$(t 'Bật lại: sudo izz-immich web on' 'Open it again: sudo izz-immich web on')"
+    [ "$ts" = true ]
 }
 
 web_on() {
@@ -629,7 +719,10 @@ web_on() {
     web_need_installed && web_need_port "$port" || return 1
     WEB_WHY=""
     if web_need_user && web_need_dirs && web_start && web_check_started "$port"; then
-        say_ok "$(t "Trang đang chạy và trả lời đúng: http://127.0.0.1:$port" "The page is running and answers correctly: http://127.0.0.1:$port")"; return 0
+        say_ok "$(t "Trang đang chạy và trả lời đúng: http://127.0.0.1:$port" "The page is running and answers correctly: http://127.0.0.1:$port")"
+        # "off" took the address in the tailnet away; whoever had one gets it back.
+        [ -z "$(state_get WEB_TAILNET)" ] || web_tailscale
+        return
     fi
     say_bad "$(t 'Trang không chạy được' 'The page does not work')${WEB_WHY:+: $WEB_WHY}"
     say_info "$(t 'Thử cài lại: sudo izz-immich web install' 'Try installing it again: sudo izz-immich web install')"
@@ -637,21 +730,25 @@ web_on() {
 }
 
 web_remove() {
-    local rel st=free; rel=$(web_current)
+    local rel f; rel=$(web_current)
     web_need_installed && web_need_no_job || return 1
     echo "$(t 'Sẽ gỡ trang điều khiển, các dịch vụ của nó, và cảnh báo ra điện thoại.' 'This removes the control panel, its services, and the alerts to your phone.')"
     echo "$(t 'Giữ lại: ảnh, Immich, sao lưu, lịch sử, công cụ sudo izz-immich.' 'Kept: photos, Immich, backups, history, the tool sudo izz-immich.')"
     plain_yes "$(t "  Gõ 'go' để gỡ (Enter để thôi):" "  Type 'remove' to go on (Enter to stop):")" "$(t go remove)" || { say_info "$(t 'Không thay đổi gì.' 'Nothing changed.')"; return 1; }
-    if [ -n "$(state_get WEB_TAILNET)" ]; then
-        st=$(web_ts_state "$(web_port)") || { say_bad "$(t 'Không rõ Tailscale còn mở trang này không. Chưa gỡ gì.' 'Could not tell whether Tailscale still publishes the page. Nothing was removed.')"; return 1; }
-        [ "$st" != ours ] || web_ts_off || return 1
-    fi
+    web_ts_withdraw || { say_bad "$(t 'Không rõ Tailscale còn mở trang này không. Chưa gỡ gì.' 'Could not tell whether Tailscale still publishes the page. Nothing was removed.')"; return 1; }
     web_take_down "$rel" || { say_bad "$(t 'Chưa gỡ hết. Xem nhật ký' 'Not everything was removed. See the log'): $LOG_FILE"; return 1; }
     WEB_NEW=""; WEB_PREV=""; web_prune_releases
     web_get "$(web_port)" / >/dev/null && { say_bad "$(t 'Vẫn có thứ trả lời ở cổng của trang' 'Something still answers on the port of the page')"; return 1; }
     state_write_pairs WEB_PORT "" WEB_TAILNET "" || return 1
     say_ok "$(t 'Đã gỡ trang điều khiển' 'The control panel is removed')"
-    say_info "$(t 'Lịch sử và danh sách thiết bị còn ở:' 'History and the device list are still in:') $WEB_HISTORY_DIR $WEB_JOBS_DIR $WEB_DB_DIR"
+    say_info "$(t 'Lịch sử còn ở:' 'The history is still in:') $WEB_HISTORY_DIR $WEB_JOBS_DIR"
+    [ -e "$WEB_DB_DIR/web.db" ] || return 0
+    echo "$(t 'Danh sách thiết bị đã ghép vẫn còn. Nếu sau này cài lại, các thiết bị đó vào được ngay mà không cần ghép.' 'The list of paired devices is still here. If you install again later, those devices get in without pairing.')"
+    if web_has_tty && plain_yes "$(t "  Gõ 'xoa' để xoá danh sách này (Enter để giữ):" "  Type 'delete' to delete this list (Enter to keep it):")" "$(t xoa delete)"; then
+        for f in web.db web.db-journal web.db.damaged; do rm -f -- "${WEB_DB_DIR:?}/${f:?}"; done
+        [ ! -e "$WEB_DB_DIR/web.db" ] || { say_bad "$(t 'Không xoá được' 'Could not delete') $WEB_DB_DIR/web.db"; return 1; }
+        say_ok "$(t 'Đã xoá danh sách thiết bị' 'The device list is deleted')"
+    else say_info "$(t 'Giữ danh sách thiết bị ở' 'The device list is kept in') $WEB_DB_DIR"; fi
 }
 
 # ---- Tailscale: https://<machine>.<tailnet>:10443 -------------------------------------------------
@@ -679,6 +776,22 @@ if not found: print("free")
 elif set(found) == {("/", target)}: print("ours")
 else: print("busy", " ".join("".join(c for c in f"{p}={t}" if c.isprintable()) for p, t in found))
 ' "$WEB_TS_PORT" "$1" <<< "$out" 2>>"$LOG_FILE"
+}
+# Every address of the tailnet, on any port, that leads to this port of ours.
+# Prints nothing when there is none; 1 = could not measure.
+web_ts_left() {
+    local out
+    out=$(timeout 15 tailscale serve status --json 2>/dev/null) || return 1
+    "$WEB_PYTHON" -I -c '
+import json, re, sys
+top = json.loads(sys.stdin.read()) or {}
+found = set()
+for s in [top] + list((top.get("Foreground") or {}).values()):
+    ways = [(host + path, h.get("Proxy")) for host, web in (s.get("Web") or {}).items() for path, h in ((web or {}).get("Handlers") or {}).items()]
+    ways += [("tcp " + port, t.get("TCPForward")) for port, t in (s.get("TCP") or {}).items()]
+    found |= {"".join(c for c in name if c.isprintable()) for name, to in ways if re.search(r"(^|[:/])" + sys.argv[1] + r"(/|$)", to or "")}
+print(" ".join(sorted(found)))
+' "$1" <<< "$out" 2>>"$LOG_FILE"
 }
 web_ts_off() {
     timeout 30 tailscale serve --https="$WEB_TS_PORT" off >>"$LOG_FILE" 2>&1 </dev/null || log "tailscale serve off failed"

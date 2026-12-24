@@ -1,0 +1,3 @@
+echo "== scripts the tool generates carry every function they call"
+fresh; o=$(run 'all=$(compgen -A function); grep -oE "declare -f [a-z_ 0-9]+" "'"$SRC"'" "'"$HERE"'"/../lib/*.sh | sed "s/^[^ ]*declare -f //" | while read -r list; do set -- $list; [ $# -gt 3 ] || continue
+  for f in $list; do for c in $(declare -f "$f" 2>/dev/null | sed 1d | grep -oE "\b[a-z][a-z0-9]*(_[a-z0-9]+)+\b" | sort -u); do grep -qx "$c" <<< "$all" && ! grep -qw "$c" <<< "$list" && echo "MISSING $c (called by $f)"; done; done; done; echo checked'); hasnt "no embedded function calls a missing one" "MISSING" "$o"; has "check ran" "checked" "$o"

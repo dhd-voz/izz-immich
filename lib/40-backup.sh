@@ -63,6 +63,9 @@ BKHEAD
         # Shared with the tool: the test judges SQL errors like the real restore,
         # and the state file is written under the same lock.
         declare -f restore_unexpected_errors state_write_pairs
+        # The tool's own checks of where the database is, copied verbatim.
+        printf 'LANG_UI=%q\nLOG_FILE=/dev/null\n' "$LANG_UI"
+        declare -f t log say_bad env_get state_get data_paths fstab_mount_ancestor restore_expected_mount_ok pg_cluster_dir db_dir_has_cluster db_host_dir data_mount_missing
         bk_script_body
     } > "$out" || { say_bad "backup script write"; return 1; }
     bash -n "$out" || { say_bad "backup script syntax"; rm -f "$out"; return 1; }
@@ -137,6 +140,21 @@ app_path(){ local p; p=$(envget "$1"); [ -n "$p" ] || return 0; case "$p" in /*)
 cid(){ local id; id=$(cd "$APP_DIR" && docker compose ps -q "$1" 2>/dev/null); id=${id%%$'\n'*}
        [ -z "$id" ] && { id=$(docker ps -q -f "name=^$2\$" 2>/dev/null); id=${id%%$'\n'*}; }
        printf '%s' "$id"; }
+# With the data disk missing, Docker may have started PostgreSQL on an empty
+# folder. A dump of that looks perfect and would push the real sets out.
+data_in_place() {
+    local at
+    DOUBT=""
+    if at=$(data_mount_missing "$APP_DIR"); then
+        lg "ERROR data disk not mounted: $at — nothing was backed up and no old set was removed"; return 1
+    fi
+    # A hand-edited Compose file can hide the database from these checks. Then it
+    # is still saved when it holds photos, but no old set is removed.
+    if ! at=$(db_host_dir "$APP_DIR"); then DOUBT="database location unknown: $at"
+    elif ! db_dir_has_cluster "$at"; then DOUBT="no database in $at"
+    fi
+    return 0
+}
 load_env() {
     DBU=$(envget DB_USERNAME); DBU=${DBU:-postgres}
     DBN=$(envget DB_DATABASE_NAME); DBN=${DBN:-immich}
@@ -256,6 +274,8 @@ do_backup() {
     SUSPECT=""; CHANGED=""; ASSETS=""; USERS=""; ORIGINALS=""; VANISHED=""
     command -v rsync >/dev/null 2>&1 || { lg "ERROR rsync not installed"; status failed skipped failed skipped; return 1; }
 
+    data_in_place || { status failed failed skipped skipped; return 1; }
+
     # Keep our own log bounded.
     if [ -f "$LOG" ] && [ "$(stat -c %s "$LOG")" -gt 5242880 ]; then
         tail -n 5000 "$LOG" > "$LOG.tmp" && mv -f "$LOG.tmp" "$LOG"
@@ -311,6 +331,12 @@ do_backup() {
     VER=""
     [ -n "$SRV" ] && VER=$(docker inspect "$SRV" --format '{{index .Config.Labels "org.opencontainers.image.version"}}' 2>/dev/null | tr -d ' \r\n"')
     case "$VER" in ""|"<no value>") VER="unknown" ;; esac
+    if [ -n "$DOUBT" ]; then
+        case "$ASSETS" in
+            ""|0|*[!0-9]*) DB=failed; lg "ERROR $DOUBT, and no photos were found in the running database" ;;
+            *) lg "NOTE $DOUBT — saved from the running container" ;;
+        esac
+    fi
     MAN="$SET/manifest"
     if ! printf 'set=%s\nimmich_version=%s\ndb=%s\nlibrary=%s\nconfig=%s\nassets=%s\nusers=%s\noriginals=%s\nchanged=%s\nvanished=%s\nsuspect=%s\n' \
             "$D" "$VER" "$DB" "$LIB" "$CFG" "$ASSETS" "$USERS" "$ORIGINALS" "$CHANGED" "$VANISHED" "$SUSPECT" | put_file "$MAN" \
@@ -326,6 +352,12 @@ do_backup() {
     hold=""
     [ -n "$SUSPECT" ] && hold="suspicious changes"
     [ "$(kv "$INTEGRITY_FILE" result)" = damaged ] && hold="damaged files on the backup disk"
+    case "$ASSETS" in ""|0|*[!0-9]*) hold="photos in the database: ${ASSETS:-unknown}" ;; esac
+    [ -n "${DOUBT:-}" ] && hold=$DOUBT
+    # Sets from before this machine's database was created, or found on the disk
+    # when it was chosen, may be the only copy of an earlier library.
+    keep_upto=$(cat "${BACKUP_MOUNT}/.izz-keep-upto" 2>/dev/null); since=$(state_get BACKUP_KEEP_BEFORE)
+    [[ "$since" > "$keep_upto" ]] && keep_upto=$since
     if [ -n "$hold" ]; then lg "keeping every old set and version: $hold"
     else
         okc=0
@@ -333,6 +365,7 @@ do_backup() {
             valid=no; valid_set "$s" && valid=yes
             if [ "$s" = "$SET" ]; then [ "$valid" = yes ] && okc=$((okc+1)); continue; fi
             if [ "$valid" = yes ] && [ "$okc" -lt "$MIN_OK" ]; then okc=$((okc+1)); continue; fi
+            { [ -z "$keep_upto" ] || [[ "${s##*/}" > "$keep_upto" ]]; } || continue
             [ -n "$(find "$s" -maxdepth 0 -mtime "+${KEEP_DAYS}" 2>/dev/null)" ] && rm -rf -- "$s"
         done < <(sets_newest_first)
         # Old thumbnails and transcoded video can be made again by Immich. Old

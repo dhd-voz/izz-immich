@@ -13,7 +13,7 @@
 # =============================================================================
 api_register immich.update high
 api_register immich.setup  high
-api_register backup.setup  medium
+api_register backup.setup  high
 
 FLOW_FSTAB="/etc/fstab"
 FLOW_DATA_MOUNT="/mnt/immich-data"         # the tool chooses the folder, never the caller
@@ -113,9 +113,7 @@ flow_tick_stop() {
 
 # ---- Facts about Immich ------------------------------------------------------
 flow_db_has_cluster() {   # flow_db_has_cluster <database dir>
-    if declare -F db_dir_has_cluster >/dev/null; then db_dir_has_cluster "$1"; return $?; fi
-    # Old layout, and the layout of the PostgreSQL 18+ images.
-    [ -f "$1/PG_VERSION" ] || [ -n "$(compgen -G "$1/[0-9]*/docker/PG_VERSION")" ]
+    db_dir_has_cluster "$1"
 }
 
 # Number of photos and videos in the running database. Empty = not measured.
@@ -310,6 +308,7 @@ api_plan_immich_update() {
         api_plan_json immich.update "Xác minh bản cập nhật $target" "Verify the update to $target" "$(flow_list "${FLOW_CHANGES[@]}")" "[]" 5
         return 0
     fi
+    if v4_is_move "$FU_CURRENT" "$target"; then v4_api_plan "$target"; return; fi
     flow_change "Sao lưu đầy đủ một lần trước khi làm. Sao lưu lỗi thì dừng, không cập nhật." "Take one complete backup first. If the backup fails, there is no update."
     flow_change "Tải Immich $target." "Download Immich $target."
     flow_change "Chuyển Immich từ $FU_CURRENT lên $target. Immich tạm ngừng trong lúc này." "Move Immich from $FU_CURRENT to $target. Immich is unavailable meanwhile."
@@ -329,6 +328,7 @@ api_plan_immich_update() {
 api_run_immich_update() {
     local target="${API_ARG[version]:-}" mode rc
     mode=$(flow_update_mode "$target")
+    if [ "$mode" != verify ] && [ "$IMMICH_MAX_MAJOR" -ge 4 ] && v4_is_move "$(get_running_version "$APP_DIR" 2>/dev/null)" "$target"; then v4_api_run "$target"; return; fi
     if [ "$mode" = verify ]; then
         ev_steps check "Kiểm tra trước" "Check first" "Đúng lần cập nhật đang dở" "It is the update that is still open" \
                  verify "Đợi Immich và đo lại" "Wait for Immich and measure again" "Trả lời, đúng phiên bản, đủ ảnh" "It answers, right version, all photos"
@@ -720,7 +720,7 @@ flow_backup_apply() {   # flow_backup_apply <uuid>
         flow_err NO_RSYNC "Không cài được rsync, công cụ dùng để chép ảnh." "rsync, which copies the photos, could not be installed."; return 1
     fi
     flow_backup_save || { flow_err STATE_WRITE "Không lưu được cấu hình sao lưu hiện tại." "The current backup configuration could not be saved."; return 1; }
-    flow_mount_disk "$uuid" "$BACKUP_MOUNT" "$FD_FSTYPE" "defaults,nofail,x-systemd.device-timeout=10s" "$prev" backup || return 1
+    flow_mount_disk "$uuid" "$BACKUP_MOUNT" "$FD_FSTYPE" "defaults,nofail,nosuid,nodev,x-systemd.device-timeout=10s" "$prev" backup || return 1
     if [ "$uuid" != "$prevset" ] && flow_backup_foreign; then
         flow_err BACKUP_DISK_HAS_SETS "Ổ này đang giữ bản sao lưu của một lần cài Immich khác. Công cụ không ghi lẫn vào để khỏi mất bản cũ. Hãy dùng ổ khác, hoặc khôi phục bản đó trong terminal: sudo izz-immich." \
             "This disk holds backups of another Immich installation. The tool does not mix them, so that the old ones are not lost. Use another disk, or restore them in the terminal: sudo izz-immich."
@@ -741,7 +741,8 @@ flow_backup_apply() {   # flow_backup_apply <uuid>
     flow_done
 
     flow_begin job
-    if ! { mkdir -p "$BACKUP_MOUNT/sets" "$BACKUP_MOUNT/library" && write_backup_script "$APP_DIR" "$uuid" && backup_install_units \
+    if ! { mkdir -p "$BACKUP_MOUNT/sets" "$BACKUP_MOUNT/library" && { [ "$(state_get BACKUP_UUID)" = "$uuid" ] || backup_protect_found_sets >>"$LOG_FILE"; } \
+           && write_backup_script "$APP_DIR" "$uuid" && backup_install_units \
            && systemctl enable --now izz-immich-backup.timer >>"$LOG_FILE" 2>&1 && state_set BACKUP_UUID "$uuid"; }; then
         flow_err BACKUP_JOB "Không cài được việc sao lưu hằng đêm." "The nightly backup job could not be installed."
         flow_backup_undo; return 1
@@ -1076,7 +1077,7 @@ flow_setup_disk() {
     flow_disk_check "$FS_DISK" || return 1
     # Before docker.service: with nofail alone systemd may start Docker while
     # the disk is still being mounted.
-    flow_mount_disk "$FS_DISK" "$FLOW_DATA_MOUNT" "$FD_FSTYPE" "defaults,nofail,x-systemd.device-timeout=30s,x-systemd.before=docker.service" "$(state_get DATA_UUID)" data || return 1
+    flow_mount_disk "$FS_DISK" "$FLOW_DATA_MOUNT" "$FD_FSTYPE" "defaults,nofail,nosuid,nodev,x-systemd.device-timeout=30s,x-systemd.before=docker.service" "$(state_get DATA_UUID)" data || return 1
     flow_need_space "$FLOW_DATA_MOUNT" "$FLOW_NEED_GB" "ổ chứa ảnh" "the photo disk" || { flow_mount_undo; return 1; }
     state_write_pairs DATA_UUID "$FS_DISK" DATA_MOUNT "$FLOW_DATA_MOUNT" \
         || { flow_err STATE_WRITE "Không ghi nhớ được ổ chứa ảnh." "The photo disk could not be remembered."; flow_mount_undo; return 1; }
@@ -1184,6 +1185,9 @@ flow_setup_start() {
         refuse_unsafe_db_start "$FS_DIR" || { flow_err DB_NOT_SAFE "Database không ở trạng thái an toàn để khởi động." "The database is not in a safe state to start."; return 1; }
     elif [ "$(state_get SETUP_DB_SEEN)" = 1 ]; then
         flow_err DB_MISSING "Database của lần chạy trước không còn ở $FS_DB. Dừng để không tạo database trống." "The database of the earlier run is no longer in $FS_DB. Stopped so that no empty one is created."; return 1
+    else
+        # A new database: backups made before this moment are never expired.
+        backup_keep_older_sets || { flow_err STATE_WRITE "Không ghi được dấu giữ các bộ sao lưu cũ." "The mark that keeps older backups could not be written."; return 1; }
     fi
     state_set SETUP_STAGE starting || { flow_err STATE_WRITE "Không ghi được trạng thái cài đặt." "The setup state could not be written."; return 1; }
     (cd "$FS_DIR" && docker compose up -d) >>"$LOG_FILE" 2>&1 || { flow_err START_FAILED "Docker báo lỗi khi khởi động Immich." "Docker reported an error while starting Immich."; return 1; }

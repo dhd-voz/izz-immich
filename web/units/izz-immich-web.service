@@ -1,15 +1,20 @@
 # The page. It has no rights: every change goes through helper.sock.
+# The port belongs to izz-immich-web.socket and stays taken while the page restarts:
+# another program on this machine must not be able to answer in its place.
 [Unit]
 Description=izz-immich control panel (page, 127.0.0.1 only)
 Wants=izz-immich-helper.service izz-immich-collector.service
-After=izz-immich-helper.service izz-immich-collector.service
+Requires=izz-immich-web.socket
+After=izz-immich-web.socket izz-immich-helper.service izz-immich-collector.service
+# After "too many restarts" systemd would close the socket as well, and free the port.
+StartLimitIntervalSec=0
 
 [Service]
 Type=exec
 User=izz-web
 Group=izz-web
 ExecStart=/usr/bin/python3 -I /opt/izz-immich/web/server.py
-Restart=on-failure
+Restart=always
 RestartSec=3
 StateDirectory=izz-immich-web
 StateDirectoryMode=0700
@@ -27,6 +32,8 @@ CapabilityBoundingSet=
 AmbientCapabilities=
 ProtectSystem=strict
 ProtectHome=yes
+# These sockets accept every user of the machine; the page needs none of them.
+InaccessiblePaths=-/run/docker.sock -/run/dbus -/run/tailscale
 PrivateTmp=yes
 PrivateDevices=yes
 PrivateUsers=yes

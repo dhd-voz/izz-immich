@@ -96,21 +96,14 @@ async function send(pin) {
   App.focusNext('job-h'); App.render(); const p = $('#page'); p.scrollTop = 0; scrollTo(0, 0);
 }
 
-/* The first PIN is normally set while pairing. Without one nothing risky could run, so it can be set here too. */
+/* Without a PIN nothing risky can run. It is set at the terminal of the server, never here. */
 function askNewPin() {
-  const f = (id, l) => `<label class="field" for="${id}"><span>${l}</span><input id="${id}" class="pin" type="password" inputmode="numeric" autocomplete="off" maxlength="6"></label>`;
   App.dialog({ title: t('Đặt mã PIN trước', 'Set a PIN first'), close: false,
-    body: `<div class="plan"><p>${t('Việc khó quay lại cần mã PIN 6 số, để người khác cầm máy của bạn không bấm nhầm.', 'Steps that are hard to undo need a 6-digit PIN, so nobody else holding your device can start them.')}</p>${f('pin-new', t('Mã PIN mới', 'New PIN'))}${f('pin-again', t('Nhập lại', 'Repeat it'))}<p id="plan-err" class="plan-err" role="alert"></p></div>`,
-    actions: [{ id: 'pin-save', a: 'pin-save', label: t('Lưu mã PIN', 'Save the PIN') }, { a: 'close-dialog', label: t('Để sau', 'Not now'), kind: 'line' }] });
+    body: `<div class="plan"><p>${t('Việc khó quay lại cần mã PIN 6 số, để người khác cầm máy của bạn không bấm nhầm. Đặt mã trên máy chủ bằng lệnh này:', 'Steps that are hard to undo need a 6-digit PIN, so nobody else holding your device can start them. Set it on the server with this command:')}</p>${App.kit.cmd('sudo izz-immich web pin-reset')}</div>`,
+    actions: [{ id: 'pin-check', a: 'pin-check-plan', label: t('Tôi đã đặt xong', 'I have set it') }, { a: 'close-dialog', label: t('Để sau', 'Not now'), kind: 'line' }] });
 }
-App.on('pin-save', async () => {
-  const a = $('#pin-new').value, b = $('#pin-again').value;
-  if (!/^\d{6}$/.test(a)) return complain(t('Mã PIN gồm đúng 6 số.', 'The PIN has exactly 6 digits.'), '#pin-new');
-  if (a !== b) return complain(t('Hai lần nhập không giống nhau.', 'The two entries differ.'), '#pin-again');
-  try { refuse(await App.data.setPin(a)); if (S.session) S.session.pin_set = true; if (P) confirm(); }
-  catch (e) { complain(answered(e) ? T(e.text) : explain(e, false)[1], '#pin-new'); }
-});
-document.addEventListener('keydown', ev => { const go = { 'plan-pin': 'plan-go', 'pin-again': 'pin-save' }[ev.target.id]; if (ev.key === 'Enter' && go) { ev.preventDefault(); App.actions[go](); } });
+App.on('pin-check-plan', async () => { if (await App.kit.pinCheck() && P) confirm(); });
+document.addEventListener('keydown', ev => { const go = { 'plan-pin': 'plan-go' }[ev.target.id]; if (ev.key === 'Enter' && go) { ev.preventDefault(); App.actions[go](); } });
 
 /* ---------- the job on screen ---------- */
 const WORD = {

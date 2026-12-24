@@ -1,0 +1,7 @@
+echo "== second review: small guards"
+fresh; o=$(FAKE_VERSION=v3.3.5 run 'update_backup_set_valid(){ return 0; }; pull_guarded(){ rm -rf "$TT/app/postgres"/*; return 0; }; update_apply v3.3.5 v3.4.3 x; echo rc=$?'); has "update: database gone during the download is refused" "rc=1" "$o"; hasnt "update: nothing is started then" "up -d" "$(cat "$TT/docker.log")"
+fresh; mkdir -p "$TT/snap"; printf '#!/bin/sh\nexit 1\n' > "$TT/rb"; chmod +x "$TT/rb"
+o=$(run 'fw_lock(){ :; }; fw_unlock(){ :; }; fw_undone_by_timer(){ return 1; }; FW_ROLLBACK_SCRIPT="$TT/rb"; FW_SNAP="$TT/snap"; fw_verify_restored(){ :; }; disarm_deadman(){ echo DISARMED; }; fw_rollback_now; echo rc=$?'); has "failed undo is reported" "rc=1" "$o"; hasnt "failed undo keeps the timer armed" "DISARMED" "$o"
+fresh; mkdir -p "$TT/bk/sets/20260901-031700"; echo x > "$TT/bk/sets/20260901-031700/immich-db.sql.gz"
+o=$(run 'refuse_unmounted_data(){ :; }; setup_db_guard fresh "$TT/app"; echo rc=$?; grep KEEP_BEFORE "$TT/state/state"'); has "fresh install tells about existing backups" "ĐÃ CÓ bản sao lưu" "$o$(cat "$TT/wt.log")"
+printf '0|\n' > "$TT/ans"; o=$(run 'refuse_unmounted_data(){ :; }; setup_db_guard fresh "$TT/app"; echo rc=$?; grep KEEP_BEFORE "$TT/state/state"'); has "accepted: older sets are marked to be kept" "BACKUP_KEEP_BEFORE=20" "$o"

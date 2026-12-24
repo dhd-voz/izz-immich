@@ -127,3 +127,10 @@ D
   touch "$TT/hang"; PATH="$TT/bin:$HERE/stubs:$PATH" bash "$J" restoretest >/dev/null 2>&1 & p=$!; for i in $(seq 40); do [ -e "$TT/hung" ] && break; sleep 0.5; done; kill -TERM $p; wait $p 2>/dev/null; gone18 "stopped half-way"
   pg18 "$L" stop
 else echo "  skip (needs PostgreSQL 16 binaries)"; fi
+echo "== backup 2.0: an empty database never pushes good sets out"
+old18() { local i d; for i in 40 30 20 19 18 17; do d="$TT/bk/sets/$(date -d "$i days ago" +%Y%m%d)-031700"; mkdir -p "$d"; printf 'db=ok\nlibrary=ok\nconfig=ok\n' > "$d/manifest"; : > "$d/immich-db.sql.gz"; touch -d "$i days ago" "$d"; done; }
+left18() { find "$TT/bk/sets" -mindepth 1 -maxdepth 1 -mtime +14 | wc -l; }
+bk18; old18; for i in 1 2 3 4; do o=$(job18); done; eq18 "healthy: old sets expire" "$(left18)" 0
+bk18; old18; dump18 0 0; for i in 1 2 3 4; do o=$(job18); done; eq18 "empty database: every old set is kept" "$(left18)" 6
+bk18; old18; rm -rf "$TT/app/postgres"; dump18 0 0; o=$(job18); hasnt "no database: not a success" "rc=0" "$o"; has "and says why" "no database in" "$o"; eq18 "no database: every old set is kept" "$(left18)" 6
+bk18; old18; echo "BACKUP_KEEP_BEFORE=$(date +%Y%m%d-%H%M%S)" >> "$TT/state/state"; for i in 1 2 3 4; do o=$(job18); done; eq18 "new installation: older sets are kept" "$(left18)" 6

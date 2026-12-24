@@ -49,7 +49,7 @@ class Ui(unittest.TestCase):
         self.g.click("#su-next"); self.assertTrue(self.g.is_checked("#su-disk-bbbb-0002"))
         self.g.click("#su-next"); self.g.click("#su-next"); self.g.click("#su-next")
         self.assertEqual(self.g.locator("#su-go").count(), 0, "no install button before a PIN exists")
-        self.g.fill("#pin-1", "274913"); self.g.fill("#pin-2", "274913"); self.g.click("#pin-save"); self.g.click("#su-go")
+        self.g.click("#pin-check"); self.g.click("#su-go")
         self.g.wait_for_selector("#su-made")
         self.assertEqual(self.g.evaluate("_started"), {"a": "immich.setup", "args": {"disk": "bbbb-0002", "backup": "7c1e-a90f", "remote": "tailscale"}})
 
@@ -92,15 +92,13 @@ class Ui(unittest.TestCase):
     def test_pairing_errors_then_pin(self):
         self.open("?s=pair#pair"); self.g.fill("#pair-code", "!!"); self.g.click("#pair-go"); self.assertIn("Mã không đúng hoặc đã hết hạn", self.text())
         self.assertEqual(self.g.input_value("#pair-code"), "!!")
-        for code, words in (("CODE_EXPIRED", "hết hạn sau 10 phút"), ("LOCKED", "đã bị huỷ")):
-            self.g.evaluate("c => { App._p = App._p || App.data.pair; App.data.pair = () => Promise.reject(Object.assign(new Error(c), { code: c })) }", code)
+        for code, words in (("CODE_EXPIRED", "hết hạn sau 10 phút"), ("NO_WEBCRYPTO", "Cập nhật trình duyệt")):
+            self.g.evaluate("c => { App._p = App._p || App.data.pair; App.data.pair = () => Promise.reject(Object.assign(new Error(c), { code: c, text: { vi: 'Cập nhật trình duyệt', en: 'x' } })) }", code)
             self.g.click("#pair-go"); self.assertIn(words, self.text())
         self.g.evaluate("() => { App.data.pair = App._p; }"); self.g.fill("#pair-code", "ABCD-1234"); self.g.click("#pair-go")
-        for pin, words in (("111111", "giống nhau"), ("123456", "liền nhau"), ("987654", "liền nhau"), ("12", "đủ 6 số")):
-            self.g.fill("#pin-1", pin); self.g.fill("#pin-2", pin); self.g.click("#pin-save"); self.assertIn(words, self.text())
-        self.g.fill("#pin-1", "274913"); self.g.fill("#pin-2", "274914"); self.g.click("#pin-save"); self.assertIn("chưa giống nhau", self.text())
-        self.g.fill("#pin-2", "274913"); self.g.click("#pin-save"); self.g.wait_for_function("App.s.session.pin_set === true")
-        self.assertEqual(self.g.evaluate("[App.kit.keep['pin-1'], App.kit.keep['pin-2']]"), [None, None])
+        self.g.wait_for_selector("#pin-form"); self.assertIn("sudo izz-immich web pin-reset", self.text())     # never typed on the page
+        self.assertEqual(self.g.locator("#pin-form input").count(), 0)
+        self.g.click("#pin-check"); self.g.wait_for_function("App.s.session.pin_set === true")
 
     def test_typing_survives_the_redraw_every_second(self):
         self.open("?s=pair#pair"); self.g.fill("#pair-name", "Máy của mẹ"); self.g.wait_for_timeout(1300); self.g.evaluate("App.s.lang = 'en'; App.render()"); self.g.wait_for_timeout(100)
@@ -108,8 +106,8 @@ class Ui(unittest.TestCase):
 
     # ---------- settings, log ----------
     def test_settings_revoke_asks_first(self):
-        self.open("?s=ok#settings"); self.g.click("#set-r-devices"); self.g.evaluate("() => { App.data.revoke = async id => { window._gone = id; }; }")
-        self.g.click("#set-rm-d2"); self.assertIsNone(self.g.evaluate("window._gone ?? null")); self.g.click("#set-yes"); self.g.wait_for_function("window._gone === 'd2'")
+        self.open("?s=ok#settings"); self.g.click("#set-r-devices"); self.g.evaluate("() => { App.data.revoke = async (id, pin) => { window._gone = id + pin; }; }")
+        self.g.click("#set-rm-d2"); self.g.click("#set-yes"); self.assertIsNone(self.g.evaluate("window._gone ?? null")); self.g.fill("#set-rm-pin", "274913"); self.g.click("#set-yes"); self.g.wait_for_function("window._gone === 'd2274913'")
 
     def test_unsafe_link_is_not_shown(self):
         self.open("?s=ok#settings"); self.g.evaluate("App.s.status.links[0].url = 'javascript:alert(1)'"); self.g.click("#set-r-remote")
