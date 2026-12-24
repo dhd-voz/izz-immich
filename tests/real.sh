@@ -115,7 +115,7 @@ drive "" "" 'backup_run_now; echo RC=$?'; grep -q RC=0 "$W/out" || bad "backup b
 mk 3; drive "" "" "API_KEY='$KEY'; cli_upload_unlocked '$W/pics3' 2283 '$W/up.txt'" >/dev/null; is_num "photos before the restore" "$(count)" 15
 [ -s "$SET/immich-db.sql.gz" ] && ok "backup set to restore: $(basename "$SET")" || bad "no backup set"
 gate "before the restore"
-cut_at() { # <name> <override that signals $W/mid and then hangs>
+cut_at() { # <name> <override that signals $W/mid and then hangs> [menu answer]
     rm -f "$W/mid"; printf '0|%s\n' "$SET" > "$WT_ANS"; { cat "$W/pre.sh"; echo "$2"; echo 'restore_run'; } > "$W/cut.sh"
     setsid python3 "$HERE/ptyrun.py" 'xoa\nkhoiphuc\n' bash "$W/cut.sh" > "$W/cut.log" 2>&1 & local p=$!
     for i in $(seq 180); do [ -e "$W/mid" ] && break; sleep 1; done
@@ -123,7 +123,9 @@ cut_at() { # <name> <override that signals $W/mid and then hangs>
     pkill -9 -f "$W/cut.sh"; kill -9 "$p" 2>/dev/null; wait "$p" 2>/dev/null
     [ -d "$(ls -d /opt/immich-app/postgres.rollback-* 2>/dev/null | head -1)" ] && ok "$1: old database is set aside at the cut" || bad "$1: no rollback copy"
     shows "$1: dashboard warns" "ĐỪNG tạo tài khoản mới"
-    drive "" '0|\n' 'module_repair'
+    # A half-loaded database is in place in the database phase: Repair then shows
+    # a menu, and "1" is "return to the database from before the restore".
+    drive "" "0|${3:-}\n" 'module_repair'
     said "Đã quay về trạng thái trước khi khôi phục" && ok "$1: repair returned to the old state" || bad "$1: repair did not report recovery"
     ping_wait || bad "$1: no answer after recovery"
     is_num "$1: photos after recovery" "$(count)" 15; is_ver "$1: version" "$(ver)" "$NEW"
@@ -131,7 +133,7 @@ cut_at() { # <name> <override that signals $W/mid and then hangs>
 }
 cut_at "library phase"  "rsync(){ touch $W/mid; sleep 300; }"
 gate "recovery, library phase"
-cut_at "database phase" "gunzip(){ command gunzip \"\$@\" | head -c 60000; touch $W/mid; sleep 300; }"
+cut_at "database phase" "gunzip(){ command gunzip \"\$@\" | head -c 60000; touch $W/mid; sleep 300; }" 1
 gate "recovery, database phase"; end
 sec "complete restore"
 drive 'xoa\nkhoiphuc\n' "0|$SET\n" 'restore_run'; said "KHÔI PHỤC THÀNH CÔNG" && ok "restore reports success" || bad "restore did not report success"
