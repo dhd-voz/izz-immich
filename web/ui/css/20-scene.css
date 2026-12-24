@@ -27,6 +27,8 @@
 .hs>.ic{color:var(--ink-3)}
 .hs::after{content:"";position:absolute;left:50%;top:100%;width:1px;height:var(--l,26px);margin-top:1px;background:#ffffff66;pointer-events:none}
 .hs.dn{transform:translate(-50%,0)}.hs.dn::after{top:auto;bottom:100%;margin:0 0 1px}
+/* This line crosses the lower bay, so a dot says where it ends. */
+.hs.dn::before{content:"";position:absolute;left:50%;bottom:calc(100% + var(--l,26px) - 3px);width:7px;height:7px;margin-left:-3px;border-radius:50%;background:#fff;pointer-events:none}.hs.dn[data-state=bad]::before{background:var(--ember)}.hs.dn[data-state=warn]::before{background:var(--amber)}
 .hs[data-state=bad]{border-color:#ff5a1f99}.hs[data-state=bad] span span{color:var(--ember-soft)}.hs[data-state=bad]::after{background:var(--ember)}
 .hs[data-state=warn]{border-color:#f2b24a80}.hs[data-state=warn] span span{color:var(--amber)}.hs[data-state=warn]::after{background:var(--amber)}
 .hs:is([data-state=off],[data-state=unknown]){background:#222428}.hs:is([data-state=off],[data-state=unknown]) b{color:var(--ink-2)}

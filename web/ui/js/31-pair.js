@@ -12,19 +12,19 @@ const guess = () => {
 /* What went wrong with the code. The server's own text is the fallback for codes this page does not know. */
 function why(e) {
   const c = String((e && e.code) || '');
-  if (/EXPIR/.test(c)) return t('Mã đã hết hạn sau 10 phút. Chạy lại lệnh ở trên để lấy mã mới.', 'The code expired after 10 minutes. Run the command again for a new one.');
-  if (/CODE|PAIR/.test(c)) return t('Mã không đúng hoặc đã hết hạn. Nhập lại từng ký tự, hoặc chạy lại lệnh ở trên để lấy mã mới.', 'Wrong or expired code. Type it again, or run the command again for a new one.');
-  if (S.offline) return t('Không nối được tới máy chủ, nên chưa ghép.', 'The server cannot be reached, so nothing was paired.');
+  if (/EXPIR/.test(c)) return t('Mã đã hết hạn sau 10 phút. Chạy lại lệnh ở trên để lấy mã mới.', 'Codes expire after 10 minutes. Run the command again to get a new one.');
+  if (/CODE|PAIR/.test(c)) return t('Mã không đúng hoặc đã hết hạn. Nhập lại từng ký tự, hoặc chạy lại lệnh ở trên để lấy mã mới.', 'That code is wrong or has expired. Try again, or run the command again to get a new one.');
+  if (S.offline) return t('Không nối được tới máy chủ, nên chưa ghép.', 'Can\'t reach the server, so nothing was paired.');
   return K.err(e);
 }
 
 K.pinForm = later => `<div class="pr-form" id="pin-form">
-  <p>${t('Trang hỏi mã này trước những việc khó quay lại, như cài đặt và cập nhật Immich. Xem tình trạng thì không cần.', 'The page asks for it before work that is hard to undo, such as installing or updating Immich. Looking around does not need it.')}</p>
-  <p class="dim">${t('Vì an toàn, mã PIN chỉ đặt được trên máy chủ. Chạy lệnh này rồi gõ 6 số:', 'For safety the PIN can only be set on the server. Run this command, then type 6 digits:')}</p>${K.cmd('sudo izz-immich web pin-reset')}
-  <div class="acts"><button type="button" class="btn" id="pin-check" data-a="pin-check">${t('Tôi đã đặt xong', 'I have set it')}</button>${later ? `<button type="button" class="btn line" id="pin-later" data-a="pair.later">${t('Để sau', 'Later')}</button>` : ''}</div></div>`;
+  <p>${t('Trang hỏi mã này trước những việc khó quay lại, như cài đặt và cập nhật Immich. Xem tình trạng thì không cần.', 'You\'ll be asked for it before anything that\'s hard to undo, such as installing or updating Immich. You don\'t need it just to look around.')}</p>
+  <p class="dim">${t('Vì an toàn, mã PIN chỉ đặt được trên máy chủ. Chạy lệnh này rồi gõ 6 số:', 'To keep it secure, the PIN can only be set on the server. Run this command, then type 6 digits:')}</p>${K.cmd('sudo izz-immich web pin-reset')}
+  <div class="acts"><button type="button" class="btn" id="pin-check" data-a="pin-check">${t('Tôi đã đặt xong', 'Done, I\'ve set it')}</button>${later ? `<button type="button" class="btn line" id="pin-later" data-a="pair.later">${t('Để sau', 'Later')}</button>` : ''}</div></div>`;
 /* True when there is a PIN now. */
 K.pinCheck = async () => {
-  try { if (App.data.demo || !App.data.pinCheck ? (S.session.pin_set = true) : await App.data.pinCheck()) return true; App.toast(t('Vẫn chưa thấy mã PIN trên máy chủ.', 'There is still no PIN on the server.')); }
+  try { if (App.data.demo || !App.data.pinCheck ? (S.session.pin_set = true) : await App.data.pinCheck()) return true; App.toast(t('Vẫn chưa thấy mã PIN trên máy chủ.', 'No PIN found on the server yet.')); }
   catch (e) { App.toast(K.err(e)); }
   return false;
 };
@@ -33,10 +33,10 @@ App.on('pin-check', async () => { if (await K.pinCheck()) { if (S.view === 'pair
 const step = () => S.session && S.session.paired ? (S.session.pin_set === false ? 'pin' : 'done') : 'code';
 App.view('pair', {
   title: () => t('Ghép thiết bị', 'Pair this device'),
-  head: () => ({ code: () => [t('Ghép thiết bị này', 'Pair this device'), t('Trang này điều khiển máy chủ ảnh ở nhà bạn. Chỉ thiết bị đã ghép mới vào được.', 'This page controls the photo server in your home. Only paired devices get in.')], pin: () => [t('Đặt mã PIN', 'Set a PIN'), t('Đã ghép xong. Còn một mã để giữ những việc quan trọng.', 'Paired. One more code to guard the important actions.')], done: () => [t('Thiết bị này đã ghép', 'This device is paired'), ''] })[step()](),
+  head: () => ({ code: () => [t('Ghép thiết bị này', 'Pair this device'), t('Trang này điều khiển máy chủ ảnh ở nhà bạn. Chỉ thiết bị đã ghép mới vào được.', 'This page controls your home photo server. Only paired devices can use it.')], pin: () => [t('Đặt mã PIN', 'Set a PIN'), t('Đã ghép xong. Còn một mã để giữ những việc quan trọng.', 'You\'re paired. One last step: a PIN to protect important actions.')], done: () => [t('Thiết bị này đã ghép', 'This device is paired'), ''] })[step()](),
   render() {
     const st = step();
-    if (st === 'done') return `<div class="x-page pr"><p>${t('Bạn không cần ghép lại.', 'There is no need to pair again.')}</p><div class="acts"><button type="button" class="btn" id="pr-home" data-a="go:home">${t('Về trang chính', 'Go to the main page')}</button></div></div>`;
+    if (st === 'done') return `<div class="x-page pr"><p>${t('Bạn không cần ghép lại.', 'You don\'t need to pair it again.')}</p><div class="acts"><button type="button" class="btn" id="pr-home" data-a="go:home">${t('Về trang chính', 'Go to the main page')}</button></div></div>`;
     if (st === 'pin') return `<div class="x-page pr"><h2>${t('Đặt trên máy chủ', 'Set it on the server')}</h2>${K.pinForm(true)}</div>`;
     return `<div class="x-page pr"><h2>${t('Lấy mã trên máy chủ', 'Get a code on the server')}</h2><p class="dim">${t('Chạy lệnh này trong cửa sổ đang nối tới máy chủ. Mã dùng một lần, trong 10 phút.', 'Run this in the window connected to the server. The code works once, for 10 minutes.')}</p>${K.cmd('sudo izz-immich web pair')}
       <form class="pr-form" id="pair-form" novalidate>

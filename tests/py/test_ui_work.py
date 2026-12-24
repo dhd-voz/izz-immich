@@ -38,7 +38,7 @@ class Work(unittest.TestCase):
         cls.br.close(); cls.pw.stop(); shutil.rmtree(cls.tmp, ignore_errors=True)
 
     def open(self, s="ok", view="home", w=1440, h=900, speed=10, extra=""):
-        ctx = self.br.new_context(viewport={"width": w, "height": h}, reduced_motion="reduce", has_touch=w < 800)
+        ctx = self.br.new_context(viewport={"width": w, "height": h}, reduced_motion="reduce", locale="vi-VN", has_touch=w < 800)
         self.addCleanup(ctx.close)
         p = ctx.new_page(); p.set_default_timeout(8000)
         self.errors = []

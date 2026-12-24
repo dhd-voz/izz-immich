@@ -12,7 +12,7 @@ const W = 1000, H = 562.222;
 const GEO = {
   phone:  { at: [11.6, 33.4], box: [5.5, 31, 20, 77] },
   immich: { at: [46.2, 37], box: [24, 33, 70, 79] },
-  disk:   { at: [33.6, 66], dn: 1, box: [26, 47, 57, 74] },
+  disk:   { at: [33.6, 56], out: [28.2, 57], dn: 1, box: [26, 47, 57, 74] },
   backup: { at: [85.4, 51.8], box: [73, 49, 97, 75] },
 };
 /* These have no object of their own: the picture shows where they are at work. */
@@ -20,7 +20,7 @@ const AT = { phone: 'phone', net: 'phone', immich: 'immich', system: 'immich', d
 const PILLS = Object.keys(GEO), PARTS = ['phone', 'net', 'immich', 'disk', 'backup', 'system'];
 const HOME = [0, 20, 100, 96], CLOSE = [23.6, 27, 71.4, 82], TRAY = [19.6, 27, 71.4, 82];     // whole scene, the server alone, the server with a tray out
 const NAME = { phone: ['Điện thoại', 'Phone'], net: ['Truy cập từ xa', 'Remote access'], immich: ['Immich', 'Immich'], disk: ['Ổ chính', 'Main disk'], backup: ['Ổ sao lưu', 'Backup disk'], system: ['Máy chủ', 'Server'] };
-const WORD = { ok: ['đang ổn', 'fine'], warn: ['nên xem', 'worth a look'], bad: ['cần sửa', 'needs a fix'], off: ['chưa dùng', 'not in use'], unknown: ['không rõ', 'unknown'] };
+const WORD = { ok: ['đang ổn', 'all good'], warn: ['nên xem', 'needs attention'], bad: ['cần sửa', 'fix now'], off: ['chưa dùng', 'not in use'], unknown: ['không rõ', 'unknown'] };
 
 const Scene = App.scene = {
   parts: PARTS,
@@ -111,7 +111,7 @@ function aim(resized) {
   const bw = (box[2] - box[0]) / 100 * W, bh = (box[3] - box[1]) / 100 * H;
   let s = part ? Math.min(w * .72 / bw, h * .78 / bh) : slim.matches ? Math.min(w / bw, h * 1.02 / bh) : home;
   if (part && !slim.matches) s = Math.min(s, home * 1.7);
-  const cx = (box[0] + box[2]) / 200 * W, cy = (box[1] + box[3]) / 200 * H, x = w / 2 - cx * s, y = h / 2 - cy * s, key = [x, y, s].map(v => v.toFixed(3)).join();
+  const cx = (box[0] + box[2]) / 200 * W, cy = (box[1] + box[3]) / 200 * H, x = w / 2 - cx * s, y = h / 2 - cy * s, key = [x, y, s, Scene.look().nas === 'disk' ? 1 : 0].map(v => v.toFixed(3)).join();
   attr(el, 'data-near', part ? '1' : '');
   if (part || slim.matches) { const l = el.querySelector('.ly'), m = part && !['immich', 'disk'].includes(part) ? GEO[part].box : Scene.look().nas === 'disk' ? TRAY : CLOSE; css(l, '--x0', m[0] + (m === TRAY ? .4 : -.3) + '%'); css(l, '--x1', m[2] - .4 + '%'); }
   attr(el, 'data-busy', doing ? '1' : ''); if (doing) { const b = GEO[doing].box, mx = (b[2] - b[0]) * .25, my = (b[3] - b[1]) * .25; place(el.querySelector('.halo'), [b[0] - mx, b[1] - my, b[2] + mx, b[3] + my]); }
@@ -122,8 +122,8 @@ function aim(resized) {
   if (resized) { void cam.offsetWidth; css(cam, 'transition', ''); }
   if (part || slim.matches) return;
   for (const p of PILLS) {
-    const g = GEO[p], b = bits[p].hs, l = g.dn ? Math.round(s * H * .22) : 26, half = b.offsetWidth / 2 + 8;
-    const px = x + g.at[0] / 100 * W * s, py = y + g.at[1] / 100 * H * s + (g.dn ? l : -l);
+    const g = GEO[p], b = bits[p].hs, at = g.out && Scene.look().nas === 'disk' ? g.out : g.at, l = g.dn ? Math.round(s * H * (.88 - at[1] / 100)) : 26, half = b.offsetWidth / 2 + 8;
+    const px = x + at[0] / 100 * W * s, py = y + at[1] / 100 * H * s + (g.dn ? l : -l);
     css(b, 'left', Math.max(half, Math.min(w - half, px)).toFixed(1) + 'px'); css(b, 'top', py.toFixed(1) + 'px'); css(b, '--l', l + 'px');
   }
 }

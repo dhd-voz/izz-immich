@@ -31,8 +31,8 @@ class Overview(unittest.TestCase):
     def tearDownClass(cls):
         cls.browser.close(); cls.pw.stop(); cls.tmp.cleanup()
 
-    def open(self, scenario="ok", size=(1440, 900), more=""):
-        ctx = self.browser.new_context(viewport={"width": size[0], "height": size[1]}, reduced_motion="reduce")
+    def open(self, scenario="ok", size=(1440, 900), more="", locale="vi-VN"):
+        ctx = self.browser.new_context(viewport={"width": size[0], "height": size[1]}, reduced_motion="reduce", locale=locale)
         self.addCleanup(ctx.close)
         page = ctx.new_page()
         self.errors, self.requests = [], []
@@ -79,12 +79,12 @@ class Overview(unittest.TestCase):
                     back = p.locator("#head .back"); self.assertEqual(back.count(), 1); self.assertGreaterEqual(back.bounding_box()["height"], 44)
                     self.assertEqual(p.locator("#head h1").inner_text(), "Immich" if r == "immich" else name)
                     self.assertEqual(p.evaluate("[scrollY, document.querySelector('#page').scrollTop]"), [0, 0])
-                    back.click(); p.wait_for_selector(".menu"); self.assertEqual(p.evaluate("document.activeElement.id"), f"row-{r}")
+                    back.click(); p.wait_for_selector(".menu"); p.wait_for_timeout(60); self.assertEqual(p.evaluate("document.activeElement.id"), f"row-{r}")
 
     def test_round_controls(self):
         for size in ((1440, 900), (390, 844)):
             p = self.open("ok", size)
-            self.assertEqual(p.eval_on_selector_all("#controls .qc", "e => e.map(x => x.innerText.trim())"), ["Mở Immich", "Sao lưu", "Cập nhật", "Truy cập"])
+            self.assertEqual(p.eval_on_selector_all("#controls .qc", "e => e.map(x => x.innerText.trim())"), ["Mở Immich", "Sao lưu ngay", "Cập nhật", "Truy cập"])
             self.assertEqual(p.locator("#qc-open").get_attribute("href"), "https://photos.vi-du.ts.net/".rstrip("/"))
             self.assertIn("noopener", p.locator("#qc-open").get_attribute("rel"))
             for b in p.locator("#controls .qc").all(): self.assertGreaterEqual(b.bounding_box()["width"], 44)
@@ -279,6 +279,64 @@ class Overview(unittest.TestCase):
         self.assertEqual(p.evaluate("scrollY"), 0); self.assertTrue(p.locator("#scene").is_visible()); self.assertEqual(p.locator(".menu").count(), 0)
         p.locator("#back").click(); p.wait_for_timeout(100)
         self.assertEqual(p.evaluate("[App.s.sel, document.activeElement.id]"), [None, "row-net"]); self.assertAlmostEqual(p.evaluate("scrollY"), y, delta=2)
+
+
+    # ---------- language
+    def test_language_follows_the_browser_until_one_is_chosen(self):
+        lang = lambda p: p.evaluate("[App.s.lang, document.documentElement.lang]")
+        for loc, want in (("vi-VN", "vi"), ("en-US", "en"), ("de-DE", "en")):
+            with self.subTest(loc): self.assertEqual(lang(self.open("ok", locale=loc)), [want, want])
+        self.assertEqual(lang(self.open("ok", more="&lang=vi", locale="en-US")), ["vi", "vi"])
+        self.assertEqual(lang(self.open("ok", more="&lang=xx", locale="vi-VN")), ["vi", "vi"])
+        p = self.open("ok", locale="en-US"); p.click("#row-settings"); p.click("#set-l-vi"); p.wait_for_timeout(60)
+        p.reload(); p.wait_for_selector("#scene .hs", state="attached"); self.assertEqual(lang(p), ["vi", "vi"])
+
+    def test_language_can_be_changed_before_settings_exist(self):
+        for size in ((1440, 900), (390, 844)):
+            for sc in ("pair", "setup"):
+                with self.subTest(size=size, sc=sc):
+                    p = self.open(sc, size, locale="en-US"); b = p.locator("#lang"); self.assertEqual(b.inner_text(), "Tiếng Việt")
+                    box = b.bounding_box(); self.assertGreaterEqual(box["height"], 44); self.assertLess(box["y"] + box["height"], 200)
+                    title = p.locator("#head h1").inner_text(); b.click(); p.wait_for_timeout(60)
+                    self.assertNotEqual(p.locator("#head h1").inner_text(), title); self.assertEqual(p.locator("#lang").inner_text(), "English")
+
+    def test_english_has_no_vietnamese_left(self):
+        look = """() => [...document.querySelectorAll('#app, #dlg')].map(e => e.innerText).join(' ').replace('Tiếng Việt', '').match(/[^\\s]*[ăâđêôơưĂÂĐÊÔƠƯà-ỹÀ-Ỹ][^\\s]*/gu)"""
+        for sc in ("ok", "patch", "warn", "bad", "update", "updatefail", "offline", "setup", "pair"):
+            for view in ("home", "backup", "update", "settings", "log"):
+                with self.subTest(sc=sc, view=view):
+                    p = self.open(sc, more="#" + view, locale="en-US"); p.wait_for_timeout(150); self.assertIsNone(p.evaluate(look))
+
+    # ---------- the Back button of the browser
+    def test_browser_back_closes_what_is_open(self):
+        for size in ((1440, 900), (390, 844)):
+            with self.subTest(size=size):
+                p = self.open("bad", size); start = p.evaluate("history.length")
+                back = lambda: (p.evaluate("history.back()"), p.wait_for_timeout(200))
+                now = lambda: p.evaluate("[App.s.view, App.s.sel, App.s.open]")
+                p.click("#row-disk"); p.wait_for_timeout(100); self.assertEqual(now()[1], "disk"); back(); self.assertEqual(now(), ["home", None, None])
+                p.click("#iss-DISK_FULL"); p.wait_for_timeout(100); back(); self.assertEqual(now(), ["home", None, None]); self.assertEqual(p.locator(".hero").count(), 1)
+                # from a problem to its cause is one level, not two
+                p.click("#iss-IMMICH_DOWN"); p.click("#iss-root"); p.wait_for_timeout(100); back(); self.assertEqual(now(), ["home", None, None])
+                # a detail, then a page, then back twice
+                p.click("#row-net"); p.click("#page [data-a='go:settings']"); p.wait_for_timeout(100); self.assertEqual(now()[0], "settings")
+                p.click("#set-r-pin"); p.wait_for_timeout(100); back(); self.assertEqual(p.locator("#set-r-pin").count(), 1)
+                back(); self.assertEqual(now(), ["home", "net", None]); back(); self.assertEqual(now(), ["home", None, None])
+                # the buttons on the page leave nothing behind that Back would have to step over
+                for _ in range(3): p.click("#row-disk"); p.wait_for_timeout(60); p.click("#back"); p.wait_for_timeout(150); self.assertEqual(now(), ["home", None, None])
+                self.assertLessEqual(p.evaluate("history.length"), start + 1 + 2); self.assertIsNone(p.evaluate("history.state && history.state.izz || null"))
+                # a job that was started from a problem stays on screen
+                p.click("#iss-DISK_FULL"); p.click("#fix-DISK_FULL"); p.click("#plan-go"); p.wait_for_selector("#job"); p.wait_for_timeout(200); self.assertEqual(p.locator("#job").count(), 1)
+                self.assertEqual(self.errors, [])
+
+    def test_line_of_the_main_disk_ends_on_the_upper_left_bay(self):
+        for sc, bay in (("ok", (.278, .409, .49, .605)), ("bad", (.20, .315, .50, .62))):      # the bay, in the picture; pulled out when the disk is full
+            for size in ((1440, 900), (1100, 800), (820, 1180)):
+                with self.subTest(sc=sc, size=size):
+                    p = self.open(sc, size); p.wait_for_timeout(200)
+                    x, y = p.evaluate("""() => { const b = document.querySelector('#hs-disk').getBoundingClientRect(), c = document.querySelector('.cam').getBoundingClientRect(), l = parseFloat(document.querySelector('#hs-disk').style.getPropertyValue('--l'));
+                        return [(b.x + b.width / 2 - c.x) / c.width, (b.y - l - c.y) / c.height]; }""")
+                    self.assertTrue(bay[0] < x < bay[1] and bay[2] < y < bay[3], (x, y))
 
 
 if __name__ == "__main__":
