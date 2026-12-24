@@ -1,0 +1,17 @@
+# Holds the port of the page, so that no other program can take it and pretend to
+# be the page while that restarts. Another port: a drop-in written by
+# "izz-immich web install --port N".
+[Unit]
+Description=izz-immich control panel (port of the page, 127.0.0.1 only)
+
+[Socket]
+ListenStream=127.0.0.1:8686
+Backlog=32
+IPAddressDeny=any
+IPAddressAllow=localhost
+# Never give up and free the port. The restarts are slowed down by RestartSec= of
+# the service.
+TriggerLimitIntervalSec=0
+
+[Install]
+WantedBy=sockets.target

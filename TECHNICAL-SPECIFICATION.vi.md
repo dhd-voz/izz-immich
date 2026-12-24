@@ -1,12 +1,12 @@
-﻿# izz-immich v3.4.1 — Đặc tả Kỹ thuật
+﻿# izz-immich v4.0.0: Đặc tả Kỹ thuật
 
 [English](TECHNICAL-SPECIFICATION.md) | [Tiếng Việt](TECHNICAL-SPECIFICATION.vi.md)  
 [README English](README.md) | [README tiếng Việt](README.vi.md)
 
-> **Phiên bản tài liệu:** 3.4.1  
-> **Áp dụng cho:** izz-immich v3.4.1  
-> **Cập nhật:** 2026-12-23  
-> **Triển khai:** một chương trình Bash, chạy quyền root, giao diện TUI tương tác
+> **Phiên bản tài liệu:** 4.0.0  
+> **Áp dụng cho:** izz-immich v4.0.0  
+> **Cập nhật:** 2026-12-24  
+> **Triển khai:** một công cụ Bash chạy quyền root (menu tương tác), kèm trang điều khiển cục bộ tuỳ chọn viết bằng Python
 
 ## 1. Mục tiêu và phạm vi
 
@@ -14,13 +14,13 @@
 
 Mục tiêu thiết kế chính là làm cho các thao tác phá hủy ở cấp host **có thể quan sát và hoàn tác khi thực tế cho phép**, đồng thời **dừng an toàn (fail-closed)** khi công cụ không thể chứng minh một giả định nguy hiểm là đúng.
 
-Tài liệu này mô tả hành vi của v3.4.1 và chủ động ghi cả giới hạn/non-goal thay vì chỉ liệt kê tính năng.
+Tài liệu này mô tả hành vi của v4.0.0 và chủ động ghi cả giới hạn/non-goal thay vì chỉ liệt kê tính năng.
 
 ## 2. Chính sách nền tảng hỗ trợ
 
 ### 2.1 Nền tảng được phép thay đổi hệ thống đầy đủ
 
-Ubuntu 24.04 LTS là nền tảng duy nhất mà v3.4.1 tự động cho phép thay đổi package/repository/driver.
+Ubuntu 24.04 LTS là nền tảng duy nhất mà v4.0.0 tự động cho phép thay đổi package/repository/driver.
 
 Trên nền tảng này, công cụ có thể:
 
@@ -83,6 +83,7 @@ Do đó state, file tạm, report/config sinh tự động và các file có th�
 | Backup mount | `/mnt/immich-backup` |
 | Prefix mount Import | `/mnt/izz-src` |
 | Trang chủ local | `/opt/izz-immich/home.html` |
+| Script phát hành | `/usr/local/bin/izz-immich` |
 | Backup script sinh tự động | `/usr/local/bin/izz-immich-backup.sh` |
 | Firewall rollback helper | `/usr/local/bin/izz-firewall-rollback.sh` |
 | Firewall subnet sync helper | `/usr/local/bin/izz-immich-firewall-sync.sh` |
@@ -148,8 +149,8 @@ Khi tìm container, công cụ ưu tiên identity theo Compose service và chỉ
 
 Đối với Compose, thiết kế phân biệt:
 
-- **base Compose** — cấu hình upstream/user cần giữ khi có thể;
-- **izz-immich-managed override** — ví dụ `izz-hwaccel.yml`, có thể được công cụ regenerate toàn bộ.
+- **base Compose**: cấu hình upstream/user cần giữ khi có thể;
+- **izz-immich-managed override**: ví dụ `izz-hwaccel.yml`, có thể được công cụ regenerate toàn bộ.
 
 `COMPOSE_FILE` chỉ được chỉnh phần entry thuộc quyền quản lý của izz-immich; entry riêng của người dùng được giữ.
 
@@ -252,7 +253,7 @@ Auto-mount được giới hạn theo hướng external/removable source. System
 
 Bảo vệ theo nhiều lớp:
 
-1. filesystem mount option yêu cầu read-only;
+1. filesystem mount option yêu cầu read-only, kèm `nosuid,nodev`;
 2. khi có thể, block device bên dưới được đặt read-only bằng `blockdev --setro`;
 3. cleanup chỉ trả block device về read-write nếu chính session đã thay đổi nó và việc trả lại là an toàn.
 
@@ -291,7 +292,7 @@ Diagnostic của hàm trả về image reference được ghi ra stderr để co
 
 ### 12.1 Layout và lịch
 
-Mount mặc định: `/mnt/immich-backup`.
+Mount mặc định: `/mnt/immich-backup`, gắn với `nosuid,nodev`. Job nhận `nightly`, `verify`, `restoretest`, `accept` và `offline [UUID]`; không có tham số thì sao lưu.
 
 Generated systemd timer chạy lúc:
 
@@ -309,7 +310,7 @@ Mỗi set theo timestamp chứa:
 - snapshot configuration;
 - manifest.
 
-Library được duy trì trong cây backup dùng chung thay vì nhân bản vào mọi timestamp set.
+Các set nằm ở `sets/<timestamp>/`. Library là một cây dùng chung `library/`, không nhân bản vào từng set. `versions/<lần chạy>/` giữ bản cũ của tệp bị thay đổi, `catalog/` giữ danh sách tệp kèm mã băm (`catalog.db`, `SHA256SUMS`, `problems.txt`).
 
 ### 12.3 Database backup
 
@@ -323,7 +324,7 @@ Generated job resolve PostgreSQL service/container và chạy:
 
 ### 12.4 Library backup
 
-`rsync -a` đồng bộ upload library mà không dùng `--delete`.
+`rsync -a` đồng bộ upload library mà không dùng `--delete`. Nhờ `--backup`, bản cũ của tệp bị thay đổi được chuyển vào `versions/<lần chạy>/` trước.
 
 Thư mục database backup nội bộ `UPLOAD_LOCATION/backups/` của Immich được loại trừ để external backup không lưu lặp các internal dump.
 
@@ -342,7 +343,7 @@ Copy được verify bằng `cmp`.
 Kết quả có thể gồm:
 
 - `ok`;
-- `partial` — database thành công nhưng library/config chưa đầy đủ;
+- `partial`: database thành công nhưng library/config chưa đầy đủ;
 - `failed`;
 - busy/skip khi operation lock đang bị giữ.
 
@@ -350,15 +351,29 @@ Last-status file được ghi atomic và dashboard đọc trực tiếp.
 
 ### 12.7 Retention
 
-Timestamp set cũ có thể bị xóa theo tuổi, nhưng số lượng tối thiểu các set valid mới nhất luôn được giữ bất kể tuổi. Một chuỗi backup fail dài không được phép xóa các set tốt cuối cùng.
-
-Shared library chủ động không bị prune bởi retention này.
+Set cũ hơn 14 ngày được xoá, nhưng 3 set hợp lệ mới nhất luôn được giữ, cũng như các set đã có sẵn trên ổ được chọn. Bản cũ của ảnh gốc không bao giờ tự xoá; chỉ thumbnail và video đã mã hoá lại cũ hơn 14 ngày mới bị dọn.
 
 ### 12.8 Giới hạn consistency
 
 Database được dump trước, sau đó mới sync media library.
 
 Vì vậy backup **không phải transactional point-in-time snapshot**. Upload/xóa đồng thời có thể tạo khác biệt nhỏ giữa DB và file đã copy. Restore UI nêu rõ giới hạn này.
+
+### 12.9 Thay đổi bất thường
+
+Hơn 20 ảnh gốc bị sửa hay biến mất, số ảnh bằng 0 hoặc giảm hơn 20% (và ít nhất 20), không còn người dùng hoặc mất hơn một nửa, hay database rỗng thì lần chạy bị đánh dấu đáng ngờ. Không xoá gì, kết quả là `partial`. Người vận hành chỉ chạy `izz-immich-backup.sh accept` khi chính mình đã thay đổi.
+
+### 12.10 Kiểm mã băm và khôi phục thử
+
+Mỗi đêm dành khoảng 20 phút băm lại một phần bản sao lưu; `verify` đọc toàn bộ. Tệp hỏng chỉ được thay khi chứng minh được nguồn còn tốt, bản hỏng giữ ở `versions/damaged-<lần chạy>/`. Khi còn tệp hỏng thì không xoá gì.
+
+Mỗi tháng, bản dump mới nhất được nạp vào một container PostgreSQL tạm, không có mạng. Cần chỗ trống cộng 10 GB dự phòng trên ổ của Docker. Số liệu được so và một mẫu tệp ảnh được kiểm (tối đa 200 SHA-1).
+
+### 12.11 Bản ngắt kết nối
+
+`offline` liệt kê ổ. `offline <UUID>` chép library, các bản cũ và set đầy đủ mới nhất không bị nghi ngờ vào `izz-immich-offline` trên ổ ext4, xfs hoặc btrfs. Không định dạng, không xoá gì ở đó. Ổ dùng chung với hệ thống, ảnh hay bản sao lưu bị từ chối; bản sao lưu đang đáng ngờ hoặc hỏng cũng bị từ chối. Quá 35 ngày sẽ nhắc.
+
+Công cụ không mã hoá ổ nào. Cả hai chứa `.env` (mật khẩu database) và bản dump có vị trí GPS và dữ liệu khuôn mặt.
 
 ## 13. Restore và Disaster Recovery
 
@@ -478,7 +493,7 @@ Dùng Tailscale ACL/grants nếu cần restriction bên trong tailnet.
 
 Các dependency ngoài chạy quyền cao dùng immutable reference do maintainer lựa chọn.
 
-v3.4.1 pin:
+v4.0.0 pin:
 
 - `apfs-fuse` bằng Git commit;
 - `immich-cli` bằng OCI digest;
@@ -581,7 +596,7 @@ Operator được hướng tới Repair target đang pin hoặc dùng Backup & R
 
 Repair là hướng được khuyến nghị khi installation hiện hữu bị lỗi.
 
-Trong v3.4.1, Repair được thiết kế để giữ version:
+Trong v4.0.0, Repair được thiết kế để giữ version:
 
 - nếu resolve được exact version từ server container hiện hữu, Repair normalize `.env` về đúng version đó trước khi pull;
 - nếu `.env` đã chứa exact version, version đó được dùng lại;
@@ -641,6 +656,8 @@ Nó đánh giá:
 - managed firewall state;
 - recovery marker của một Immich Update chưa hoàn tất/chưa verify.
 
+Trang điều khiển nhận cùng loại thông tin dưới dạng JSON từ `izz-immich api status`; giá trị không đo được là `null`, không bao giờ là 0. Phần trống chưa dùng trong volume group LVM chứa dữ liệu được báo kèm lệnh mở rộng; công cụ không tự chạy.
+
 Dashboard chuyển các trạng thái này thành action item như low disk, backup missing/stale/partial, Immich chạy chưa đầy đủ hoặc Update cần Repair/Restore.
 
 Diagnostics có thể:
@@ -682,50 +699,157 @@ TUI dùng `whiptail` sau bước chọn ngôn ngữ/consent ban đầu.
 
 Hỗ trợ tiếng Việt và tiếng Anh. Menu chia thành:
 
-- Simple mode — công việc thường ngày;
-- Advanced mode — administration, backup/restore, controlled Immich Update, security, setup/repair, migration.
+- Simple mode: công việc thường ngày;
+- Advanced mode: administration, backup/restore, controlled Immich Update, security, setup/repair, migration.
 
 Advanced mode cố ý tách các thao tác có blast radius lớn khỏi daily task.
 
-## 23. Giới hạn và non-goal
+Trang điều khiển (mục 23 và 24) là giao diện thứ hai, cùng hai ngôn ngữ. Khôi phục và thay đổi bảo mật mạng vẫn làm trong terminal.
 
-### 23.1 Backup không phải filesystem snapshot
+## 23. Trang điều khiển (web)
+
+### 23.1 Process và quyền
+
+```text
+trình duyệt -- đường hầm SSH hoặc tailscale serve --> izz-immich-web.service (user izz-web, 127.0.0.1:8686)
+    --> /run/izz-immich/helper.sock --> izz-immich-helper.service (root, danh sách việc cố định)
+    --> izz-immich-job@<id>.service (root): izz-immich api run <action> k=v...
+izz-immich-collector.service (root, mỗi 30 giây): izz-immich api status --> /run/izz-immich/status.json
+```
+
+- `izz-immich-web.socket` giữ cổng, nên trong lúc trang khởi động lại không chương trình nào chiếm được.
+- Trang chạy bằng user hệ thống không có shell, home, không thuộc nhóm `docker` hay `sudo`. Unit chỉ cho lưu lượng loopback và che socket của Docker, D-Bus, Tailscale.
+- Helper không có capability, không có mạng. Nó kiểm UID phía gọi (`SO_PEERCRED`), chỉ nhận danh sách việc cố định và tự kiểm PIN.
+- Kế hoạch do `izz-immich-plan@.service` chuẩn bị. Mã kế hoạch ngẫu nhiên, dùng một lần, sống 5 phút.
+- Unit job và collector cố ý không dùng sandbox tạo mount namespace riêng: mount làm hay đọc trong đó sẽ khác với máy thật.
+- Máy chủ web chỉ dùng thư viện chuẩn của Python. Cần Python 3.12 trở lên.
+
+### 23.2 Tệp
+
+| Đường dẫn | Chủ sở hữu, quyền | Nội dung |
+|---|---|---|
+| `/usr/local/bin/izz-immich` | root 0755 | script phát hành |
+| `/opt/izz-immich/releases/<phiên bản>`, `/opt/izz-immich/current`, `/opt/izz-immich/web` | root | trang đã giải nén |
+| `/run/izz-immich/status.json` | root:izz-web 0640 | trạng thái |
+| `/var/lib/izz-immich-jobs/<id>/` | root:izz-web 0750 | job và sự kiện |
+| `/var/lib/izz-immich-history/history.db` | root:izz-web 0640 | lịch sử đo |
+| `/var/lib/izz-immich-web/web.db` | izz-web | thiết bị đã ghép, mã đã dùng, hoạt động |
+| `/var/lib/izz-immich/pin`, `alerts.json` | root, riêng tư | hash PIN (scrypt), thiết lập cảnh báo |
+
+### 23.3 Cài đặt và vòng đời
+
+Lệnh: `web install [--port N]`, `pair`, `status`, `off`, `on`, `tailscale [off]`, `pin-reset`, `remove`, `help`.
+
+`web install` đòi đồng ý điều khoản trên terminal thật và chạy kiểm tra an ninh trước. Kết luận đáng ngờ hoặc không xác định được (kể cả quá 150 giây) thì từ chối cài; kết luận cần xem lại thì người vận hành phải gõ `cai` (`install` nếu dùng tiếng Anh). Mỗi bản được giải nén riêng; trang mới không đạt kiểm tra thì trả lại trang cũ.
+
+`web off` gỡ địa chỉ Tailscale trước, đo lại rằng trong Tailscale không còn gì dẫn tới cổng, rồi mới đóng socket và trang. `web on` đặt lại địa chỉ nếu trước đó có. Không đổi được cổng khi trang đang publish. Tailscale Funnel bị từ chối. Publish dùng cổng HTTPS 10443. `web remove` giữ ảnh, Immich, bản sao lưu, lịch sử và công cụ, và hỏi có xoá danh sách thiết bị đã ghép không.
+
+### 23.4 Ghép thiết bị, phiên, PIN
+
+- Mã ghép 26 ký tự, dùng một lần, sống 10 phút. Gõ sai không làm huỷ mã; số lần sai bị giới hạn.
+- Khi ghép, trình duyệt tạo khoá ECDSA P-256 không xuất ra được bằng WebCrypto (IndexedDB). Không có đường yếu hơn. Mở phiên bằng cách ký một challenge dùng một lần, gắn với origin.
+- Thiết bị được nhớ 30 ngày tính từ lần vào gần nhất, và chỉ hợp lệ tại đúng origin đã ghép. Token phiên hết sau 15 phút không dùng và mỗi lần máy chủ web khởi động lại.
+- PIN đúng 6 chữ số, loại các dãy dễ đoán, lưu bằng scrypt. Chỉ đặt được ở terminal (`web install`, `web pin-reset`). Sai 5 lần khoá 15 phút, lần sau gấp đôi.
+- PIN bắt buộc cho việc mức `high` và khi gỡ thiết bị khác. Ai cầm thiết bị đã ghép đang mở khoá thì xem được mọi thứ và chạy được việc mức low, medium.
+- Mọi POST cần `Origin` khớp và, trừ ghép và mở phiên, header CSRF. `Host` lạ bị từ chối. Cookie `HttpOnly`, `SameSite=Strict`. Câu trả lời đi qua luật che bí mật; địa chỉ và tên máy không bị che.
+
+## 24. Các việc của trang điều khiển
+
+| Việc | Mức rủi ro |
+|---|---|
+| `docker.start`, `immich.start`, `backup.run`, `backup.mount`, `backup.timer`, `backup.verify`, `backup.restoretest`, `tailscale.up` | low |
+| `immich.repair`, `disk.clean`, `data.mount`, `tailscale.serve` | medium |
+| `backup.setup`, `immich.update`, `immich.setup`, `tool.update` | high (PIN) |
+
+Quy trình: lập kế hoạch, xác nhận, chạy. Không có việc khôi phục, xoá, định dạng, hạ phiên bản, tường lửa, hay đường dẫn và lệnh tự do. Chỉ báo thành công sau khi đo lại độc lập. Mỗi lúc một job. Sau reboot, job còn `running` thành `interrupted` và không tự chạy lại. `disk.clean` chỉ dọn image cũ, journal và cache apt, không đụng ảnh, database hay bản sao lưu. `tailscale.serve` làm tên máy xuất hiện trong sổ chứng chỉ công khai.
+
+## 25. Cảnh báo ra điện thoại
+
+Mặc định tắt, chỉ cấu hình bằng lệnh, quyền root:
+
+```bash
+python3 -I /opt/izz-immich/web/collector.py --setup-ntfy [URL]
+python3 -I /opt/izz-immich/web/collector.py --setup-telegram    # token bot rồi chat id, qua stdin
+python3 -I /opt/izz-immich/web/collector.py --test-alert
+python3 -I /opt/izz-immich/web/collector.py --mute GIỜ          # 0..720, 0 để bỏ im
+python3 -I /opt/izz-immich/web/collector.py --alerts-off
+```
+
+Collector gửi sau 3 lần đo liên tiếp, lỗi kéo dài nhắc tối đa mỗi 24 giờ một lần, hết lỗi thì báo đã ổn. Tin chỉ gồm câu cố định và mã; mức `info` không gửi. `web off` vẫn giữ cảnh báo, `web remove` thì dừng.
+
+## 26. Kiểm tra an ninh
+
+Chỉ đọc. Nó báo:
+
+- bản vá: bản cập nhật an ninh còn chờ, cần khởi động lại, phiên bản tối thiểu của Docker (29.10.2) và Tailscale (1.104.4). Các mốc này ghi ngày 2026-12-23 và hết hiệu lực 2027-03-23;
+- dấu hiệu: tài khoản UID 0 lạ, `ld.so.preload`, chương trình chạy từ `/tmp` hoặc từ tệp đã xoá, Docker API mở, container đặc quyền lạ, mount root hay `docker.sock`;
+- thay đổi so với mốc đã lưu (khoá SSH, service, timer, cron, cổng đang nghe).
+
+Tệp khoá và cron chỉ được đọc khi là tệp thường, tối đa 1 MB, có giới hạn thời gian. Phần này không bao giờ khẳng định máy sạch, vì root có thể giấu. Ở bản này chưa có lệnh lưu mốc, nên chưa phát hiện được thay đổi, kết quả được ghi là chưa đủ và `web install` yêu cầu xem lại.
+
+## 27. Nâng lên Immich v4 (thử nghiệm)
+
+Mặc định tắt. Chỉ bật cho phiên terminal mở bằng `sudo IZZ_ENABLE_V4=1 izz-immich`; job của web không có biến này. Điều kiện: Immich từ v3.4.3 và đang khoẻ, bản sao lưu mới, chính bản đó đã khôi phục thử đạt, VectorChord từ 0.4 (image database có thể được nâng lên 0.4.3, vẫn PostgreSQL 14), ổ hệ thống còn ít nhất 10 GB. Điện thoại cần ứng dụng từ v3. File Compose thêm `./cache:/cache`. Ảnh, người dùng, album được đếm trước và sau. Chỉ quay lại được bằng cách khôi phục bản sao lưu.
+
+PostgreSQL 19 là bước riêng, không bắt buộc, trong menu; cluster cũ được giữ ở `<DB_DATA_LOCATION>/14.bak`.
+
+## 28. Tự cập nhật công cụ
+
+Công cụ chỉ nhận bản phát hành khi `izz-immich.sh.sig` qua được `ssh-keygen -Y verify` với khoá trong `SU_PUBLIC_KEYS` (namespace `izz-immich-release`), và tệp đã ký đúng là bản được yêu cầu, mới hơn. Nó thử tệp mới, giữ bản cũ, và trả lại bản cũ nếu bản mới không đọc được tình trạng máy hoặc trang không chạy. Ở 4.0.0 `SU_PUBLIC_KEYS` để trống nên tự cập nhật tắt. Xem `docs/SIGNING.md`. Lần tải đầu tiên không kiểm được theo cách này.
+
+## 29. Dựng bản phát hành và client
+
+`build/build.sh` ghép script, `lib/*.sh` và tệp web thành `dist/izz-immich.sh`; `build/sign.sh` ký ngoại tuyến. Riêng tệp ở gốc kho mã không mang theo trang điều khiển.
+
+`client/` có các khối lệnh cho PowerShell trên Windows và terminal trên macOS, Linux: nối qua đường hầm SSH (có kiểm vân tay máy chủ), chỉ cài tệp đúng SHA-256, chép ảnh vào `~/izz-inbox/` có đối chiếu mã băm, và tắt đăng nhập SSH bằng mật khẩu, tự quay lui sau 10 phút nếu không xác nhận.
+
+## 30. Giới hạn và non-goal
+
+### 30.1 Backup không phải filesystem snapshot
 
 Database và media được capture nối tiếp, không phải một filesystem/database-wide transaction.
 
-### 23.2 Không tự map ownership rootless/userns trong Disaster Recovery
+### 30.2 Không tự map ownership rootless/userns trong Disaster Recovery
 
 Công cụ từ chối case không hỗ trợ thay vì tự giả định host UID.
 
-### 23.3 Không tự merge foreign firewall/network stack
+### 30.3 Không tự merge foreign firewall/network stack
 
 Host chạy K3s, Calico, custom iptables/nftables orchestration hoặc network stack phức tạp khác có thể bị managed Tailscale-only transaction từ chối.
 
-### 23.4 Tailscale-only không phải ACL engine
+### 30.4 Tailscale-only không phải ACL engine
 
 Mode này bảo vệ exposure từ LAN/Internet và publish Immich qua Tailscale, nhưng không thay Tailscale ACL/grants.
 
-### 23.5 Air-gapped CLI vẫn phải chứng minh identity
+### 30.5 Air-gapped CLI vẫn phải chứng minh identity
 
 Local image chỉ có expected tag không đủ trusted. Không giả định classic `docker save/load` giữ RepoDigests.
 
-### 23.6 Full package mutation chỉ dành cho Ubuntu 24.04
+### 30.6 Full package mutation chỉ dành cho Ubuntu 24.04
 
 Các host apt/dpkg khác được xử lý bảo thủ cho đến khi project validate rõ ràng.
 
-### 23.7 Update không tự động downgrade
+### 30.7 Update không tự động downgrade
 
 Sau khi target release có thể đã migrate database, izz-immich không coi việc start image cũ là rollback an toàn. Recovery dựa trên pre-upgrade backup set thay vì automatic image downgrade.
 
-### 23.8 Chưa hỗ trợ Immich v4
+### 30.8 Immich v4 còn thử nghiệm
 
-Immich v4 đổi image database mặc định và cấu trúc Compose. Máy đang chạy v4 vẫn xem được dashboard, nhưng Update từ chối thao tác.
+Mặc định Update không chuyển sang Immich v4 và `IMMICH_MAX_MAJOR` vẫn là 3. Đường nâng ở mục 27 phải được bật rõ ràng.
 
-### 23.9 Restore bị ngắt giữa chừng
+### 30.9 Restore bị ngắt giữa chừng
 
 Dấu phục hồi bao phủ trường hợp tiến trình bị kill hoặc mất điện. Việc quay lại database cũ do Repair đề nghị, không tự động. Các bản tới v3.4.0 không biết dấu này: đừng quay về chúng khi restore còn dở.
 
-## 24. Giả định an toàn vận hành
+### 30.10 Chưa có
+
+- Tự cập nhật: bản này chưa có khoá ký.
+- Chưa thiết lập hay xem cảnh báo được từ trang điều khiển hoặc menu terminal.
+- Chưa có lệnh lưu mốc so sánh cho kiểm tra an ninh.
+- "Hoàn tác" chế độ chỉ Tailscale trả về bản chụp Compose trước đó, nên chỉnh sửa Compose sau này sẽ mất.
+- Một số phần của 4.0.0 mới được thử bằng bộ thử tự động, chưa trên máy thật.
+
+## 31. Giả định an toàn vận hành
 
 Thiết kế giả định:
 
@@ -737,9 +861,9 @@ Thiết kế giả định:
 - upstream có thể offline, vì vậy local reuse được ưu tiên khi chứng minh được immutable identity;
 - upstream Immich release metadata/release page mà Update dùng để discovery có thể truy cập và được tin cậy đủ cho version discovery, trong khi actual container identity vẫn được kiểm soát bằng exact release tag.
 
-## 25. Versioning và kỷ luật tài liệu
+## 32. Versioning và kỷ luật tài liệu
 
-Đặc tả này gắn với **v3.4.1**.
+Đặc tả này gắn với **v4.0.0**.
 
 Thay đổi chức năng/an toàn trong tương lai nên cập nhật đồng thời:
 

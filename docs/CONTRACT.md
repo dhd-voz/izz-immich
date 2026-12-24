@@ -12,6 +12,7 @@ browser ── SSH tunnel / tailscale serve ──> izz-immich-web.service      
                                                │ systemctl start izz-immich-job@<job id>.service
                                                ▼
                                             izz-immich-job@.service     root, runs: izz-immich api run <action> k=v...
+izz-immich-web.socket         systemd holds 127.0.0.1:8686 and hands it to the page, also while the page restarts
 izz-immich-collector.service  root, every 30 s: izz-immich api status -> /run/izz-immich/status.json
 ```
 
@@ -22,10 +23,14 @@ izz-immich-collector.service  root, every 30 s: izz-immich api status -> /run/iz
 | `/run/izz-immich/status.json` | root:izz-web 0640 | Status, written atomically |
 | `/var/lib/izz-immich-jobs/<id>/` | root:izz-web 0750 | `job.json`, `events.jsonl` (0640) |
 | `/var/lib/izz-immich-history/history.db` | root:izz-web 0640 | SQLite, journal_mode=DELETE; web opens `mode=ro` |
-| `/var/lib/izz-immich-web/` | izz-web 0700 | `web.db`: devices, sessions (hashed), activity |
+| `/var/lib/izz-immich-web/` | izz-web 0700 | `web.db`: devices (cookie hashed, public key, address), used codes (hashed), activity. Sessions and challenges are only in memory |
 | `/var/lib/izz-immich/` | root 0700 | existing state; `pin` (scrypt), `alerts.json` (0600) |
 
 `izz-web` is a system user without shell, home, `docker` or `sudo` group. Python 3.12 standard library only. No CDN, no network request from the UI except to its own origin.
+
+`izz-immich web off` first withdraws the address in the tailnet and measures that nothing in Tailscale leads to the port any more, then closes the socket and the page; `web on` publishes it again. While the page is off its port is free, so nothing may point there. The port of a published page cannot be changed.
+
+Files that belong to other accounts (key files, cron) are read only when they are ordinary and at most 1 MB, with a time limit for each file and for the whole check; anything else is shown as "needs a look". Data, backup and source disks are mounted `nosuid,nodev`. Text from logs and file names loses bytes that are not UTF-8 (`j_str`).
 
 Text shown to people is always `{"vi": "...", "en": "..."}` (written **T** below). Times are epoch seconds.
 
@@ -37,14 +42,20 @@ Text shown to people is always `{"vi": "...", "en": "..."}` (written **T** below
  "host":{"name":"","os":"Ubuntu 24.04","cpus":8,"ram_gb":32,"uptime_s":100},
  "parts":{"phone":{"state":"ok|warn|bad|off|unknown","fact":T},"net":{},"immich":{},"disk":{},"backup":{}},
  "metrics":{"cpu_pct":7,"ram_used_gb":5.1,"ram_total_gb":32,"temp_c":48,"disk_free_gb":214,"disk_total_gb":480,"backup_free_gb":900},
- "immich":{"version":"v3.4.3","assets":48212,"running":4,"required":4,"port":2283},
- "backup":{"enabled":true,"last_ok_at":0,"next_at":0,"disk_label":"",
+ "immich":{"version":"v3.4.3","assets":48212,"running":4,"required":4,"port":2283,"admin_exists":true},
+ "backup":{"enabled":true,"last_ok_at":0,"next_at":0,"last_verify_at":0,"last_restoretest_at":0,"disk_label":"",
            "sets":[{"id":"20261223-031700","at":0,"version":"v3.4.3","assets":48212,"state":"ok|partial|failed"}]},
- "updates":[{"id":"immich|ubuntu|docker|tailscale|tool","current":"","available":"","security":true,"action":"immich.update"}],
+ "updates":[{"id":"immich|ubuntu|docker|tailscale|tool","current":"","available":"","checked":true,"security":true,"action":"immich.update"}],
  "issues":[Issue], "links":[{"id":"immich|tailscale|beszel|dockhand","url":""}],
  "disks":[{"uuid":"","label":"","size_gb":0,"free_gb":0,"fstype":"","use":"system|data|backup|free","ok_for":["data","backup"]}],
  "pending":null}
 ```
+`immich.admin_exists`: `false` on a new installation without an administrator, `null` when it could not be measured. A new installation is not `DB_LOOKS_EMPTY`; in doubt (photo files on disk, a backup that may hold photos, accounts seen earlier) the issue is reported.
+`backup.last_verify_at`, `backup.last_restoretest_at`: epoch or `null`, from the state keys `BACKUP_LAST_VERIFY` and `BACKUP_LAST_RESTORETEST`.
+`updates` always has the five entries. `available:null` means no newer version, but only when `checked` is `true`; `checked:false` means it could not be measured. `current:null` with `checked:true`: not installed. `action:null`: shown, no button (for example an Immich major this tool does not support yet). For `ubuntu`, `available` is a phrase in the tool's language ("4 bản vá").
+`pending`: `null` or `{"workflow":"setup|repair|migrate","needs_reboot":true,"SETUP_DISK":"","SETUP_BACKUP":"","SETUP_REMOTE":""}`; the last three are the saved answers of an unfinished setup, or `null`.
+`disks`: on the system disk only the `/` entry has `ok_for:["data"]` (the choice `system`); its other partitions have none.
+While an update is unverified, `updates[immich].available` is its target and `UPDATE_UNVERIFIED` offers `immich.update` with that version: it only verifies, or updates again when the new version was never started (stage `prepared`). When the running version fits neither, there is a guide to Repair and `updates[immich].action` is `null`; it is also `null` while data is missing.
 A value that could not be measured is `null`, never 0. `overall` is `unknown` when Docker or Immich state could not be measured.
 
 **Issue**
@@ -56,9 +67,9 @@ A value that could not be measured is `null`, never 0. `overall` is `unknown` wh
  "guide":{"text":T,"command":"sudo izz-immich"},
  "security":false,"tech":"raw lines"}
 ```
-`action` or `guide` may be null, not both. A root cause is listed before what it causes. A detector that cannot measure returns an issue with `severity:"info"` and code suffix `_UNKNOWN`; it never stays silent.
+`action` or `guide` may be null, not both. Values in `args` are always strings. A root cause is listed before what it causes. A detector that cannot measure returns an issue with `severity:"info"` and code suffix `_UNKNOWN`; it never stays silent.
 
-Codes: DOCKER_DOWN, IMMICH_DOWN, IMMICH_PARTIAL, IMMICH_NO_ANSWER, RESTART_LOOP, DISK_FULL (<5 GB), DISK_LOW (<20 GB), DB_LOOKS_EMPTY, DB_MISSING, DATA_MOUNT_MISSING, RESTORE_INTERRUPTED, UPDATE_UNVERIFIED, UPDATE_SECURITY, BACKUP_OFF, BACKUP_DISK_OFFLINE, BACKUP_FAILED, BACKUP_PARTIAL, BACKUP_STALE, BACKUP_TIMER_OFF, BACKUP_DISK_LOW, BACKUP_SUSPECT, BACKUP_CORRUPT, LAN_EXPOSED, FIREWALL_DRIFT, TAILSCALE_DOWN, TAILSCALE_KEY_EXPIRING, SERVE_MISMATCH, GPU_UNAVAILABLE, REBOOT_REQUIRED, PATCHES_PENDING, SIGNS_OF_INTRUSION.
+Codes: DOCKER_DOWN, IMMICH_DOWN, IMMICH_PARTIAL, IMMICH_NO_ANSWER, RESTART_LOOP, DISK_FULL (<5 GB), DISK_LOW (<20 GB), DB_LOOKS_EMPTY, DB_MISSING, DATA_MOUNT_MISSING, RESTORE_INTERRUPTED, UPDATE_UNVERIFIED, UPDATE_SECURITY, BACKUP_OFF, BACKUP_DISK_OFFLINE, BACKUP_FAILED, BACKUP_PARTIAL, BACKUP_STALE, BACKUP_TIMER_OFF, BACKUP_DISK_LOW, BACKUP_SUSPECT, BACKUP_CORRUPT, BACKUP_OFFLINE_OLD, LAN_EXPOSED, FIREWALL_DRIFT, TAILSCALE_DOWN, TAILSCALE_KEY_EXPIRING, SERVE_MISMATCH, GPU_UNAVAILABLE, REBOOT_REQUIRED, PATCHES_PENDING, SIGNS_OF_INTRUSION.
 
 ## 3. Actions
 
@@ -72,7 +83,7 @@ Codes: DOCKER_DOWN, IMMICH_DOWN, IMMICH_PARTIAL, IMMICH_NO_ANSWER, RESTART_LOOP,
 | `backup.run` | low | | run a backup now |
 | `backup.mount` | low | | mount the registered backup disk |
 | `backup.timer` | low | | re-enable the nightly timer |
-| `backup.setup` | medium | `disk=<UUID>` | nightly backup on an already formatted free disk |
+| `backup.setup` | high | `disk=<UUID>` | nightly backup on an already formatted free disk |
 | `backup.verify` | low | | re-read and hash the backup |
 | `backup.restoretest` | low | | load the newest dump into a throw-away database |
 | `immich.update` | high | `version=vX.Y.Z` | backup, then update |
@@ -95,30 +106,46 @@ Events: `steps` (`steps:[{id,title:T,check:T}]`, always first), `step` (`id`, `s
 | `{"op":"plan","action","args","device"}` | `{"ok":true,"plan_id","expires_at","plan":Plan}`; plan ids are random, single use, 5 minutes |
 | `{"op":"run","plan_id","pin":"......"}` | `{"ok":true,"job_id"}`; `pin` is required for risk `high`; checked here, not in the web process |
 | `{"op":"pin.status"}` | `{"ok":true,"set":true,"locked_until":0}` |
-| `{"op":"pin.set","pin"}` | only while no PIN exists |
+| `{"op":"pin.check","pin":"......"}` | `{"ok":true}` or a `PIN_*` error; wrong tries count together with those of `run` |
 | any failure | `{"ok":false,"error":"CODE","message":T}` |
+
+A PIN cannot be set through the socket, not even the first one: that happens only at the terminal of the server (`sudo izz-immich web install` or `web pin-reset`, which run `helper.py set-pin <state dir>` as root with the PIN on standard input).
 
 PIN: exactly 6 digits; all-equal and sequential PINs are rejected; scrypt; 5 wrong tries lock for 15 minutes, doubling.
 `job.json`: `{"id","action","args","device","title":T,"risk","state":"running|succeeded|verify_failed|failed|interrupted|needs_reboot","started_at","ended_at"}`. One job at a time. After a reboot a `running` job without a live unit becomes `interrupted` and is never restarted by itself.
 
-## 5. HTTP API (JSON; every POST needs header `X-Izz-Csrf` and a matching `Origin`)
+## 5. HTTP API (JSON; every POST needs a matching `Origin` and, except `pair` and `session`, the header `X-Izz-Csrf`)
 
 | Method, path | Answer |
 |---|---|
-| `GET /api/session` | `{"paired":false}` or `{"paired":true,"csrf","device":{"id","name"},"pin_set":true}` |
-| `POST /api/pair` `{"code","device"}` | sets the cookie; code from `sudo izz-immich web pair` |
+| `GET /api/session` | `{"paired":true,"csrf","device":{"id","name"},"pin_set":true}` with a valid token; `{"paired":false,"challenge","device":{"id"}}` with only the cookie; else `{"paired":false}` |
+| `POST /api/session` `{"challenge","signature"}` | the first answer above, or 401 |
+| `POST /api/pair` `{"code","device","key"}` | sets the cookie, answers like a session; code from `sudo izz-immich web pair` |
 | `GET /api/status` | Status + `"age_s"` |
 | `GET /api/history?days=30` | `{"disk":[[t,free_gb]],"nights":[{"date":"2026-12-23","state":"ok|partial|failed|none"}],"cpu":[[t,pct]]}` |
 | `GET /api/jobs/current` | `{"job":Job|null}` |
 | `GET /api/jobs/<id>?offset=0` | `{"job":Job,"events":[...],"next":1234}` |
 | `POST /api/plan` `{"action","args"}` | `{"plan_id","expires_at","plan"}` |
 | `POST /api/run` `{"plan_id","pin"}` | `{"job_id"}` |
-| `POST /api/pin` `{"pin"}` | first PIN only |
-| `GET /api/devices`, `POST /api/devices/revoke` `{"id"}` | `{"devices":[{"id","name","last_seen","current"}]}` |
+| `GET /api/devices`, `POST /api/devices/revoke` `{"id","pin"}` (`pin` for every device but the own one) | `{"devices":[{"id","name","last_seen","current"}]}` |
 | `GET /api/activity` | `{"items":[{"at","device","title":T,"state"}]}` |
 | `POST /api/logout` | |
 
-Errors: `{"error":"CODE","message":T}` with 400, 401 (not paired), 403 (CSRF/origin/PIN), 409 (busy), 421 (unknown Host), 429 (locked), 503 (no measurement yet).
+Errors: `{"error":"CODE","message":T}` with 400, 401 (not paired), 403 (CSRF/origin/PIN), 409 (busy), 421 (unknown Host), 429 (locked, too many requests), 503 (no measurement yet, busy).
+
+**Who is a paired device.** While pairing the browser makes an ECDSA P-256 key pair with WebCrypto, private key not exportable, kept in IndexedDB (`izz-immich`, store `keys`, entry `device` = `{id,key}`). `key` is the public key: uncompressed point, 65 bytes, base64url without padding. A browser that cannot do this is refused (`NO_WEBCRYPTO`, made by the page); there is no weaker way in. To open a session it signs, with SHA-256, the UTF-8 text
+
+```
+izz-immich session 1\n<origin>\n<device id>\n<challenge>
+```
+
+`signature` is r and s, 64 bytes, base64url. A challenge is random, works once, for one device, for 60 seconds, and ends when the server restarts. A device is valid only at the origin where it was paired: another port, `localhost` instead of `127.0.0.1`, or a new tailnet name means pairing again.
+
+**How long.** A device stays paired for 30 days after its last visit, and each visit starts the 30 days again; nobody has to type anything in between. So whoever holds an unlocked paired device can look at everything and start low and medium risk actions. The PIN guards risk `high` and the removal of other devices. A token (`csrf`) ends after 15 quiet minutes and with every restart of the server.
+
+**Limits.** A wrong code never cancels the code; the right code passes whatever the limit says. Wrong codes, challenges and signatures are counted per address: the tailnet address reported by tailscaled, else "local" (all tunnels and programs of the server together); never per device, or a stolen cookie could use up the share of its owner. One caller (a paired device, else an address) gets 8 answers at the same time, all unpaired ones together 16 of 32. When all places are taken, the connection that has been silent for longest is closed.
+
+**Secrets.** Every text in every answer passes the secret rules of `redact_report` (values of password, token, key, cookie; user parts of URLs; share links). Addresses and host names stay. This is the second layer: the tool must not print secrets.
 
 ## 6. Bash modules (`lib/*.sh`)
 
@@ -132,12 +159,20 @@ Loaded after `izz-immich.sh`, so they may use and must reuse its functions. Pref
 App.t(vi, en)            App.T({vi,en})           App.esc(s)      App.ic(name, size)
 App.num(x, digits)       App.gb(x)                App.ago(sec)    App.clock(epoch)   App.date(epoch)
 App.s                    // {status, age, stale, offline, session, history, job:{job,events}|null, view, sel, tech, lang}
-App.view(name, {render(){return html}, mounted(el){} , hero:true|false})
+App.view(name, {title(){}, render(){return html}, mounted(el){}, wide:true|false, part:'backup'|null})
+                         // every view is drawn in #page (the right panel); wide:true widens it, part selects that part in the scene
+App.region(id, fn)       // html for #rail #head #controls #strip, redrawn only when it changed
+App.onRender(fn)         // for elements that keep their own DOM (#scene)
+App.issueOfPart(name)    App.unknown()            App.busy()
+App.newJob(job)          App.applyEvents(j, events)   // S.job = {job, steps:[{id,title,check,state}], progress:{id:event}, links, measures, log, noReturn, result}
 App.on('name', (arg, el, ev) => {})       // <button data-a="name:arg">
 App.go(view)             App.select(part|null)    App.render()
 App.toast(text)          App.dialog({title, body, actions:[{label, a, kind}]})   App.closeDialog()
 App.issues()             App.issue(code)          App.part(name)
 App.start(action, args)  // plan -> confirm by risk -> run; the only way to start work (js/21-jobs.js)
-App.data.{init, refresh, history, plan, run, setPin, pair, devices, revoke, activity, logout}   // promises
+App.data.{init, refresh, history, plan, run, pinCheck, pair, devices, revoke, activity, logout}   // promises
+                         // revoke(id, pin); pinCheck() asks again whether a PIN exists: it is only set at the terminal
 ```
 `App.sel` drives the scene: selecting a part moves the camera to it. Never insert text from the server with innerHTML without `App.esc`.
+
+Page skeleton (made by the core): `#demo`, `#app > nav#rail + main#stage(#head #scene #controls #strip) + section#page`, `#dlg`, `#toast`, `#say`. `<html>` carries `data-view`, `data-wide`, `data-mood` (ok|warn|bad|unknown), `data-sel`. Images in css/js: `@@img/base.webp@@`. Rejected promises carry `.code` and `.text` (T). Build: `python3 web/ui/build_ui.py demo out.html`; situations `?s=ok|patch|warn|bad|update|updatefail|offline|setup|pair&speed=10#home`. Views: `home`, `backup`, `update`, `settings`, `log`, `setup`, `pair`; `home` is registered by 11-overview.js, which shows `setup` when `status.installed` is false and `pair` when `session.paired` is false.
