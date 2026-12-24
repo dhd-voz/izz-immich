@@ -42,7 +42,7 @@ Lệnh cuối sẽ lần lượt:
 4. Hỏi mã PIN 6 số.
 5. In mã ghép thiết bị và dòng lệnh `ssh` để mở trang.
 
-Chỉ muốn dùng menu thì chạy `sudo bash izz-immich.sh`.
+Chỉ muốn dùng menu thì chạy `sudo bash izz-immich.sh`. Khi chưa cài trang điều khiển, chỗ nào dưới đây ghi `sudo izz-immich` thì bạn chạy `sudo bash izz-immich.sh`.
 
 Lưu ý: tệp `izz-immich.sh` ở gốc kho mã là mã nguồn, không cài được trang điều khiển. Hãy dùng tệp trong bản phát hành, hoặc tự dựng bằng `build/build.sh` rồi chạy `dist/izz-immich.sh`.
 
@@ -144,7 +144,7 @@ Mỗi lần sao lưu gồm database, ảnh và video, cấu hình.
 
 - **Giữ bản cũ:** ảnh đã xoá trong Immich vẫn còn trên ổ sao lưu. Tệp bị thay đổi thì bản cũ được chuyển vào `versions/` trước khi chép bản mới. Ảnh gốc cũ không bao giờ tự xoá. Bộ database cũ hơn 14 ngày được dọn, nhưng luôn giữ 3 bộ tốt mới nhất.
 - **Thay đổi bất thường:** hơn 20 ảnh gốc bị sửa hay biến mất, số ảnh hoặc người dùng tụt mạnh, thì công cụ giữ mọi thứ, không xoá gì và báo cho bạn. Nếu chính bạn làm: `sudo /usr/local/bin/izz-immich-backup.sh accept`. Nếu không phải, đừng chạy lệnh đó và đừng xoá gì.
-- **Kiểm mã băm:** mỗi đêm đọc lại một phần ổ sao lưu (khoảng 20 phút). Đọc toàn bộ thì bấm "Kiểm tra" trên trang.
+- **Kiểm mã băm:** mỗi đêm đọc lại một phần ổ sao lưu (khoảng 20 phút). Muốn đọc toàn bộ thì chọn kiểm tra bộ sao lưu trên trang.
 - **Khôi phục thử:** mỗi tháng nạp bản database mới nhất vào một database tạm, không nối mạng, rồi đếm ảnh, người dùng và tìm tệp ảnh. Thiếu chỗ thì bỏ qua và báo.
 - **Bản rút khỏi máy:** cắm ổ thứ ba, chạy lệnh dưới để xem UUID, rồi chạy lại kèm UUID. Chép xong thì rút ra, cất nơi khác. Công cụ không định dạng ổ. Quá 35 ngày chưa chép sẽ được nhắc.
 

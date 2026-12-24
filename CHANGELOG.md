@@ -21,7 +21,7 @@
 - Việc khó quay lại và gỡ thiết bị khác cần PIN.
 
 **Cần biết khi nâng từ v3.x**
-- Mở `sudo izz-immich` một lần để tác vụ sao lưu được thay bằng bản mới.
+- Mở menu của bản mới một lần (`sudo izz-immich`, hoặc `sudo bash izz-immich.sh` nếu chưa cài trang) để tác vụ sao lưu được thay bằng bản mới.
 - Tệp `izz-immich.sh` cài đặt lấy từ bản phát hành. Tệp ở gốc kho mã giờ chỉ là mã nguồn.
 
 **Chưa có:** tự cập nhật (chưa có khoá ký), bật cảnh báo từ trang, lưu mốc so sánh cho phần kiểm tra dấu hiệu bất thường.
@@ -45,7 +45,7 @@
 - Hard-to-undo actions and removing another device need the PIN.
 
 **Coming from v3.x**
-- Open `sudo izz-immich` once so that the backup job is replaced by the new one.
+- Open the new menu once (`sudo izz-immich`, or `sudo bash izz-immich.sh` without the control page) so that the backup job is replaced.
 - Install with `izz-immich.sh` from the release. The file in the repository root is now source code only.
 
 **Not yet:** self-update (no signing key), turning alerts on from the page, saving a baseline for the unusual-signs check.

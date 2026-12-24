@@ -42,7 +42,7 @@ The last command then:
 4. Asks for a 6-digit PIN.
 5. Prints a pairing code and the `ssh` line that opens the page.
 
-For the menu only, run `sudo bash izz-immich.sh`.
+For the menu only, run `sudo bash izz-immich.sh`. Without the control page installed, run `sudo bash izz-immich.sh` wherever this document says `sudo izz-immich`.
 
 Note: `izz-immich.sh` in the root of the repository is source code and cannot install the control page. Use the file from the release, or build it with `build/build.sh` and run `dist/izz-immich.sh`.
 
@@ -144,7 +144,7 @@ Each run holds the database, the photos and videos, and the configuration.
 
 - **Old copies are kept:** a photo deleted in Immich stays on the backup disk. When a file changes, the old copy moves to `versions/` before the new one is written. Old original photos are never deleted automatically. Database sets older than 14 days are cleaned up, always keeping the 3 newest good ones.
 - **Unusual changes:** if more than 20 originals changed or vanished, or the number of photos or users drops sharply, everything is kept, nothing is deleted and you are told. If you did it yourself: `sudo /usr/local/bin/izz-immich-backup.sh accept`. If not, do not run that and delete nothing.
-- **Hash checks:** part of the backup disk is read back every night (about 20 minutes). "Verify" on the page reads all of it.
+- **Hash checks:** part of the backup disk is read back every night (about 20 minutes). Choose to verify the backup on the page to read all of it.
 - **Restore test:** monthly, the newest database copy is loaded into a throw-away database without network, then photos and users are counted and photo files looked up. Without enough space it is skipped and reported.
 - **Unplugged copy:** connect a third disk, run the first command below to see its UUID, run it again with the UUID, then unplug the disk and keep it elsewhere. No disk is formatted. You are reminded after 35 days.
 
