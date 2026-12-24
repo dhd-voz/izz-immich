@@ -23,6 +23,12 @@ function tagCommit(repoDir, tag) {
   try { return git(repoDir, 'rev-parse', '--verify', `refs/tags/${tag}^{commit}`).toString().trim(); } catch { return null; }
 }
 
+// From v4 on the root file is source code; what people run is the built file in release/.
+function folderAt(repoDir, commit, version) {
+  const dir = `release/v${version}/`;
+  try { git(repoDir, 'cat-file', '-e', `${commit}:${dir}izz-immich.sh`); return dir; } catch { return ''; }
+}
+
 function versionAt(repoDir, commit) {
   let script;
   try { script = git(repoDir, 'show', `${commit}:izz-immich.sh`).toString(); } catch { throw new Error(`izz-immich.sh not found in commit ${commit}`); }
@@ -37,12 +43,13 @@ function filesAt(repoDir, commit, version) {
   const show = (f) => {
     try { return git(repoDir, 'show', `${commit}:${f}`); } catch { throw new Error(`${f} not found in commit ${commit}`); }
   };
-  const script = show('izz-immich.sh'); const sums = show('SHA256SUMS'); const hash = sha256(script);
+  const dir = folderAt(repoDir, commit, version);
+  const script = show(`${dir}izz-immich.sh`); const sums = show(`${dir}SHA256SUMS`); const hash = sha256(script);
   const inside = script.toString().match(/^VERSION="([^"]*)"$/m)?.[1];
   if (inside !== version) throw new Error(`izz-immich.sh in ${commit} says VERSION="${inside}", expected ${version}`);
   if (!sums.toString().split('\n').includes(`${hash}  izz-immich.sh`))
     throw new Error(`SHA256SUMS in ${commit} does not list izz-immich.sh with ${hash}`);
-  return { script, sums, hash };
+  return { script, sums, hash, dir };
 }
 
 // Without a tag, being part of GitHub's main branch is what makes a commit public.
@@ -89,13 +96,13 @@ const only = (html, lang) => html
   .replace(/<!--vi-->([\s\S]*?)<!--en-->([\s\S]*?)<!--\/-->/g, (_, vi, en) => (lang === 'vi' ? vi : en))
   .replace(/<span lang="(vi|en)">([\s\S]*?)<\/span>/g, (_, l, text) => (l === lang ? text : ''));
 
-function render(template, rel, preview) {
+function render(template, rel, preview, folder) {
   const [y, m, d] = rel.date.split('-');
   const values = {
     version: rel.version, commit: rel.commit, commit_short: rel.commit.slice(0, 7), sha256: rel.sha256,
     date: rel.date, date_vi: `${d}/${m}/${y}`,
     date_en: new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(rel.date)),
-    site: SITE_URL, repo: REPO_URL,
+    site: SITE_URL, repo: REPO_URL, folder,
     robots: preview ? '<meta name="robots" content="noindex">' : '',
     preview: preview ? `<p class="preview">${both({ vi: `Bản xem trước. Phiên bản ${rel.version} chưa được phát hành.`, en: `Preview. Version ${rel.version} has not been released.` })}</p>` : '',
     whats_new: rel.whats_new.groups.map((g) => `<div class="news"><h3>${both(g.title)}</h3><ul>${g.items.map((i) => `<li>${both(i)}</li>`).join('')}</ul></div>`).join('\n'),
@@ -112,7 +119,7 @@ export function build({ repoDir = REPO_DIR, preview = false } = {}) {
   for (const d of [out, tmp]) rmSync(d, { recursive: true, force: true });
   const rel = readRelease(repoDir);
   const files = check(repoDir, rel, preview);
-  const html = render(readFileSync(join(repoDir, 'site/public/index.html'), 'utf8'), rel, preview);
+  const html = render(readFileSync(join(repoDir, 'site/public/index.html'), 'utf8'), rel, preview, files.dir);
   cpSync(join(repoDir, 'site/public'), tmp, { recursive: true });
   rmSync(join(tmp, 'index.html'));
   for (const lang of ['vi', 'en']) writeFileSync(join(tmp, `${lang}.html`), only(html, lang));
@@ -142,7 +149,7 @@ export function pack(target, { repoDir = REPO_DIR } = {}) {
 // Independent check after a deployment: downloads what a visitor would get.
 export async function verify(base, { repoDir = REPO_DIR, raw = RAW_URL } = {}) {
   const rel = readRelease(repoDir); const lines = []; let ok = true;
-  for (const url of [`${base}/install`, `${base}/izz-immich.sh`, `${raw}/${rel.commit}/izz-immich.sh`]) {
+  for (const url of [`${base}/install`, `${base}/izz-immich.sh`, `${raw}/${rel.commit}/${folderAt(repoDir, rel.commit, rel.version)}izz-immich.sh`]) {
     let found;
     try {
       const res = await fetch(url, { cache: 'no-store' });

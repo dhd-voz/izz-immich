@@ -12,6 +12,8 @@
 
 Công cụ chạy bằng quyền root và có thể làm mất dữ liệu nếu dùng sai. Hãy có bản sao lưu trước khi làm việc lớn.
 
+> **v4.0.0 là bản thử nghiệm.** Đã qua các bài thử tự động, gồm cả Immich thật trên máy của GitHub. Chưa thử: khởi động lại cả máy chủ tại nhà, bot Telegram thật, mở trang qua Tailscale, điện thoại thật. Nên thử trên máy phụ trước, hoặc dùng [v3.4.1](https://github.com/dhd-voz/izz-immich/tree/404fd3f575fcba7daf89e8e6de704c76e433f3f9) chỉ có menu trong terminal.
+
 ## Cần có
 
 - Ubuntu 24.04 LTS và quyền `sudo`.
@@ -26,8 +28,8 @@ Trên hệ khác vẫn dùng `apt`, công cụ chạy ở chế độ an toàn: 
 Tải bản phát hành, kiểm tệp, rồi cài trang điều khiển:
 
 ```bash
-curl -fsSLO https://github.com/dhd-voz/izz-immich/releases/download/v4.0.0/izz-immich.sh
-curl -fsSLO https://github.com/dhd-voz/izz-immich/releases/download/v4.0.0/SHA256SUMS
+curl -fsSLO https://raw.githubusercontent.com/dhd-voz/izz-immich/main/release/v4.0.0/izz-immich.sh
+curl -fsSLO https://raw.githubusercontent.com/dhd-voz/izz-immich/main/release/v4.0.0/SHA256SUMS
 sha256sum --ignore-missing -c SHA256SUMS
 sudo bash izz-immich.sh web install
 ```
@@ -44,7 +46,7 @@ Lệnh cuối sẽ lần lượt:
 
 Chỉ muốn dùng menu thì chạy `sudo bash izz-immich.sh`. Khi chưa cài trang điều khiển, chỗ nào dưới đây ghi `sudo izz-immich` thì bạn chạy `sudo bash izz-immich.sh`.
 
-Lưu ý: tệp `izz-immich.sh` ở gốc kho mã là mã nguồn, không cài được trang điều khiển. Hãy dùng tệp trong bản phát hành, hoặc tự dựng bằng `build/build.sh` rồi chạy `dist/izz-immich.sh`.
+Lưu ý: tệp `izz-immich.sh` ở gốc kho mã là mã nguồn, không cài được trang điều khiển. Hãy dùng tệp trong thư mục [release/](release/), hoặc tự dựng bằng `build/build.sh` rồi chạy `dist/izz-immich.sh`.
 
 ## Mở trang từ Windows hoặc macOS
 

@@ -12,6 +12,8 @@
 
 It runs as root and can destroy data when misused. Have a backup before any big step.
 
+> **v4.0.0 is experimental.** It passed the automated tests, including real Immich servers on GitHub's machines. Not yet tried: a full reboot of a home server, a real Telegram bot, Tailscale access to the page, and real phones. Try it on a spare machine first, or stay on the terminal-only [v3.4.1](https://github.com/dhd-voz/izz-immich/tree/404fd3f575fcba7daf89e8e6de704c76e433f3f9).
+
 ## You need
 
 - Ubuntu 24.04 LTS and `sudo`.
@@ -26,8 +28,8 @@ On other `apt` systems the tool runs in Safe Mode: it installs and removes no pa
 Download the release, check the file, then install the control panel:
 
 ```bash
-curl -fsSLO https://github.com/dhd-voz/izz-immich/releases/download/v4.0.0/izz-immich.sh
-curl -fsSLO https://github.com/dhd-voz/izz-immich/releases/download/v4.0.0/SHA256SUMS
+curl -fsSLO https://raw.githubusercontent.com/dhd-voz/izz-immich/main/release/v4.0.0/izz-immich.sh
+curl -fsSLO https://raw.githubusercontent.com/dhd-voz/izz-immich/main/release/v4.0.0/SHA256SUMS
 sha256sum --ignore-missing -c SHA256SUMS
 sudo bash izz-immich.sh web install
 ```
@@ -44,7 +46,7 @@ The last command then:
 
 For the menu only, run `sudo bash izz-immich.sh`. Without the control panel installed, run `sudo bash izz-immich.sh` wherever this document says `sudo izz-immich`.
 
-Note: `izz-immich.sh` in the root of the repository is source code and cannot install the control panel. Use the file from the release, or build it with `build/build.sh` and run `dist/izz-immich.sh`.
+Note: `izz-immich.sh` in the root of the repository is source code and cannot install the control panel. Use the file in [release/](release/), or build it with `build/build.sh` and run `dist/izz-immich.sh`.
 
 ## Open the page from Windows or macOS
 

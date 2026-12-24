@@ -148,7 +148,7 @@ bash "$N" web self-check > "$W/self.log" 2>&1 || { cat "$W/self.log" >&2; die "t
 SHA=$(sha256sum < "$N") && SHA="${SHA%% *}" && [[ "$SHA" =~ ^[0-9a-f]{64}$ ]] || die "cannot hash the result"
 REPO=$(sed -n '1,60s/^REPO_URL="\(https:\/\/github\.com\/[A-Za-z0-9._\/-]*\)"$/\1/p' "$SRC")
 [ -n "$REPO" ] || die "no REPO_URL in the first 60 lines"
-URL="$REPO/releases/download/v$VERSION/izz-immich.sh"
+URL="https://raw.githubusercontent.com/${REPO#https://github.com/}/main/release/v$VERSION/izz-immich.sh"
 mkdir "$W/client" || die "cannot create the client folder"
 for f in connect.ps1 connect.sh; do [ -s "$ROOT/client/$f" ] || die "missing client/$f"; done
 for f in "$ROOT"/client/*.ps1 "$ROOT"/client/*.sh; do

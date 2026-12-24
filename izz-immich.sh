@@ -6507,8 +6507,8 @@ need_parts() {
     local f
     for f in "$@"; do
         declare -F "$f" >/dev/null && continue
-        msg "$(t "Tệp này thiếu phần đó. Hãy dùng tệp izz-immich.sh trong bản phát hành:\n${REPO_URL}/releases" \
-                 "This file lacks that part. Use izz-immich.sh from the release:\n${REPO_URL}/releases")" 10 74
+        msg "$(t "Tệp này thiếu phần đó. Hãy dùng tệp izz-immich.sh ở đây:\n${REPO_URL}/tree/main/release" \
+                 "This file lacks that part. Use izz-immich.sh from here:\n${REPO_URL}/tree/main/release")" 10 74
         return 1
     done
 }

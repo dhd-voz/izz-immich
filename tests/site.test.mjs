@@ -246,7 +246,8 @@ test('version, date, hash and commit on the page come from release.json', () => 
   const [y, m, d] = rel.date.split('-');
   for (const s of ['9.8.7', rel.sha256, rel.commit, `${d}/${m}/${y}`]) assert.ok(page.includes(s), s);
   // The template itself must not carry a tool version: release.json is the only place.
-  const template = readFileSync(join(SITE, 'public/index.html'), 'utf8');
+  // The one exception is the link to the last v3.
+  const template = readFileSync(join(SITE, 'public/index.html'), 'utf8').replaceAll(/tree\/404fd3f\w+">v3\.4\.1</g, '');
   assert.doesNotMatch(template, /3\.\d+\.\d+/);
   assert.doesNotMatch(template, /[0-9a-f]{40}/);
 });
@@ -295,9 +296,19 @@ test('/ follows the language of the browser', async () => {
   for (const [al, want] of cases) assert.equal(await lang(al), want, String(al));
 });
 
-test('the web interface is announced as coming, never as present', () => {
-  assert.match(page, /Sắp có/); assert.match(page, /chưa có trang này/); assert.match(page, /số liệu mẫu/);
-  assert.match(en, /Coming soon/); assert.match(en, /runs in the terminal only/); assert.match(en, /sample data/);
+test('v4 is called experimental, with the last v3 at a fixed commit', () => {
+  assert.match(page, /thử nghiệm/); assert.match(en, /experimental/);
+  for (const p of [page, en]) assert.match(p, /tree\/404fd3f575fcba7daf89e8e6de704c76e433f3f9">v3\.4\.1</);
+});
+
+test('with a release/ folder the built file is served, never the source in the root', async () => {
+  const r = repo({ tag: null }); const built = r.script + '# built\n'; const d = join(r.dir, 'release/v9.8.7');
+  mkdirSync(d, { recursive: true });
+  writeFileSync(join(d, 'izz-immich.sh'), built); writeFileSync(join(d, 'SHA256SUMS'), `${sha(built)}  izz-immich.sh\n`);
+  r.git('add', '-A'); r.git('commit', '-qm', 'built'); r.git('tag', '-a', 'v9.8.7', '-m', 'x');
+  pin(r.dir, 'v9.8.7'); r.edit((j) => { j.whats_new.version = j.version; }); build({ repoDir: r.dir });
+  assert.equal(await (await get(r.out, '/install')).text(), built);
+  assert.ok(readFileSync(join(r.out, 'vi.html'), 'utf8').includes('/release/v9.8.7/SHA256SUMS'));
 });
 
 test('copy rules: no long dash, no emoji, unique ids, anchors land', () => {

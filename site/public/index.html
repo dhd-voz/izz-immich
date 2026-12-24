@@ -5,18 +5,18 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!--vi-->
 <title>izz-immich: dựng và chăm sóc máy chủ ảnh Immich tại nhà</title>
-<meta name="description" content="Công cụ miễn phí, mã nguồn mở, chạy trong Terminal. Cài đặt, sao lưu, cập nhật và sửa lỗi máy chủ ảnh Immich trên Ubuntu 24.04. Có tiếng Việt và tiếng Anh.">
+<meta name="description" content="Công cụ miễn phí, mã nguồn mở, có trang điều khiển trên trình duyệt. Cài đặt, sao lưu, cập nhật và sửa lỗi máy chủ ảnh Immich trên Ubuntu 24.04. Có tiếng Việt và tiếng Anh.">
 <meta property="og:title" content="izz-immich {{version}}: máy chủ ảnh Immich tại nhà">
-<meta property="og:description" content="Công cụ miễn phí trong Terminal để cài đặt, sao lưu, cập nhật và sửa lỗi Immich trên Ubuntu 24.04.">
+<meta property="og:description" content="Công cụ miễn phí để cài đặt, sao lưu, cập nhật và sửa lỗi Immich trên Ubuntu 24.04.">
 <meta property="og:locale" content="vi_VN">
 <meta property="og:locale:alternate" content="en_US">
 <meta property="og:url" content="{{site}}/vi">
 <link rel="canonical" href="{{site}}/vi">
 <!--en-->
 <title>izz-immich: set up and run your own Immich photo server</title>
-<meta name="description" content="A free, open-source terminal tool that installs, backs up, updates and repairs an Immich photo server on Ubuntu 24.04. Available in English and Vietnamese.">
+<meta name="description" content="A free, open-source tool with a web control panel that installs, backs up, updates and repairs an Immich photo server on Ubuntu 24.04. Available in English and Vietnamese.">
 <meta property="og:title" content="izz-immich {{version}}: your own Immich photo server">
-<meta property="og:description" content="A free terminal tool to install, back up, update and repair Immich on Ubuntu 24.04.">
+<meta property="og:description" content="A free tool to install, back up, update and repair Immich on Ubuntu 24.04.">
 <meta property="og:locale" content="en_US">
 <meta property="og:locale:alternate" content="vi_VN">
 <meta property="og:url" content="{{site}}/en">
@@ -52,7 +52,7 @@
   <div class="wrap hero-text">
     <h1><span lang="vi">Dựng và chăm sóc máy chủ ảnh Immich tại nhà</span><span lang="en">Run your own Immich photo server at home</span></h1>
     <div>
-      <p><span lang="vi">izz-immich là công cụ miễn phí chạy trong Terminal của Ubuntu, có tiếng Việt và tiếng Anh. Bạn chọn việc trong menu, dành cho người muốn giữ ảnh gia đình trên máy của mình mà không rành Linux.</span><span lang="en">izz-immich is a free tool that runs in the Ubuntu terminal. Simple menus in English or Vietnamese walk you through setup, backups and updates, so you can keep your family photos on your own machine without being a Linux expert.</span></p>
+      <p><span lang="vi">izz-immich là công cụ miễn phí cho Ubuntu, có tiếng Việt và tiếng Anh. Bạn xem và sửa máy chủ trên trình duyệt, hoặc chọn việc trong menu Terminal. Công cụ dành cho người muốn giữ ảnh gia đình trên máy của mình mà không rành Linux.</span><span lang="en">izz-immich is a free tool for Ubuntu, in English and Vietnamese. Check and fix your server from the browser, or use simple menus in the terminal, so you can keep your family photos on your own machine without being a Linux expert.</span></p>
       <p class="actions">
         <a class="btn" href="#cai-dat"><span lang="vi">Xem cách cài đặt</span><span lang="en">How to install</span></a>
         <a class="btn line" href="{{repo}}"><span lang="vi">Mã nguồn trên GitHub</span><span lang="en">View on GitHub</span></a>
@@ -61,10 +61,10 @@
   </div>
   <div class="scene"><img src="/img/ok.webp" width="1800" height="1012" alt="" fetchpriority="high"></div>
   <dl class="strip wrap">
-    <div><dt><span lang="vi">Phiên bản</span><span lang="en">Version</span></dt><dd>{{version}}</dd></div>
+    <div><dt><span lang="vi">Phiên bản</span><span lang="en">Version</span></dt><dd>{{version}} <span lang="vi">(thử nghiệm)</span><span lang="en">(experimental)</span></dd></div>
     <div><dt><span lang="vi">Ngày phát hành</span><span lang="en">Released</span></dt><dd><time datetime="{{date}}"><span lang="vi">{{date_vi}}</span><span lang="en">{{date_en}}</span></time></dd></div>
     <div><dt><span lang="vi">Chạy trên</span><span lang="en">Runs on</span></dt><dd>Ubuntu 24.04 LTS</dd></div>
-    <div><dt><span lang="vi">Cách dùng</span><span lang="en">Interface</span></dt><dd><span lang="vi">Menu trong Terminal</span><span lang="en">Terminal menus</span></dd></div>
+    <div><dt><span lang="vi">Cách dùng</span><span lang="en">Interface</span></dt><dd><span lang="vi">Trình duyệt và menu Terminal</span><span lang="en">Browser and terminal menus</span></dd></div>
     <div><dt><span lang="vi">Quản lý</span><span lang="en">Manages</span></dt><dd>Immich v3</dd></div>
   </dl>
 </section>
@@ -72,9 +72,11 @@
 <section class="wrap" id="cong-dung">
   <div class="head">
     <h2><span lang="vi">Công cụ làm được gì</span><span lang="en">What the tool does</span></h2>
-    <p><span lang="vi">Bạn chọn việc trong menu. Công cụ kiểm tra trước, làm, rồi đo lại kết quả thật.</span><span lang="en">Pick a task from the menu. The tool checks your system first, does the work, then confirms that it actually worked.</span></p>
+    <p><span lang="vi">Bạn chọn việc trên trang hoặc trong menu. Công cụ kiểm tra trước, làm, rồi đo lại kết quả thật.</span><span lang="en">Pick a task on the page or in the menu. The tool checks your system first, does the work, then confirms that it actually worked.</span></p>
   </div>
   <dl class="jobs">
+    <div><dt><span lang="vi">Trang điều khiển</span><span lang="en">Control panel</span></dt><dd><span lang="vi">Thấy ngay máy đang ổn hay hỏng ở đâu, bấm một nút để sửa. Trang chỉ mở qua SSH hoặc Tailscale, không mở ra Internet.</span><span lang="en">See at a glance what is healthy or broken, and fix it with one button. The page is reached over SSH or Tailscale, never from the open internet.</span></dd></div>
+    <div><dt><span lang="vi">Báo qua Telegram</span><span lang="en">Telegram alerts</span></dt><dd><span lang="vi">Bot của riêng bạn nhắn khi có sự cố và trả lời khi bạn hỏi tình trạng. Bot chỉ xem, không điều khiển máy.</span><span lang="en">Your own bot messages you when something breaks and answers when you ask for the status. It can only look, never change anything.</span></dd></div>
     <div><dt><span lang="vi">Cài đặt lần đầu</span><span lang="en">First-time setup</span></dt><dd><span lang="vi">Cài Docker và Immich, tạo mật khẩu database, rồi kiểm tra Immich có trả lời hay không.</span><span lang="en">Installs Docker and Immich, generates a database password, then checks that Immich responds.</span></dd></div>
     <div><dt><span lang="vi">Đưa ảnh và video vào Immich</span><span lang="en">Import photos and videos</span></dt><dd><span lang="vi">Đọc ổ cứng ngoài của Mac, Windows và ổ tháo từ NAS Synology. Ổ nguồn chỉ được đọc, không bị ghi.</span><span lang="en">Reads external drives from Mac or Windows, and drives pulled from a Synology NAS. The source drive is mounted read-only.</span></dd></div>
     <div><dt><span lang="vi">Sao lưu</span><span lang="en">Backups</span></dt><dd><span lang="vi">Mỗi đêm lúc 03:17, chép database, ảnh và cấu hình sang một ổ riêng. Xoá ảnh trên Immich không xoá ảnh ở ổ đó.</span><span lang="en">Every night at 03:17, copies the database, photos and settings to a separate drive. Deleting a photo in Immich does not delete it from the backup.</span></dd></div>
@@ -91,9 +93,9 @@
     <h2><span lang="vi">Máy cần có gì</span><span lang="en">What you need</span></h2>
     <h3><span lang="vi">Chưa phù hợp nếu</span><span lang="en">Not for you yet if</span></h3>
     <ul class="not">
-      <li><span lang="vi">Bạn đang dùng Immich v4. Bản này chỉ hỗ trợ v3.</span><span lang="en">You run Immich v4. This release supports v3 only.</span></li>
+      <li><span lang="vi">Bạn đang dùng Immich v4. Phần hỗ trợ v4 còn thử nghiệm và mặc định tắt.</span><span lang="en">You run Immich v4. Support for it is a trial and is off by default.</span></li>
       <li><span lang="vi">Máy chạy Windows, macOS hoặc hệ điều hành riêng của NAS.</span><span lang="en">Your server runs Windows, macOS or a NAS vendor's own system.</span></li>
-      <li><span lang="vi">Bạn cần trang điều khiển trên trình duyệt. Phần đó sắp có, chưa nằm trong bản này.</span><span lang="en">You want a web dashboard. It is coming in 4.0 and is not part of this release.</span></li>
+      <li><span lang="vi">Bạn cần bản đã dùng lâu trên nhiều máy. Bản {{version}} còn thử nghiệm; hãy dùng <a href="https://github.com/dhd-voz/izz-immich/tree/404fd3f575fcba7daf89e8e6de704c76e433f3f9">v3.4.1</a>, chỉ có menu trong Terminal.</span><span lang="en">You need something proven on many machines. {{version}} is experimental; use <a href="https://github.com/dhd-voz/izz-immich/tree/404fd3f575fcba7daf89e8e6de704c76e433f3f9">v3.4.1</a> instead, which has terminal menus only.</span></li>
     </ul>
   </div>
   <dl class="needs">
@@ -108,7 +110,7 @@
 
 <section class="wrap split install" id="cai-dat">
   <div class="head">
-    <h2><span lang="vi">Cài đặt trong bốn bước</span><span lang="en">Install in four steps</span></h2>
+    <h2><span lang="vi">Cài đặt trong năm bước</span><span lang="en">Install in five steps</span></h2>
     <p><span lang="vi">Làm đúng thứ tự. Bước 1 là bước duy nhất không ai làm thay bạn được.</span><span lang="en">Follow the steps in order. Step 1 is the one nobody else can do for you.</span></p>
     <div class="crop"><img src="/img/ok.webp" width="1800" height="1012" alt=""><img src="/img/backup.webp" width="1800" height="1012" alt=""></div>
   </div>
@@ -136,11 +138,16 @@
       <p><span lang="vi">Phải thấy</span><span lang="en">You should see</span> <code>izz-immich.sh: OK</code><span lang="vi">, sau đó máy hỏi mật khẩu. Mật khẩu không hiện khi gõ, cứ gõ rồi nhấn Enter. Không khớp thì công cụ không chạy: hãy tải lại ở bước 3.</span><span lang="en">, then a prompt for your password. Nothing shows while you type it; just type and press Enter. If the checksum does not match, the tool will not run: go back to step 3 and download it again.</span></p>
       <p><span lang="vi">Công cụ hiện lời miễn trừ và chờ bạn gõ <code>dongy</code>. Trước đó chưa có gói nào được cài, mạng và dữ liệu Immich chưa bị đổi.</span><span lang="en">Choose your language, read the disclaimer, then type <code>accept</code> to continue. Until you do, no packages are installed and your network and Immich data stay untouched.</span></p>
     </li>
+    <li id="bat-trang">
+      <h3><span lang="vi">Bật trang điều khiển</span><span lang="en">Turn on the control panel</span></h3>
+      <div class="cmd"><pre><code id="cmd-web">sudo bash izz-immich.sh web install</code></pre><button type="button" class="copy" data-copy="cmd-web" hidden><span lang="vi">Chép</span><span lang="en">Copy</span></button></div>
+      <p><span lang="vi">Bạn đặt mã PIN 6 số, rồi nhận mã ghép thiết bị và dòng lệnh để mở trang từ máy khác. Từ đây gõ <code>sudo izz-immich</code> để mở menu.</span><span lang="en">You set a 6-digit PIN, then get a pairing code and the command that opens the page from another computer. From now on, <code>sudo izz-immich</code> opens the menu.</span></p>
+    </li>
   </ol>
   <div class="hash">
     <h3><span lang="vi">Mã băm SHA-256 của bản {{version}}</span><span lang="en">SHA-256 checksum for {{version}}</span></h3>
     <p class="mono">{{sha256}}</p>
-    <p><span lang="vi">So với nguồn thứ hai: <a href="{{repo}}/blob/{{commit}}/SHA256SUMS">SHA256SUMS trên GitHub</a>, <a href="{{repo}}/commit/{{commit}}">commit {{commit_short}}</a>. Mã băm phát hiện tệp hỏng hoặc bị đổi trên đường tải. Bản này chưa có chữ ký số.</span><span lang="en">Compare it with a second source: <a href="{{repo}}/blob/{{commit}}/SHA256SUMS">SHA256SUMS on GitHub</a> at <a href="{{repo}}/commit/{{commit}}">commit {{commit_short}}</a>. A checksum catches a file that was corrupted or altered in transit. This release is not signed yet.</span></p>
+    <p><span lang="vi">So với nguồn thứ hai: <a href="{{repo}}/blob/{{commit}}/{{folder}}SHA256SUMS">SHA256SUMS trên GitHub</a>, <a href="{{repo}}/commit/{{commit}}">commit {{commit_short}}</a>. Mã băm phát hiện tệp hỏng hoặc bị đổi trên đường tải. Bản này chưa có chữ ký số.</span><span lang="en">Compare it with a second source: <a href="{{repo}}/blob/{{commit}}/{{folder}}SHA256SUMS">SHA256SUMS on GitHub</a> at <a href="{{repo}}/commit/{{commit}}">commit {{commit_short}}</a>. A checksum catches a file that was corrupted or altered in transit. This release is not signed yet.</span></p>
   </div>
 </section>
 
@@ -154,15 +161,15 @@
   </div>
 </section>
 
-<section class="wrap split next" id="dang-lam">
+<section class="wrap split next" id="trang-dieu-khien">
   <div class="head">
-    <h2><span lang="vi">Sắp có: trang điều khiển trên trình duyệt</span><span lang="en">Coming soon: a web dashboard</span></h2>
-    <p><span lang="vi">Bản 4.0 đang được làm. Bạn mở trình duyệt và thấy ngay máy đang ổn hay hỏng ở đâu, bấm một nút để sửa.</span><span lang="en">We are working on version 4.0. Open your browser, see at a glance whether everything is healthy or what is broken, and fix it with one button.</span></p>
-    <p><span lang="vi">Hình là bản thử với số liệu mẫu. Chưa có ngày phát hành. Bản {{version}} bạn tải hôm nay chỉ chạy trong Terminal, chưa có trang này.</span><span lang="en">These are prototype screens with sample data, and there is no release date yet. Version {{version}}, the one you can download today, runs in the terminal only.</span></p>
-    <p class="actions"><a class="btn line" href="{{repo}}"><span lang="vi">Theo dõi trên GitHub</span><span lang="en">Follow on GitHub</span></a></p>
+    <h2><span lang="vi">Trang điều khiển trên trình duyệt</span><span lang="en">The control panel in your browser</span></h2>
+    <p><span lang="vi">Mở trình duyệt và thấy ngay máy đang ổn hay hỏng ở đâu. Bấm vào chỗ hỏng để xem lý do, rồi bấm một nút để sửa.</span><span lang="en">Open your browser and see at a glance whether everything is healthy or what is broken. Click the problem to see why, then fix it with one button.</span></p>
+    <p><span lang="vi">Hình dùng số liệu mẫu. Trang này còn mới: đã qua các bài thử tự động với Immich thật, nhưng chưa thử khởi động lại máy tại nhà, Telegram thật, Tailscale và điện thoại thật.</span><span lang="en">The pictures show sample data. The page is new: it passed automated tests with a real Immich server, but has not yet been tried with a reboot of a home server, a real Telegram bot, Tailscale or real phones.</span></p>
+    <p class="actions"><a class="btn line" href="{{repo}}/issues"><span lang="vi">Báo lỗi trên GitHub</span><span lang="en">Report a problem on GitHub</span></a></p>
   </div>
   <div class="shots">
-    <!--vi--><img src="/img/ui-desk-vi.webp" width="1800" height="1075" loading="lazy" alt="Bản thử trang điều khiển trên máy tính, với số liệu mẫu"><img class="phone" src="/img/ui-phone-vi.webp" width="585" height="1200" loading="lazy" alt="Bản thử trang điều khiển trên điện thoại"><!--en--><img src="/img/ui-desk-en.webp" width="1800" height="1075" loading="lazy" alt="Prototype of the web dashboard on a computer, with sample data"><img class="phone" src="/img/ui-phone-en.webp" width="585" height="1200" loading="lazy" alt="Prototype of the web dashboard on a phone"><!--/-->
+    <!--vi--><img src="/img/ui-desk-vi.webp" width="1800" height="1075" loading="lazy" alt="Trang điều khiển trên máy tính, với số liệu mẫu"><img class="phone" src="/img/ui-phone-vi.webp" width="585" height="1200" loading="lazy" alt="Trang điều khiển trên điện thoại"><!--en--><img src="/img/ui-desk-en.webp" width="1800" height="1075" loading="lazy" alt="The control panel on a computer, with sample data"><img class="phone" src="/img/ui-phone-en.webp" width="585" height="1200" loading="lazy" alt="The control panel on a phone"><!--/-->
   </div>
 </section>
 </main>

@@ -805,7 +805,7 @@ The tool accepts a release only when `izz-immich.sh.sig` verifies with `ssh-keyg
 
 ## 29. Build and clients
 
-`build/build.sh` joins the script, `lib/*.sh` and the web files into `dist/izz-immich.sh`; `build/sign.sh` signs it offline. The build also writes `dist/client/`: the connect blocks with the version, the SHA-256 of that very file and its GitHub release address filled in. It stops when a field is left unfilled or a `.ps1` file has lost its byte order mark. The file in the repository root alone does not carry the control panel.
+`build/build.sh` joins the script, `lib/*.sh` and the web files into `dist/izz-immich.sh`; `build/sign.sh` signs it offline. The build also writes `dist/client/`: the connect blocks with the version, the SHA-256 of that very file and its download address filled in. A published build is committed unchanged under `release/vX.Y.Z/`; `tests/release-check.sh` rebuilds it and compares. It stops when a field is left unfilled or a `.ps1` file has lost its byte order mark. The file in the repository root alone does not carry the control panel.
 
 `client/` holds blocks for Windows PowerShell and macOS or Linux terminals: connect through an SSH tunnel (the server fingerprint is checked), install only a file with the expected SHA-256, copy photos to `~/izz-inbox/` with hash comparison, and turn SSH password login off with a 10-minute rollback.
 

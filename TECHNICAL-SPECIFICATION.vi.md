@@ -807,7 +807,7 @@ Công cụ chỉ nhận bản phát hành khi `izz-immich.sh.sig` qua được `
 
 ## 29. Dựng bản phát hành và client
 
-`build/build.sh` ghép script, `lib/*.sh` và tệp web thành `dist/izz-immich.sh`; `build/sign.sh` ký ngoại tuyến. Lúc dựng còn ghi ra `dist/client/`: các khối kết nối đã điền phiên bản, SHA-256 của đúng tệp vừa dựng và địa chỉ bản phát hành trên GitHub. Còn chỗ chưa điền, hoặc tệp `.ps1` mất dấu BOM, thì dừng. Riêng tệp ở gốc kho mã không mang theo trang điều khiển.
+`build/build.sh` ghép script, `lib/*.sh` và tệp web thành `dist/izz-immich.sh`; `build/sign.sh` ký ngoại tuyến. Lúc dựng còn ghi ra `dist/client/`: các khối kết nối đã điền phiên bản, SHA-256 của đúng tệp vừa dựng và địa chỉ tải. Bản đã dựng được đưa nguyên vẹn vào `release/vX.Y.Z/`; `tests/release-check.sh` dựng lại và so từng byte. Còn chỗ chưa điền, hoặc tệp `.ps1` mất dấu BOM, thì dừng. Riêng tệp ở gốc kho mã không mang theo trang điều khiển.
 
 `client/` có các khối lệnh cho PowerShell trên Windows và terminal trên macOS, Linux: nối qua đường hầm SSH (có kiểm vân tay máy chủ), chỉ cài tệp đúng SHA-256, chép ảnh vào `~/izz-inbox/` có đối chiếu mã băm, và tắt đăng nhập SSH bằng mật khẩu, tự quay lui sau 10 phút nếu không xác nhận.
 

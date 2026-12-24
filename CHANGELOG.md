@@ -4,6 +4,8 @@
 
 ### Tiếng Việt
 
+**Bản thử nghiệm.** Đã qua các bài thử tự động, gồm cả Immich thật trên máy của GitHub. Chưa thử: khởi động lại cả máy chủ tại nhà, bot Telegram thật, mở trang qua Tailscale, điện thoại thật.
+
 **Mới**
 - Trang điều khiển trên trình duyệt: `sudo izz-immich web install`. Ghép thiết bị bằng mã dùng một lần, mã PIN 6 số đặt trong terminal, `web off` và `web on`, mở qua Tailscale.
 - Khối lệnh kết nối và chép ảnh cho Windows, macOS (thư mục `client/`), kèm tắt đăng nhập SSH bằng mật khẩu có tự quay lui.
@@ -26,11 +28,13 @@
 
 **Cần biết khi nâng từ v3.x**
 - Mở menu của bản mới một lần (`sudo izz-immich`, hoặc `sudo bash izz-immich.sh` nếu chưa cài trang) để tác vụ sao lưu được thay bằng bản mới.
-- Tệp `izz-immich.sh` cài đặt lấy từ bản phát hành. Tệp ở gốc kho mã giờ chỉ là mã nguồn.
+- Tệp `izz-immich.sh` cài đặt nằm trong thư mục `release/v4.0.0/`. Tệp ở gốc kho mã giờ chỉ là mã nguồn.
 
 **Chưa có:** tự cập nhật (chưa có khoá ký), bật cảnh báo từ trang.
 
 ### English
+
+**Experimental.** It passed the automated tests, including real Immich servers on GitHub's machines. Not yet tried: a full reboot of a home server, a real Telegram bot, the page through Tailscale, real phones.
 
 **New**
 - A control panel in the browser: `sudo izz-immich web install`. Devices pair with a one-time code, a 6-digit PIN set in the terminal, `web off` and `web on`, access through Tailscale.
@@ -54,7 +58,7 @@
 
 **Coming from v3.x**
 - Open the new menu once (`sudo izz-immich`, or `sudo bash izz-immich.sh` without the control panel) so that the backup job is replaced.
-- Install with `izz-immich.sh` from the release. The file in the repository root is now source code only.
+- Install with the file in `release/v4.0.0/`. The file in the repository root is now source code only.
 
 **Not yet:** self-update (no signing key), turning alerts on from the page.
 
