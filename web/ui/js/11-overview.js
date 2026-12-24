@@ -188,7 +188,7 @@ function listing() {
 }
 
 App.view('home', {
-  title: () => t('Tổng quan', 'Overview'),
+  title: () => t('Máy ở nhà', 'Home server'),
   get wide() { const v = guestView(); return !!(v && v.wide); },
   get part() { const v = guestView(); return (v && v.part) || null; },
   render() {

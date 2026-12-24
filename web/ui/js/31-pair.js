@@ -36,7 +36,7 @@ App.view('pair', {
   head: () => ({ code: () => [t('Ghép thiết bị này', 'Pair this device'), t('Trang này điều khiển máy chủ ảnh ở nhà bạn. Chỉ thiết bị đã ghép mới vào được.', 'This page controls the photo server in your home. Only paired devices get in.')], pin: () => [t('Đặt mã PIN', 'Set a PIN'), t('Đã ghép xong. Còn một mã để giữ những việc quan trọng.', 'Paired. One more code to guard the important actions.')], done: () => [t('Thiết bị này đã ghép', 'This device is paired'), ''] })[step()](),
   render() {
     const st = step();
-    if (st === 'done') return `<div class="x-page pr"><p>${t('Bạn không cần ghép lại.', 'There is no need to pair again.')}</p><div class="acts"><button type="button" class="btn" id="pr-home" data-a="go:home">${t('Tới Tổng quan', 'Go to the overview')}</button></div></div>`;
+    if (st === 'done') return `<div class="x-page pr"><p>${t('Bạn không cần ghép lại.', 'There is no need to pair again.')}</p><div class="acts"><button type="button" class="btn" id="pr-home" data-a="go:home">${t('Về trang chính', 'Go to the main page')}</button></div></div>`;
     if (st === 'pin') return `<div class="x-page pr"><h2>${t('Đặt trên máy chủ', 'Set it on the server')}</h2>${K.pinForm(true)}</div>`;
     return `<div class="x-page pr"><h2>${t('Lấy mã trên máy chủ', 'Get a code on the server')}</h2><p class="dim">${t('Chạy lệnh này trong cửa sổ đang nối tới máy chủ. Mã dùng một lần, trong 10 phút.', 'Run this in the window connected to the server. The code works once, for 10 minutes.')}</p>${K.cmd('sudo izz-immich web pair')}
       <form class="pr-form" id="pair-form" novalidate>
