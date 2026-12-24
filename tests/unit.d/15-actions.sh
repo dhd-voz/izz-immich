@@ -24,6 +24,7 @@ case "$a" in
   "compose up"*) [ -f "$d/upfail" ] && { echo "Error: boom"; exit 1; }; [ -f "$d/uplie" ] || touch "$d/running" ;;
   "compose stop"*) [ -f "$d/stoplie" ] || rm -f "$d/running" ;;
   "compose pull"*) [ -f "$d/pullfail" ] || rm -f "$d/noimg" ;;
+  exec*pg_stat_activity*) [ -f "$d/nosql" ] && exit 1; cat "$d/busy" 2>/dev/null || echo 0 ;;
   inspect*RestartCount*) n=$(cat "$d/rc" 2>/dev/null || echo 0); [ -f "$d/loop" ] && echo $((n+1)) > "$d/rc"; echo "$n" ;;
   inspect*Labels*) cat "$d/version" ;;
   inspect*Config.Image*) echo "sha256:pg ghcr.io/immich-app/postgres:14" ;;
@@ -52,7 +53,7 @@ D
 case "$*" in
   *https://*ping*) [ -f "$TT/https" ] && echo '{"res":"pong"}' || exit 7 ;;
   *ping*) [ -f "$TT/d/running" ] && [ ! -f "$TT/noping" ] && echo '{"res":"pong"}' || exit 7 ;;
-  *server/config*) [ -f "$TT/empty" ] && echo '{"isInitialized":false}' || echo '{"isInitialized":true}' ;;
+  *server/config*) [ -f "$TT/noinit" ] && exit 7; [ -f "$TT/empty" ] && echo '{"isInitialized":false}' || echo '{"isInitialized":true}' ;;
   *) exit 7 ;;
 esac
 D
@@ -170,6 +171,12 @@ has "repair pins the running version" "IMMICH_VERSION=v3.4.3" "$(cat "$TT/app/.e
 a15_new; touch "$TT/d/noimg" "$TT/d/pullfail"; o=$(a15 run immich.repair); a15_is "immich.repair, pull returns 0 but images are missing" failed "$o"; a15_noup "immich.repair without images"
 a15_new; sed -i 's/^IMMICH_VERSION=.*/IMMICH_VERSION=release/' "$TT/app/.env"; echo '<no value>' > "$TT/d/version"; o=$(a15 run immich.repair); a15_is "immich.repair, unknown version" failed "$o"; a15_noup "unknown version"
 a15_new; printf 'UPDATE_IN_PROGRESS=1\nUPDATE_TARGET_VERSION=v3.4.4\n' >> "$TT/state/state"; o=$(a15 run immich.repair); a15_is "immich.repair, wrong version runs afterwards" verify_failed "$o"; has "point of no return is announced" '"no_return"' "$o"; has "update marker is kept" "UPDATE_IN_PROGRESS=1" "$(cat "$TT/state/state")"
+a15_upd() { a15_new; touch "$TT/d/running"; printf 'UPDATE_IN_PROGRESS=1\nUPDATE_FROM_VERSION=v3.3.5\nUPDATE_TARGET_VERSION=v3.4.3\n' >> "$TT/state/state"; }
+a15_upd; o=$(a15 run immich.repair); a15_is "immich.repair, unfinished update, database quiet" succeeded "$o"; hasnt "the marker is cleared once verified" "UPDATE_IN_PROGRESS=1" "$(cat "$TT/state/state")"
+a15_upd; echo 1 > "$TT/d/busy"; o=$(a15 run immich.repair); a15_is "immich.repair, migration still running" failed "$o"; a15_noup "migration still running"; has "it points to the update of the same version" "Cập nhật Immich, đúng phiên bản v3.4.3" "$o"
+o=$(a15 plan immich.repair); has "plan refuses it too" "MIGRATION_RUNNING" "$o"
+a15_upd; touch "$TT/d/nosql"; o=$(a15 run immich.repair); a15_is "immich.repair, unfinished update, database gives no answer" failed "$o"; a15_noup "database gives no answer"
+a15_upd; touch "$TT/d/noimg"; o=$(A15_PRE='pull_guarded() { rm "$TT/d/noimg"; echo 1 > "$TT/d/busy"; }' a15 run immich.repair); a15_is "immich.repair, migration starts during the download" failed "$o"; a15_noup "migration starts during the download"
 a15_new; o=$(A15_PRE="$a15_busy" a15 run immich.repair); a15_is "immich.repair, busy" failed "$o"
 
 # disk.clean
@@ -229,6 +236,7 @@ a15_new; echo NeedsLogin > "$TT/ts/state"; touch "$TT/ts/lie"; o=$(a15 run tails
 a15_new; echo ',"KeyExpiry":"'"$(date -u -d '+5 days' +%FT%TZ)"'"' > "$TT/ts/key"; o=$(A15_PRE='sleep() { /usr/bin/sleep 0.01; }' a15 run tailscale.up); a15_is "tailscale.up, key about to expire" verify_failed "$o"
 a15_sv() { a15_new; touch "$TT/d/running" "$TT/https"; }
 a15_sv; o=$(a15 run tailscale.serve); a15_is "tailscale.serve" succeeded "$o"; has "address is told" "https://box.t.ts.net" "$o"
+for f in empty noinit; do a15_sv; touch "$TT/$f"; o=$(a15 run tailscale.serve); a15_is "tailscale.serve, administrator account: $f" failed "$o"; hasnt "$f: no address is created" "serve --bg" "$(cat "$TT/events.log")"; done
 a15_sv; rm "$TT/https"; o=$(a15 run tailscale.serve); a15_is "tailscale.serve, no answer over HTTPS" verify_failed "$o"
 a15_sv; touch "$TT/ts/consent"; o=$(a15 run tailscale.serve); a15_is "tailscale.serve returns 0 but needs consent" failed "$o"; [ "$(grep -c '"type":"link"' <<< "$o")" = 1 ] && ok "consent link is sent once" || bad "consent link" "$o"
 for h in '{"Proxy":"http://127.0.0.1:8090"}' '{"Path":"/srv/www"}' '{"Text":"hi"}'; do

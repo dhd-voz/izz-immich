@@ -190,11 +190,18 @@ act_settle() {
 # Immich answers but offers to create the first administrator although this
 # machine already holds photos: it is running on an empty database.
 act_looks_empty() {
-    local body up
-    body=$(curl -s --max-time 5 "http://127.0.0.1:$1/api/server/config" 2>/dev/null) || return 1
-    grep -qE '"isInitialized"[[:space:]]*:[[:space:]]*false' <<< "$body" || return 1
+    local up
+    [ "$(act_has_admin "$1")" = no ] || return 1
     up=$(data_paths | head -1); [ -n "$up" ] || return 1
     [ -n "$(find "$up/upload" "$up/library" -type f ! -name .immich -print -quit 2>/dev/null)" ]
+}
+
+# yes | no | "" (not measurable): does Immich have its administrator account?
+act_has_admin() {
+    local body
+    body=$(curl -s --max-time 5 "http://127.0.0.1:$1/api/server/config" 2>/dev/null) || return 0
+    [[ "$body" =~ \"isInitialized\"[[:space:]]*:[[:space:]]*(true|false) ]] || return 0
+    if [ "${BASH_REMATCH[1]}" = true ]; then printf 'yes'; else printf 'no'; fi
 }
 
 # What is measurably wrong, for the message of a failed check.
@@ -327,7 +334,27 @@ act_immich_start() {
 # =============================================================================
 #  immich.repair
 # =============================================================================
-act_immich_repair_pre() { act_args_only && act_pre_data && act_pre_docker && act_version; }
+act_immich_repair_pre() { act_args_only && act_pre_data && act_pre_docker && act_version && act_no_migration; }
+# Recreating the containers in the middle of a database migration cuts it off.
+# After an unverified update the database must therefore be stopped, or provably
+# quiet. "idle in transaction" and lock waits count as work: a migration spends
+# time in both. Three looks, because it is idle for moments between statements.
+act_no_migration() {
+    local cid u d n i
+    [ "$ACT_UPD" = true ] || return 0
+    cid=$(svc_cid database immich_postgres); [ -n "$cid" ] || return 0
+    u=$(env_get DB_USERNAME "$APP_DIR/.env"); d=$(env_get DB_DATABASE_NAME "$APP_DIR/.env")
+    for i in 1 2 3; do
+        n=$(timeout 20 docker exec "$cid" psql -X -U "${u:-postgres}" -d "${d:-immich}" -tAc \
+            "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() AND backend_type = 'client backend' AND state <> 'idle'" 2>>"$LOG_FILE") || n=""
+        if [ "$n" != 0 ]; then
+            act_no MIGRATION_RUNNING "Lần cập nhật lên $ACT_VER chưa xong, database có thể còn đang chuyển đổi. Đừng tắt máy. Hãy dùng Cập nhật Immich, đúng phiên bản $ACT_VER, để theo dõi tới khi xong." \
+                                     "The update to $ACT_VER is not finished and the database may still be converting. Do not switch off the machine. Use Update Immich with the same version $ACT_VER, which follows it to the end."
+            return 1
+        fi
+        [ "$i" -eq 3 ] || sleep 2
+    done
+}
 act_images_local() {   # every image of version ACT_VER is on this machine
     local refs r
     refs=$(cd "$APP_DIR" && IMMICH_VERSION="$ACT_VER" docker compose config --images 2>/dev/null) || return 1
@@ -371,6 +398,8 @@ act_immich_repair() {
         act_fail image failed "Không ghi được phiên bản vào .env" "Could not write the version into .env" "Container giữ nguyên như cũ." "The containers were left as they were."
         return 1
     fi
+    # The download may have taken a while: look once more, right before it counts.
+    act_no_migration || { act_stop image; return 1; }
     ev_step image ok
     # An unfinished update may still have database migrations to run, and those
     # take as long as they take.
@@ -1101,6 +1130,12 @@ act_tailscale_serve_pre() {
     [ -n "$TSS_DNS" ] || { act_no NO_MAGICDNS "Máy chưa có tên trong Tailscale. Bật MagicDNS tại https://login.tailscale.com/admin/dns" "This machine has no Tailscale name. Turn on MagicDNS at https://login.tailscale.com/admin/dns"; return 1; }
     ACT_PORT=$(get_current_port "$APP_DIR")
     immich_http_ok "http://127.0.0.1:$ACT_PORT" 5 || { act_no IMMICH_DOWN "Immich chưa trả lời trên máy này. Hãy khởi động Immich trước." "Immich does not answer on this machine. Start Immich first."; return 1; }
+    # Whoever opens an Immich without an administrator first becomes one.
+    case "$(act_has_admin "$ACT_PORT")" in
+        yes) ;;
+        no) act_no NO_ADMIN "Immich chưa có tài khoản quản trị. Nếu mới cài, hãy tạo tài khoản trước. Nếu máy đã từng có ảnh, đừng tạo, hãy chạy: sudo izz-immich" "Immich has no administrator account. On a new installation, create it first. If this machine already held photos, do not: run sudo izz-immich"; return 1 ;;
+        *) act_no ADMIN_UNKNOWN "Không xác định được Immich đã có tài khoản quản trị chưa, nên chưa mở ra ngoài" "It is not known whether Immich has an administrator account, so no address was created"; return 1 ;;
+    esac
     ACT_OWNER=$(act_serve_owner "$ACT_PORT") || { act_no SERVE_UNKNOWN "Không đọc được cấu hình địa chỉ HTTPS của Tailscale, nên không thay đổi gì" "The Tailscale HTTPS configuration cannot be read, so nothing was changed"; return 1; }
     case "$ACT_OWNER" in
         free|ours) ;;
