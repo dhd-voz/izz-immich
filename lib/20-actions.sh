@@ -855,7 +855,7 @@ act_library_missing() {   # act_library_missing <library> <start epoch>
         # be looked up, so the file counts as missing instead of being skipped.
         if [[ "$f" != *'\#'* ]]; then
             c=$(stat -c %Z -- "$1/$f" 2>/dev/null) || continue     # removed meanwhile
-            [ "$c" -ge "$2" ] && continue
+            [ "$c" -gt "$2" ] && continue
         fi
         n=$((n + 1)); [ "$n" -le 5 ] && log "missing in backup: $f"
     done <<< "$list"

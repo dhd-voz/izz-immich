@@ -216,6 +216,7 @@ a15_bk; touch "$TT/joblie"; o=$(a15 run backup.run); a15_is "backup.run, job ret
 a15_bk; touch "$TT/copylie"; o=$(a15 run backup.run); a15_is "backup.run, a photo is missing" verify_failed "$o"; has "missing files are counted" "Còn 1 tệp" "$o"
 a15_bk; mv "$TT/app/library/upload/a.jpg" "$TT/app/library/upload/Ảnh Tết.jpg"; touch "$TT/copylie"; o=$(a15 run backup.run); a15_is "backup.run, a photo with an accented name is missing" verify_failed "$o"
 a15_bk; mv "$TT/app/library/upload/a.jpg" "$TT/app/library/upload/a"$'\n'"b.jpg"; touch "$TT/copylie"; o=$(a15 run backup.run); a15_is "backup.run, a photo with a line break in its name is missing" verify_failed "$o"
+a15_bk; touch "$TT/copylie"; o=$(A15_PRE='date() { if [ "$*" = +%s ]; then stat -c %Z "$TT/app/library/upload/a.jpg"; else command date "$@"; fi; }' a15 run backup.run); a15_is "backup.run, a photo added in the second it began is missing" verify_failed "$o"
 a15_bk; touch "$TT/dumpcut"; o=$(a15 run backup.run); a15_is "backup.run, truncated dump" verify_failed "$o"
 a15_bk; touch "$TT/jobbusy"; o=$(a15 run backup.run); a15_is "backup.run, busy" failed "$o"
 a15_bk; rm "$TT/d/up"; o=$(a15 run backup.run); a15_is "backup.run, docker off" failed "$o"; [ ! -f "$TT/jobruns" ] && ok "job not started without docker" || bad "job ran"
