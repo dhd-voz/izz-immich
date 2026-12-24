@@ -12,7 +12,7 @@ echo "$*" >> "$TT/docker.log"
 case "$*" in
   "compose ps -q database") echo pgcid ;;
   "compose ps -q immich-server") echo srvcid ;;
-  *pg_dumpall*) cat "$TT/dump.sql"; [ ! -e "$TT/dumpfail" ] ;;
+  *pg_dumpall*) cat "$TT/dump.sql"; if [ -e "$TT/dumponce" ]; then rm "$TT/dumponce"; exit 1; fi; [ ! -e "$TT/dumpfail" ] ;;
   "inspect srvcid"*) echo v3.4.3 ;;
   "exec -i pgcid psql"*) p="${*: -1}"; awk -v p="${p#p=}" '$1 == p {print $2}' "$TT/sha1" 2>/dev/null ;;
   *) exit 1 ;;
@@ -48,6 +48,8 @@ bk18; job18 >/dev/null; for f in "$TT"/app/library/upload/u1/*; do echo x > "$f.
 bk18; job18 >/dev/null; mkdir "$TT/app/library/library"; mv "$TT"/app/library/upload/u1/* "$TT/app/library/library/"; o=$(job18); has "photos moved by the storage template are normal" "rc=0" "$o"
 bk18; job18 >/dev/null; touch "$TT"/app/library/upload/u1/*; o=$(job18); has "new dates alone are normal" "rc=0" "$o"; eq18 "and store nothing twice" "$(find "$TT/bk/versions" -type f | wc -l)" 0
 bk18; job18 >/dev/null; echo RESTORE_IN_PROGRESS=1 >> "$TT/state/state"; o=$(job18); has "no backup during an interrupted restore" "rc=75" "$o"
+export IZZ_DUMP_WAIT=0
+bk18; touch "$TT/dumponce"; o=$(job18); has "a dump that fails once is made again" "rc=0" "$o"; [ ! -e "$TT/dumponce" ] && ok "the first dump did fail" || bad "the first dump did not fail"
 bk18; touch "$TT/dumpfail"; o=$(job18); has "failed dump is a failure" "rc=1" "$o"
 bk18; printf '#!/usr/bin/env bash\nn=$(cat "$TT/n" 2>/dev/null || echo 0); case "$*" in *--backup*) echo $((n+1)) > "$TT/n"; /usr/bin/rsync "$@"; [ $n -ge ${VAN:-1} ] || exit 24;; *) exec /usr/bin/rsync "$@";; esac\n' > "$TT/bin/rsync"; chmod +x "$TT/bin/rsync"
 o=$(job18); has "rsync 24 is tried again" "rc=0" "$o"; rm "$TT/n"; o=$(VAN=9 job18); has "twice 24 is reported" "rc=76" "$o"; eq18 "only one more try" "$(cat "$TT/n")" 2

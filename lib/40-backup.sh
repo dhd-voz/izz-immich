@@ -292,16 +292,23 @@ do_backup() {
     #    real-size dump and the check would fail even for a perfect dump.
     local DUMP="$SET/immich-db.sql.gz" HDR st f src dst VER MAN s okc valid hold
     if [ -n "$PG" ]; then
-        docker exec "$PG" pg_dumpall --clean --if-exists --username="$DBU" 2>>"$LOG" | gzip > "$DUMP"
-        st=("${PIPESTATUS[@]}")
-        HDR=$( { zcat "$DUMP" 2>/dev/null || true; } | head -c 4096 ) || true
-        if [ "${st[0]}" -eq 0 ] && [ "${st[1]}" -eq 0 ] && gzip -t "$DUMP" 2>/dev/null \
-           && grep -q "PostgreSQL database cluster dump" <<< "$HDR"; then
-            DB=ok; read -r ASSETS USERS <<< "$(dump_counts "$DUMP")"
-            lg "OK database $(du -h "$DUMP" | cut -f1) (photos: $ASSETS, users: $USERS)"
-        else
-            lg "ERROR database dump (pg_dumpall=${st[0]} gzip=${st[1]}) or unreadable/invalid"
-        fi
+        # Immich rebuilds some tables right after it starts, and a table that goes away stops
+        # the dump. So one more try, a minute later, before this counts as a failure.
+        for f in 1 2; do
+            docker exec "$PG" pg_dumpall --clean --if-exists --username="$DBU" 2>>"$LOG" | gzip > "$DUMP"
+            st=("${PIPESTATUS[@]}")
+            HDR=$( { zcat "$DUMP" 2>/dev/null || true; } | head -c 4096 ) || true
+            if [ "${st[0]}" -eq 0 ] && [ "${st[1]}" -eq 0 ] && gzip -t "$DUMP" 2>/dev/null \
+               && grep -q "PostgreSQL database cluster dump" <<< "$HDR"; then
+                DB=ok; read -r ASSETS USERS <<< "$(dump_counts "$DUMP")"
+                lg "OK database $(du -h "$DUMP" | cut -f1) (photos: $ASSETS, users: $USERS)"
+                break
+            else
+                if [ "$f" = 1 ]; then
+                    lg "WARN database dump (pg_dumpall=${st[0]} gzip=${st[1]}) or unreadable/invalid; trying once more"; sleep "${IZZ_DUMP_WAIT:-60}"
+                else lg "ERROR database dump (pg_dumpall=${st[0]} gzip=${st[1]}) or unreadable/invalid"; fi
+            fi
+        done
     else
         lg "ERROR database container not found"
     fi
