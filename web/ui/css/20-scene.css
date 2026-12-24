@@ -1,0 +1,60 @@
+/* Scene: the picture, the light passes, the hot spots and the camera. */
+#scene{position:relative;z-index:1;container-type:size;--breath:3.2s}
+/* The picture stands on the lower edge of its place; the sentence floats over its empty top. */
+.pic{position:absolute;left:51.5%;bottom:-2%;width:min(109cqw,calc(var(--h,100cqh)*1.923));aspect-ratio:1800/936;transform:translateX(-50%);transition:filter .6s}
+.cam{position:absolute;inset:0;transform-origin:0 0;transition:transform .7s var(--ease)}
+.ly{position:absolute;inset:0;isolation:isolate;-webkit-mask:linear-gradient(90deg,#0000 0,#000 4%,#000 88%,#0000 100%),linear-gradient(#000 74%,#0000 99%);-webkit-mask-composite:source-in;mask:linear-gradient(90deg,#0000 0,#000 4%,#000 88%,#0000 100%),linear-gradient(#000 74%,#0000 99%);mask-composite:intersect;transition:filter .6s}
+.im{position:absolute;inset:0;background-size:100% 100%;background-repeat:no-repeat}
+#scene{--base:url("@@img/base.webp@@")}
+.base,.lit{background-image:var(--base)}
+/* Raises the black of the picture to the page ground, so that no edge of the picture shows. */
+.ground{position:absolute;inset:0;background:var(--bg);mix-blend-mode:lighten}
+
+/* ---------- light ---------- */
+.glow{mix-blend-mode:screen;opacity:0;transition:opacity .9s}
+.glow[data-part=immich]{background-image:url("@@img/board.webp@@")}.glow[data-part=disk]{background-image:url("@@img/disk.webp@@")}.glow[data-part=backup]{background-image:url("@@img/copy.webp@@")}
+.glow[data-part=phone]{background-image:radial-gradient(9% 26% at 10.2% 58.6%,#ff5a1fb0,#ff5a1f38 55%,#0000 100%)}.glow[data-part=net]{background-image:radial-gradient(5% 10% at 19% 52%,#ff5a1f8c,#0000 100%)}
+/* The passes run from red to yellow, and on bright metal they fade to white. This keeps the brightness and gives the lit part one hue. */
+.tint{mix-blend-mode:color;opacity:0;transition:opacity .9s;background:#ff5a1f;--m:radial-gradient(15% 30% at var(--x) var(--y),#000 45%,#0000 100%);-webkit-mask:var(--m);mask:var(--m)}
+.tint[data-part=disk]{--m:radial-gradient(9% 36% at 68.8% 42%,#000 62%,#0000 100%)}.tint[data-part=backup],.tint[data-part=phone]{--m:radial-gradient(8% 28% at var(--x) var(--y),#000 40%,#0000 100%)}
+.tint[data-part=net]{display:none}.tint[data-state=bad]{opacity:.85}.tint[data-state=warn]{opacity:.8;background:#f2a53a}
+.glow[data-state=bad]{opacity:1;animation:breathe var(--breath) ease-in-out infinite}
+.glow[data-state=warn]{opacity:.85}
+@keyframes breathe{50%{opacity:.62}}
+
+/* ---------- old measurement, not installed ---------- */
+#scene[data-tone=lost] .pic{filter:grayscale(1)}#scene[data-tone=lost] .ly{filter:brightness(.5)}
+#scene[data-tone=dark] .base{opacity:.34}
+.lit{opacity:0;transition:opacity 1.2s;--m:radial-gradient(20% 40% at var(--x) var(--y),#000 40%,#0000 100%);-webkit-mask:var(--m);mask:var(--m)}.lit[data-on="1"]{opacity:1}
+
+/* ---------- line, ring ---------- */
+.wire{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}.wire path{fill:none;vector-effect:non-scaling-stroke;stroke-linecap:round;stroke-linejoin:round}
+.line{transition:opacity .4s}.line path{stroke:var(--ink);stroke-width:1.4;opacity:.75;stroke-dasharray:none}.line circle{fill:var(--ink)}
+.line[data-state=bad] path{stroke:var(--ember);stroke-dasharray:3 7;opacity:1}.line[data-state=bad] circle{fill:var(--ember)}
+.line[data-state=warn] path{stroke:var(--amber);opacity:1}.line[data-state=warn] circle{fill:var(--amber)}
+.line:is([data-state=off],[data-state=unknown]) path{stroke:var(--ink-3);stroke-dasharray:2 7;opacity:.8}.line:is([data-state=off],[data-state=unknown]) circle{fill:var(--ink-3)}
+.ring{opacity:0;transition:opacity .4s}.ring.on{opacity:1}.ring .track{stroke:#ffffff38;stroke-width:2}.ring .run{stroke:#fff;stroke-width:3.5;stroke-dasharray:0 100;transition:stroke-dasharray .4s linear;filter:drop-shadow(0 0 5px #ffffff80)}
+
+/* ---------- hot spots ---------- */
+.hs{position:absolute;min-width:44px;min-height:44px;padding:0;border:0;background:none;cursor:pointer;border-radius:18px;outline-offset:2px}
+.lead,.dot,.tag{position:absolute;transition:opacity .3s,background .2s,color .2s}
+.lead{left:var(--x);top:var(--t);height:calc(var(--y) - var(--t));width:1px;margin-left:-.5px;background:linear-gradient(#ffffff59,#ffffff26);pointer-events:none}
+.dot{left:var(--x);top:var(--y);width:9px;height:9px;margin:-4.5px;border-radius:50%;background:#fff;box-shadow:0 0 0 4px #0b0a0999;pointer-events:none}
+.tag{left:var(--x);bottom:calc(100% - var(--t) + 6px);transform:translateX(-50%);display:grid;justify-items:center;text-align:center;cursor:pointer;white-space:nowrap;line-height:1.3;color:var(--ink-2)}
+#app .tag b{font-size:14px;font-weight:500;color:var(--ink)}.tag span{font-size:13px;max-width:150px;overflow:hidden;text-overflow:ellipsis}
+.spot:hover .lead{background:#ffffffa6}
+.spot[data-state=bad] .dot{background:var(--ember)}.spot[data-state=bad] .tag span{color:var(--ember-soft)}.spot[data-state=bad] .lead{background:linear-gradient(var(--ember),#ff5a1f66)}
+.spot[data-state=warn] .dot{background:var(--amber)}.spot[data-state=warn] .tag span{color:var(--amber)}.spot[data-state=warn] .lead{background:linear-gradient(var(--amber),#f2b24a4d)}
+.spot:is([data-state=off],[data-state=unknown]) .dot{background:var(--bg);box-shadow:inset 0 0 0 1.5px var(--ink-3),0 0 0 4px #0b0a0999}.spot:is([data-state=off],[data-state=unknown]) .tag b{color:var(--ink-2)}
+#scene[data-tone=dark] :is(.lead,.dot,.tag){opacity:.55}
+/* Close up, the panel names the part: the names on the picture step aside. */
+#scene:not([data-sel=""]) :is(.lead,.tag){opacity:0;pointer-events:none}#scene:not([data-sel=""]) .dot{opacity:0}
+.focus{stroke:#0000;stroke-width:2}
+
+/* ---------- one column: the picture is wider than the screen and can be swiped ---------- */
+@media(max-width:1099.98px){
+#scene{height:clamp(280px,75vw,420px);margin-top:20px;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scrollbar-width:none;-webkit-mask:linear-gradient(90deg,#0000,#000 34px calc(100% - 34px),#0000);mask:linear-gradient(90deg,#0000,#000 34px calc(100% - 34px),#0000)}#scene::-webkit-scrollbar{display:none}
+.pic{position:relative;left:0;bottom:0;width:max(100cqw,192.3cqh);height:auto;transform:none}
+.cam{overflow:visible}}
+@media(max-width:699.98px){.tag span{max-width:120px}.spot:is([data-state=ok],[data-state=off],[data-state=unknown]) .tag span{display:none}}
+@media(min-width:1100px){[data-guest]:not([data-guest=""]) .pic{bottom:14%}}
