@@ -3,6 +3,7 @@ real one; nothing leaves this host."""
 import io
 import json
 import os
+import pathlib
 import re
 import sqlite3
 import stat
@@ -586,6 +587,19 @@ class Network(Base):
         b.poll_at = 0
         b.step()
         self.assertEqual(self.health()["state"], "ok")
+
+    def test_a_long_wait_after_a_refusal_is_not_silence(self):
+        b = self.paired()
+        self.tg.fail["getUpdates"] = [(401, {"ok": False, "error_code": 401, "description": "x"})]
+        b.poll_at = 0
+        b.step()
+        old = json.loads(pathlib.Path(self.dir, "state", "health.json").read_text())
+        old["updated_at"] -= 500
+        pathlib.Path(self.dir, "state", "health.json").write_text(json.dumps(old))
+        b.health_at -= 500
+        b.sleep = lambda s: None
+        b.step()
+        self.assertEqual(B.public_state(self.store())["state"], "revoked")
 
     def test_retry_after_is_obeyed(self):
         b = self.paired()

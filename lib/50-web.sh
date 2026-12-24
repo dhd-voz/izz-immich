@@ -260,11 +260,16 @@ web_need_python() {
     web_python_ok || { say_bad "$(t 'Trang điều khiển cần Python 3.12 trở lên' 'The control panel needs Python 3.12 or newer')"; return 1; }
 }
 
+# Not the usual highest free number, which is 999 on a new Ubuntu: inside the
+# containers PostgreSQL and Valkey run as 999, so that user of the host owns the
+# files of the Immich database.
+web_new_user() { useradd --system --user-group --no-create-home -K SYS_UID_MAX=899 -K SYS_GID_MAX=899 --home-dir /nonexistent --shell /usr/sbin/nologin "$1"; }
+
 # izz-web must stay a user that can do nothing but serve the page.
 web_need_user() {
     local e uid shell g
     if ! getent passwd "$WEB_USER" >/dev/null; then
-        useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin "$WEB_USER" >>"$LOG_FILE" 2>&1 \
+        web_new_user "$WEB_USER" >>"$LOG_FILE" 2>&1 \
             || { say_bad "$(t "Không tạo được người dùng $WEB_USER" "Could not create the user $WEB_USER")"; return 1; }
     fi
     e=$(getent passwd "$WEB_USER") || return 1

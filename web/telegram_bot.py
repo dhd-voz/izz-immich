@@ -1027,6 +1027,7 @@ class Bot:
                 log(f"error: {where(e)}")
         left = self.poll_at - self.mono()
         if left > 0:
+            self.set_health()           # still alive, and this is still the state: silence would read as "unknown"
             self.sleep(min(left, 5))
             return
         for part in (self.poll, self.drain):

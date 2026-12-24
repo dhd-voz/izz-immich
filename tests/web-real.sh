@@ -124,6 +124,7 @@ is "listens on loopback only" "$(listeners)" "127.0.0.1:$PORT"
 WP=$(pid_of izz-immich-web); WU=$(id -u izz-web)
 is "the page runs as izz-web, all four ids" "$(awk '/^Uid:/{print $2,$3,$4,$5}' "/proc/$WP/status")" "$WU $WU $WU $WU"
 is "the page has no capabilities" "$(awk '/^CapEff|^CapBnd/{print $2}' "/proc/$WP/status" | sort -u)" 0000000000000000
+is "izz-web owns nothing of Immich" "$(find /opt/immich-app -maxdepth 2 \( -uid "$WU" -o -gid "$(id -g izz-web)" \) | wc -l)" 0
 is "groups of izz-web" "$(id -nG izz-web)" izz-web
 IP=$(hostname -I | awk '{print $1}'); no "not reachable at $IP" curl -s --max-time 5 -o /dev/null "http://$IP:$PORT/"
 no "izz-web cannot read the PIN" sudo -u izz-web cat /var/lib/izz-immich/pin
@@ -250,7 +251,7 @@ truncate -s 24M "$W/small.img"; mkfs.ext4 -q "$W/small.img"
 systemctl stop izz-immich-helper; cp -a "$JOBS" "$W/jobs"; mount -o loop "$W/small.img" "$JOBS"; chown root:izz-web "$JOBS"; chmod 750 "$JOBS"; dd if=/dev/zero of="$JOBS/fill" bs=1M 2>/dev/null; sync
 dd if=/dev/zero of="$JOBS/fill2" bs=1k 2>/dev/null; systemctl start izz-immich-helper; sleep 2
 page status; is "the page still works" "$(get 'd["immich"]["version"]')" "$NEW"
-page do backup.run --seconds 120; show 30; R=$(get 'd.get("refused") or d.get("state")'); [ "$R" != succeeded ] && [ -n "$R" ] && ok "a job without room is refused in words: ${R:0:150}" || bad "a job without room: $R"
+page do backup.run --seconds 120; show 30; R=$(get 'd.get("refused") or d.get("state")'); grep -q 'ổ đã đầy' <<< "$R" && ok "a job without room is refused, with the reason" || bad "a job without room: $R"
 systemctl stop izz-immich-helper; umount "$JOBS"; systemctl start izz-immich-helper; sleep 1; act "with room again" succeeded backup.run --view backup; end
 
 sec "web off, on, pin-reset, second device"
@@ -319,7 +320,8 @@ end
 
 sec "web remove"
 web remove; is "web remove" "$?" 0; is "no unit is left" "$(ls /etc/systemd/system | grep -E 'izz-immich-(web|helper|collector|job|plan|telegram)' | wc -l)" 0
-yes "nothing listens" [ -z "$(listeners)" ]; is "no process of izz-web" "$(pgrep -u izz-web | wc -l)" 0; is "no process of the bot" "$(pgrep -u izz-tele | wc -l)" 0; no "no token is left" test -e /var/lib/izz-immich/telegram-token
+yes "nothing listens" [ -z "$(listeners)" ]; is "no process of izz-web" "$(pgrep -u izz-web | wc -l)" 0;
+ is "no process of the bot" "$(pgrep -u izz-tele | wc -l)" 0; no "no token is left" test -e /var/lib/izz-immich/telegram-token
 no "no page folder in use" test -e /opt/izz-immich/current
 yes "Immich still answers" ping_wait; is "photos after everything" "$(count)" 12; is "the backup schedule stays" "$(systemctl is-enabled izz-immich-backup.timer)" enabled
 yes "the history is kept" test -s /var/lib/izz-immich-history/history.db; no "status: not installed" web status

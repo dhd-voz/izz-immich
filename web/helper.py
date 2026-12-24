@@ -13,6 +13,7 @@ while the work sees the real machine.
 import collections
 import contextlib
 import dataclasses
+import errno
 import hashlib
 import hmac
 import json
@@ -533,16 +534,23 @@ class Helper:
     def start_job(self, plan):
         job_id = secrets.token_hex(8)
         folder = os.path.join(self.cfg.jobs_dir, job_id)
-        os.mkdir(folder, 0o700)
-        os.chown(folder, -1, self.cfg.web_gid)
-        os.chmod(folder, 0o750)
-        with open(self.job_path(job_id, "events.jsonl"), "xb") as f:
-            os.fchown(f.fileno(), -1, self.cfg.web_gid)
-            os.fchmod(f.fileno(), 0o640)
-        job = {"id": job_id, "action": plan.action, "args": plan.args, "device": plan.device, "title": plan.title, "risk": plan.risk,
-               "state": "running", "started_at": int(self.now()), "ended_at": None}
-        self.write_job(job)
-        sync_dir(self.cfg.jobs_dir)
+        try:
+            os.mkdir(folder, 0o700)
+            os.chown(folder, -1, self.cfg.web_gid)
+            os.chmod(folder, 0o750)
+            with open(self.job_path(job_id, "events.jsonl"), "xb") as f:
+                os.fchown(f.fileno(), -1, self.cfg.web_gid)
+                os.fchmod(f.fileno(), 0o640)
+            job = {"id": job_id, "action": plan.action, "args": plan.args, "device": plan.device, "title": plan.title, "risk": plan.risk,
+                   "state": "running", "started_at": int(self.now()), "ended_at": None}
+            self.write_job(job)
+            sync_dir(self.cfg.jobs_dir)
+        except OSError as e:
+            log(f"job {job_id} could not be recorded: {type(e).__name__} {e}")
+            shutil.rmtree(folder, ignore_errors=True)
+            raise Refuse("NO_SPACE" if e.errno in (errno.ENOSPC, errno.EDQUOT) else "JOB_NOT_RECORDED",
+                         "Không ghi được việc này xuống ổ hệ thống, có thể ổ đã đầy. Mở terminal, chạy: sudo izz-immich, rồi chọn Dọn dẹp.",
+                         "This job could not be written to the system disk, which may be full. In a terminal run: sudo izz-immich, then choose Cleanup.") from None
         why = ""
         try:
             r = self.systemctl("start", f"izz-immich-job@{job_id}.service", timeout=40)

@@ -105,7 +105,7 @@ tele_need_user() {
     local e uid shell g
     web_need_user || return 1
     if ! getent passwd "$TELE_USER" >/dev/null; then
-        useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin "$TELE_USER" >>"$LOG_FILE" 2>&1 \
+        web_new_user "$TELE_USER" >>"$LOG_FILE" 2>&1 \
             || { say_bad "$(t "Không tạo được người dùng $TELE_USER" "Could not create the user $TELE_USER")"; return 1; }
     fi
     e=$(getent passwd "$TELE_USER") || return 1
