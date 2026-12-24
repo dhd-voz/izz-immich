@@ -41,7 +41,7 @@ pg_cluster_dir() {
     while IFS= read -r n; do
         [ -n "$n" ] || continue
         for sub in "$n" "$n/docker"; do
-            if [ "$(cat "$d/$sub/PG_VERSION" 2>/dev/null)" = "$n" ]; then printf '%s' "$d/$sub"; return 0; fi
+            if [ -s "$d/$sub/PG_VERSION" ]; then printf '%s' "$d/$sub"; return 0; fi
         done
     done < <(find "$d" -mindepth 1 -maxdepth 1 -type d -name '[1-9][0-9]' -printf '%f\n' 2>/dev/null | sort -rn)
     [ -s "$d/PG_VERSION" ] && { printf '%s' "$d"; return 0; }
