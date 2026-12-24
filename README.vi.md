@@ -83,6 +83,7 @@ sudo izz-immich web pair
 
 ```bash
 sudo izz-immich web pin-reset
+sudo izz-immich web review    # xem các thay đổi lạ trên máy chủ và chấp nhận những thay đổi bình thường
 ```
 
 Trang hỏi PIN khi cài Immich, cập nhật Immich, chọn ổ sao lưu, cập nhật công cụ và gỡ thiết bị khác. Sai 5 lần thì khoá 15 phút, lần sau khoá lâu gấp đôi. Ai cầm một thiết bị đã ghép và đang mở khoá vẫn xem được mọi thứ và làm được các việc nhẹ mà không cần PIN.

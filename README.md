@@ -83,6 +83,7 @@ sudo izz-immich web pair
 
 ```bash
 sudo izz-immich web pin-reset
+sudo izz-immich web review    # look at unusual changes on the server and accept the normal ones
 ```
 
 The page asks for the PIN to install Immich, update Immich, choose the backup disk, update the tool and remove another device. Five wrong tries lock it for 15 minutes, doubling each time. Whoever holds an unlocked paired device can still see everything and start the lighter actions without the PIN.
