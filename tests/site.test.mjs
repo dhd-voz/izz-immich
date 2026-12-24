@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import worker from '../site/worker.js';
-import { build, pin, verify } from '../site/build.mjs';
+import { build, pack, pin, verify } from '../site/build.mjs';
 import { assetsFrom, serve } from '../site/serve.mjs';
 
 const SITE = join(dirname(fileURLToPath(import.meta.url)), '..', 'site');
@@ -22,9 +22,7 @@ let n = 0;
 // A repository with one tagged release, shaped like the real one.
 function repo({ version = '9.8.7', header = version, sums = true, tag = `v${version}` } = {}) {
   const dir = join(work, `r${n++}`);
-  mkdirSync(join(dir, 'web/ui/img'), { recursive: true });
   cpSync(SITE, join(dir, 'site'), { recursive: true, filter: (p) => !/\/(dist|\.wrangler)(\/|$)/.test(p) });
-  for (const f of ['base', 'disk', 'copy']) writeFileSync(join(dir, `web/ui/img/${f}.webp`), `fake ${f}`);
   const script = `#!/usr/bin/env bash\n# Tiếng Việt\nVERSION="${header}"\necho "ran ${version}"\n`;
   writeFileSync(join(dir, 'izz-immich.sh'), script);
   writeFileSync(join(dir, 'SHA256SUMS'), sums ? `${sha(script)}  izz-immich.sh\n` : `${sha('x')}  README.md\n`);
@@ -50,7 +48,8 @@ const get = (dir, path, init = {}, origin = ORIGIN) =>
 // One good build is shared by the read-only cases.
 const good = released();
 build({ repoDir: good.dir });
-const page = readFileSync(join(good.out, 'index.html'), 'utf8');
+const page = readFileSync(join(good.out, 'vi.html'), 'utf8');
+const en = readFileSync(join(good.out, 'en.html'), 'utf8');
 const rel = JSON.parse(readFileSync(join(good.out, 'release.json'), 'utf8'));
 
 // ---- Worker ------------------------------------------------------------------
@@ -109,13 +108,13 @@ test('/SHA256SUMS is the file of the tag and must list the served script', async
 test('links from the old page keep working', async () => {
   const loc = async (p) => { const r = await get(good.out, p); return [r.status, r.headers.get('location')]; };
   assert.deepEqual(await loc('/download/iscc.sh'), [301, `${ORIGIN}/izz-immich.sh`]);
-  assert.deepEqual(await loc('/download/README.vi.md'), [302, 'https://github.com/dhd-voz/izz-immich/blob/v9.8.7/README.vi.md']);
-  assert.deepEqual(await loc('/download/TECHNICAL-SPECIFICATION.vi.md'), [302, 'https://github.com/dhd-voz/izz-immich/blob/v9.8.7/TECHNICAL-SPECIFICATION.vi.md']);
+  assert.deepEqual(await loc('/download/README.vi.md'), [302, `https://github.com/dhd-voz/izz-immich/blob/${rel.commit}/README.vi.md`]);
+  assert.deepEqual(await loc('/download/TECHNICAL-SPECIFICATION.vi.md'), [302, `https://github.com/dhd-voz/izz-immich/blob/${rel.commit}/TECHNICAL-SPECIFICATION.vi.md`]);
   for (const p of ['/download/', '/download/other.sh', '/download/README.vi.md/x', '/nope']) assert.equal((await get(good.out, p)).status, 404, p);
 });
 
 test('every kind of answer carries the security headers and no cookie', async () => {
-  const cases = [['/', 200], ['/install', 200], ['/SHA256SUMS', 200], ['/style.css', 200], ['/img/base.webp', 200],
+  const cases = [['/', 200], ['/install', 200], ['/SHA256SUMS', 200], ['/style.css', 200], ['/img/ok.webp', 200], ['/en', 200], ['/vi', 200],
     ['/download/iscc.sh', 301], ['/nope', 404], ['/', 405, { method: 'POST' }]];
   for (const [path, status, init] of cases) {
     const res = await get(good.out, path, init); const h = res.headers;
@@ -179,8 +178,24 @@ test('the build refuses anything that is not exactly the released tag', () => {
   refuses((r) => r.edit((j) => { j.sha256 = sha('other'); }), /SHA-256/);
   refuses((r) => r.edit((j) => { j.version = '9.8.8'; j.whats_new.version = '9.8.8'; }), /9\.8\.8/);
   refuses((r) => r.edit((j) => { j.whats_new.version = '9.8.6'; }), /whats_new/);
-  refuses((r) => rmSync(join(r.dir, 'web/ui/img/base.webp')), /base\.webp/);
   refuses((r) => writeFileSync(join(r.dir, 'site/public/index.html'), '<p>{{verison}}</p>'), /verison/);
+});
+
+test('pin by commit: checked at that commit, built only once it is on origin/main', () => {
+  const r = repo({ tag: null }); const commit = r.git('rev-parse', 'HEAD');
+  for (const bad of [commit.slice(0, 7), 'main', 'f'.repeat(40)]) assert.throws(() => pin(r.dir, bad));
+  assert.equal(pin(r.dir, commit).version, '9.8.7');
+  const j = JSON.parse(readFileSync(join(r.dir, 'site/release.json'), 'utf8'));
+  assert.equal(j.tag, null); assert.equal(j.commit, commit); assert.equal(j.sha256, sha(r.script));
+  r.edit((x) => { x.whats_new.version = '9.8.7'; });
+  assert.throws(() => build({ repoDir: r.dir }), /origin\/main/);
+  r.git('update-ref', 'refs/remotes/origin/main', commit);
+  build({ repoDir: r.dir });
+  // A tag made later must point to the same commit.
+  r.git('commit', '-q', '--allow-empty', '-m', 'later'); r.git('tag', 'v9.8.7');
+  assert.throws(() => build({ repoDir: r.dir }), /v9\.8\.7/);
+  const wrong = repo({ tag: null, sums: false });
+  assert.throws(() => pin(wrong.dir, wrong.git('rev-parse', 'HEAD')), /SHA256SUMS/);
 });
 
 test('a refused build also removes an older one', () => {
@@ -193,9 +208,22 @@ test('a refused build also removes an older one', () => {
 test('preview works before the tag exists and says so on the page', () => {
   const r = released(); r.git('tag', '-d', 'v9.8.7');
   build({ repoDir: r.dir, preview: true });
-  const html = readFileSync(join(r.out, 'index.html'), 'utf8');
+  const html = readFileSync(join(r.out, 'vi.html'), 'utf8');
   assert.match(html, /class="preview"/); assert.match(html, /chưa được phát hành/); assert.match(html, /noindex/);
   assert.doesNotMatch(page, /class="preview"|noindex/);
+});
+
+test('pack makes a folder that deploys without git and carries the right hash', async () => {
+  const r = released(); const dir = join(work, 'pack');
+  pack(dir, { repoDir: r.dir });
+  const conf = readFileSync(join(dir, 'wrangler.jsonc'), 'utf8');
+  const j = JSON.parse(conf.replace(/^\s*\/\/.*$/gm, ''));
+  assert.equal(j.build, undefined); assert.equal(j.assets.directory, './dist'); assert.equal(j.observability.enabled, false);
+  const guide = readFileSync(join(dir, 'HUONG-DAN.md'), 'utf8');
+  assert.doesNotMatch(guide, /\{\{/); assert.equal(guide.split(sha(r.script)).length - 1, 2);
+  assert.equal((await get(join(dir, 'dist'), '/install')).status, 200);
+  for (const [, block] of guide.matchAll(/```bash\n([\s\S]*?)```/g)) assert.equal(spawnSync('bash', ['-n'], { input: block }).status, 0);
+  assert.throws(() => pack(dir, { repoDir: r.dir }), /already exists/);
 });
 
 test('verify compares site and GitHub with release.json', async (t) => {
@@ -231,7 +259,7 @@ test('the backup advice comes before the first command', () => {
 });
 
 test('the page is self-contained and fits the policy', () => {
-  for (const [, url] of page.matchAll(/<(?:script|img|link|source)\b[^>]*?(?:src|href)="([^"]+)"/g))
+  for (const [, url] of (page + en).matchAll(/<(?:script|img|link|source)\b[^>]*?(?:src|href)="([^"]+)"/g))
     assert.match(url, new RegExp(`^/|^${ORIGIN}/`), url);
   assert.doesNotMatch(page, /<style|\sstyle=|\son\w+=|<script(?![^>]*\ssrc=)|<iframe|<form/);
   // A picture without its size has no height until it loads, and a clipped one then never loads.
@@ -239,17 +267,41 @@ test('the page is self-contained and fits the policy', () => {
   const css = readFileSync(join(SITE, 'public/style.css'), 'utf8');
   assert.doesNotMatch(css, /@import|https?:|\/\/[a-z]/);
   for (const [, url] of (page + css).matchAll(/(?:src|href)="(\/[a-z][^"?#]*)"|url\((\/[^)]+)\)/g).map((m) => [0, m[1] ?? m[2]]))
-    if (!['/install', '/izz-immich.sh', '/SHA256SUMS'].includes(url)) assert.ok(existsSync(join(good.out, url)), url);
+    if (!['/install', '/izz-immich.sh', '/SHA256SUMS', '/vi', '/en'].includes(url)) assert.ok(existsSync(join(good.out, url)), url);
 });
 
-test('every text exists in both languages', () => {
-  const count = (l) => [...page.matchAll(new RegExp(`<(?!html)[a-z0-9]+\\b[^>]*\\slang="${l}"`, 'g'))].length;
+test('every text exists in both languages, and each page holds only its own', () => {
+  const template = readFileSync(join(SITE, 'public/index.html'), 'utf8');
+  const count = (l) => template.split(`<span lang="${l}">`).length - 1;
   assert.ok(count('vi') > 40); assert.equal(count('vi'), count('en'));
-  assert.match(page, /<html lang="vi"/);
+  assert.match(page, /<html lang="vi">/); assert.match(en, /<html lang="en">/);
+  const meta = (h, re) => h.match(re)?.[1];
+  for (const re of [/<title>([^<]+)/, /name="description" content="([^"]+)/, /og:title" content="([^"]+)/, /og:locale" content="([^"]+)/, /rel="canonical" href="([^"]+)/])
+    { assert.ok(meta(page, re)); assert.ok(meta(en, re)); assert.notEqual(meta(page, re), meta(en, re)); }
+  const text = en.replace('>Tiếng Việt<', '><').replace(/<[^>]+>/g, ' ');
+  assert.doesNotMatch(text, /[à-ỹđ]/i);
+  for (const h of [page, en]) assert.doesNotMatch(h, /<!--|<span lang/);
+  assert.match(page, /href="\/en"/); assert.match(en, /href="\/vi"/);
+});
+
+test('/ follows the language of the browser', async () => {
+  const lang = async (al) => {
+    const res = await get(good.out, '/', al === null ? {} : { headers: { 'accept-language': al } });
+    assert.equal(res.headers.get('vary'), 'Accept-Language');
+    return (await res.text()).match(/<html lang="(..)"/)[1];
+  };
+  const cases = [[null, 'vi'], ['*', 'vi'], ['vi-VN,vi;q=0.9,en;q=0.8', 'vi'], ['en-US,en;q=0.9', 'en'], ['en;q=0.5, vi;q=0.9', 'vi'],
+    ['en-GB,vi;q=0.3', 'en'], ['de-DE,de;q=0.9', 'en'], ['ja,vi;q=0.5', 'vi'], ['vi;q=0,en', 'en'], [';;q=x', 'vi']];
+  for (const [al, want] of cases) assert.equal(await lang(al), want, String(al));
+});
+
+test('the web interface is announced as coming, never as present', () => {
+  assert.match(page, /Sắp có/); assert.match(page, /chưa có trang này/); assert.match(page, /số liệu mẫu/);
+  assert.match(en, /Coming soon/); assert.match(en, /runs in the terminal only/); assert.match(en, /sample data/);
 });
 
 test('copy rules: no long dash, no emoji, unique ids, anchors land', () => {
-  const text = page.replace(/<[^>]+>/g, ' ');
+  const text = (page + en).replace(/<[^>]+>/g, ' ');
   assert.doesNotMatch(text, /[—–]/); assert.doesNotMatch(text, /\p{Extended_Pictographic}/u);
   const ids = [...page.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
   assert.equal(new Set(ids).size, ids.length);

@@ -31,7 +31,7 @@ async function asset(env, path) {
 
 async function release(env) {
   const r = await (await asset(env, '/release.json')).json();
-  if (!/^\d+\.\d+\.\d+$/.test(r.version) || r.tag !== `v${r.version}` || !/^[0-9a-f]{40}$/.test(r.commit) || !/^[0-9a-f]{64}$/.test(r.sha256))
+  if (!/^\d+\.\d+\.\d+$/.test(r.version) || !/^[0-9a-f]{40}$/.test(r.commit) || !/^[0-9a-f]{64}$/.test(r.sha256))
     throw new Error('release.json is incomplete');
   return r;
 }
@@ -57,6 +57,17 @@ async function download(env, path) {
   }
 }
 
+// Vietnamese when the browser prefers it or says nothing (link previews), else English.
+function language(request) {
+  const wanted = (request.headers.get('accept-language') ?? '').split(',').map((part) => {
+    const [tag, ...params] = part.trim().toLowerCase().split(';');
+    const q = params.map((p) => p.trim()).find((p) => p.startsWith('q='));
+    return { lang: tag.split('-')[0], q: q ? Number(q.slice(2)) || 0 : 1 };
+  }).filter((l) => l.lang && l.lang !== '*' && l.q > 0).sort((a, b) => b.q - a.q);
+  const best = wanted.find((l) => l.lang === 'vi' || l.lang === 'en') ?? wanted[0];
+  return !best || best.lang === 'vi' ? 'vi' : 'en';
+}
+
 async function answer(request, env) {
   const url = new URL(request.url);
   if (url.protocol === 'http:' && !['localhost', '127.0.0.1'].includes(url.hostname)) {
@@ -71,15 +82,17 @@ async function answer(request, env) {
   // The old page linked its source code to this name by mistake.
   if (path === '/download/iscc.sh') return redirect(url.origin + SCRIPT, 301);
   if (path.startsWith('/download/') && OLD_DOCS.includes(path.slice(10))) {
-    const tag = await release(env).then((r) => r.tag, () => 'main');
-    return redirect(`${REPO}/blob/${tag}/${path.slice(10)}`, 302);
+    const at = await release(env).then((r) => r.commit, () => 'main');
+    return redirect(`${REPO}/blob/${at}/${path.slice(10)}`, 302);
   }
 
-  const res = await env.ASSETS.fetch(request);
+  // "/" follows the browser's language; /vi and /en are fixed addresses.
+  const res = path === '/' ? await asset(env, `/${language(request)}`) : await env.ASSETS.fetch(request);
   if (res.status === 404) return reply('Không có trang này. / No such page.\n' + url.origin + '/\n', 404);
   const headers = new Headers(res.headers);
   for (const [k, v] of Object.entries(SECURITY)) headers.set(k, v);
   if (path.startsWith('/fonts/')) headers.set('cache-control', 'public, max-age=31536000, immutable');
+  if (path === '/') { headers.set('vary', 'Accept-Language'); headers.set('cache-control', 'private, no-cache'); headers.delete('etag'); }
   return new Response(res.body, { status: res.status, headers });
 }
 
