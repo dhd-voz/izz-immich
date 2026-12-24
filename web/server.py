@@ -9,8 +9,11 @@ What a request has to pass, in this order:
   Host    on the list                                      stops DNS rebinding
   Origin  exactly ours for POST, never foreign for GET     stops other web pages
   cookie  HttpOnly, one per paired device                  not readable by scripts
-  token   X-Izz-Csrf, kept by our page only                cookies ignore the port, so Immich on the
+  token   X-Izz-Csrf, kept in memory by our page           cookies ignore the port, so Immich on the
                                                            same machine receives ours; alone it is useless
+A token is given only for a signature over a fresh challenge. The private key was made in the browser,
+cannot be exported, and belongs to the address where the device was paired. So whoever takes over our
+port while we are away gets nothing that still works afterwards.
 Started with python3 -I by systemd. The only settings are the environment variables
 IZZ_WEB_TAILNET (MagicDNS name) and IZZ_WEB_PORT, both written by `izz-immich web`.
 """
@@ -24,6 +27,7 @@ import hmac
 import html.parser
 import http.server
 import importlib.util
+import ipaddress
 import json
 import logging
 import math
@@ -46,7 +50,8 @@ LOG = logging.getLogger("izz-web")
 PORT, TAILNET_PORT = 8686, 10443
 SESSION_IDLE = 15 * 60              # the token of an open page
 DEVICE_IDLE = 30 * 86400            # a paired device nobody uses
-CODE_LIFE, CODE_TRIES = 600, 5
+CODE_LIFE = 600
+CHALLENGE_LIFE = 60
 PLAN_LIFE = 300
 JOB_SHOWN = 600                     # how long an ended job still counts as the current one
 HEAD_MAX, BODY_MAX = 16 * 1024, 8 * 1024
@@ -54,7 +59,10 @@ FILE_MAX, PAGE_MAX = 4 << 20, 32 << 20
 CHUNK, LINE_MAX = 256 * 1024, 4000  # events per answer; characters of one log line
 HELPER_MAX = 256 * 1024
 MAX_THREADS = 32
-POSTS_PER_MINUTE, GETS_PER_MINUTE, PAIRS_PER_MINUTE = 30, 600, 20
+ONE_CALLER, UNPAIRED = 8, 16        # answers at the same time: for one caller; for all who are not paired
+POSTS_PER_MINUTE, GETS_PER_MINUTE = 30, 600
+WRONG_PER_MINUTE, CHALLENGES_PER_MINUTE = 20, 60    # per caller
+MAX_CALLERS = 1000
 POWERFUL = {"root", "docker", "sudo", "lxd", "disk"}
 
 JOB_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{7,63}")
@@ -70,7 +78,6 @@ ERRORS = {  # code: (HTTP status, vi, en)
     "CSRF": (403, "Phiên đã hết hạn. Tải lại trang.", "The session expired. Reload the page."),
     "CODE_EXPIRED": (403, "Mã đã hết hạn. Lấy mã mới: sudo izz-immich web pair", "The code expired. Get a new one: sudo izz-immich web pair"),
     "CODE_WRONG": (403, "Mã không đúng hoặc đã hết hạn. Lấy mã mới: sudo izz-immich web pair", "Wrong or expired code. Get a new one: sudo izz-immich web pair"),
-    "TOO_MANY_TRIES": (429, "Sai 5 lần nên mã đã bị huỷ. Lấy mã mới: sudo izz-immich web pair", "Cancelled after 5 wrong tries. Get a new code: sudo izz-immich web pair"),
     "NOT_FOUND": (404, "Không có mục này.", "Not found."),
     "PLAN_EXPIRED": (409, "Kế hoạch đã hết hạn. Làm lại từ đầu.", "The plan expired. Start again."),
     "TOO_LARGE": (413, "Yêu cầu quá lớn.", "The request is too large."),
@@ -119,6 +126,73 @@ class TooLarge(Exception):
     pass
 
 
+# ---- signatures: ECDSA P-256 with SHA-256, the one kind that every browser can make -------------
+# The standard library has none. Only checking is done here, with public numbers, so the time it takes
+# gives nothing away. About 10 ms.
+EC_P = 2 ** 256 - 2 ** 224 + 2 ** 192 + 2 ** 96 - 1
+EC_B = 0x5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b
+EC_N = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551
+EC_G = (0x6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296,
+        0x4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5)
+
+
+def ec_add(a, b):
+    """The sum of two points of the curve; None is the point at infinity."""
+    if a is None or b is None:
+        return a or b
+    if a[0] == b[0]:
+        if (a[1] + b[1]) % EC_P == 0:
+            return None
+        slope = (3 * a[0] * a[0] - 3) * pow(2 * a[1], -1, EC_P) % EC_P
+    else:
+        slope = (b[1] - a[1]) * pow(b[0] - a[0], -1, EC_P) % EC_P
+    x = (slope * slope - a[0] - b[0]) % EC_P
+    return x, (slope * (a[0] - x) - a[1]) % EC_P
+
+
+def ec_mul_add(u, a, v, b):
+    """u*a + v*b"""
+    both, out = ec_add(a, b), None
+    for i in range(max(u.bit_length(), v.bit_length()) - 1, -1, -1):
+        out = ec_add(out, out)
+        add = (None, a, b, both)[(u >> i & 1) | (v >> i & 1) << 1]
+        out = ec_add(out, add)
+    return out
+
+
+def unbase64url(text, size):
+    """Exactly this many bytes, or None."""
+    if not isinstance(text, str) or len(text) != (size * 4 + 2) // 3 or not re.fullmatch(r"[A-Za-z0-9_-]+", text):
+        return None
+    return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+
+
+def public_key(text):
+    """The point of an uncompressed key (WebCrypto format "raw"), or None when it is not one."""
+    raw = unbase64url(text, 65)
+    if not raw or raw[0] != 4:
+        return None
+    x, y = int.from_bytes(raw[1:33]), int.from_bytes(raw[33:])
+    return (x, y) if x < EC_P and y < EC_P and (y * y - x * x * x + 3 * x - EC_B) % EC_P == 0 else None
+
+
+def signed(key, message, signature):
+    q, raw = public_key(key), unbase64url(signature, 64)
+    if not q or not raw:
+        return False
+    r, s = int.from_bytes(raw[:32]), int.from_bytes(raw[32:])
+    if not (0 < r < EC_N and 0 < s < EC_N):
+        return False
+    w = pow(s, -1, EC_N)
+    point = ec_mul_add(int.from_bytes(hashlib.sha256(message.encode()).digest()) * w % EC_N, EC_G, r * w % EC_N, q)
+    return point is not None and point[0] % EC_N == r
+
+
+def session_message(origin, device, challenge):
+    """What the page signs; the same text is built in ui/js/06-live.js."""
+    return f"izz-immich session 1\n{origin}\n{device}\n{challenge}"
+
+
 # ---- small helpers -----------------------------------------------------------
 def digest(secret):
     # Every secret here is random with 128 bits or more, so a plain hash is enough. PINs never come here.
@@ -165,24 +239,49 @@ def read_object(path):
     return out if isinstance(out, dict) else None
 
 
-# Second layer only: the tool must not print secrets in the first place. The lengths are bounded so
-# that a long line cannot keep the pattern busy.
-SECRETS = [
-    (re.compile(r'(?i)("?[\w-]{0,40}(?:password|passwd|secret|token|api[-_]?key)[\w-]{0,40}"?\s{0,4}[:=]\s{0,4}"?)[^\s",;]+'), r"\1***"),
-    (re.compile(r"(?i)\b(bearer\s{1,4})\S+"), r"\1***"),
-    (re.compile(r"\btskey-[\w-]+"), "***"),
-    (re.compile(r"(?i)\b([a-z]{1,10}://)[^/@\s]{1,200}@"), r"\1***@"),
-]
+# Second layer only: the tool must not print secrets in the first place. The same rules for secrets as
+# redact_report in izz-immich.sh. Addresses and host names stay: the page is about them, and only the
+# owner sees it. Like sed, this works line by line. Every repetition is bounded or cannot overlap with
+# what follows, so that a long line cannot keep a pattern busy.
+NAMES = r"(?:password|passwd|passphrase|secret|token|key|authorization|cookie|slug)[A-Za-z0-9_]{0,40}"
+SECRETS = [(re.compile(pattern, re.I), new) for pattern, new in (
+    (r"((?:postgres(?:ql)?|rediss?|mysql|mariadb|amqps?|mongodb(?:\+srv)?|smb|s?ftp)://)\S{0,300}@", r"\1***@"),
+    (r"\b([a-z][a-z0-9+.-]{0,15}://)[^/\s\"'<>@]{1,300}(?:@[^/\s\"'<>@]{1,300}){0,3}@", r"\1***@"),
+    (r"(?<!/usr)(?<!/local)(?<!/\.local)(/(?:share|s)/)[^\]/\s?&\"'\\<>)]+", r"\1***"),
+    (r"([?&](?:key|slug|password|token)=)[^&\s\"']+", r"\1***"),
+    # Quoted values first. They leave a mark that the rules for bare values do not touch again.
+    (r"(" + NAMES + r"""\\?["']?\s{0,20}[=:]\s{0,20})(?:\\"[^"]*\\"|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')""", r"\1***"),
+    (r"(" + NAMES + r"""\\?["']\s{0,20}[=:]\s{0,20})(?!\*\*\*)[^\]\[{}"',\s]+""", r"\1***"),
+    # A bare password may contain spaces and nothing marks its end: the rest of the line goes.
+    (r"((?:password|passwd|passphrase|secret|authorization|cookie)[A-Za-z0-9_]{0,40}\s{0,20}[=:]\s{0,20})(?!\*\*\*)\S.*", r"\1***"),
+    (r"((?:token|key|slug)\s{0,20}[=:]\s{0,20})(?!\*\*\*)\S+", r"\1***"),
+    (r"(--?(?:password|passwd|token|api-?key|key)\s{1,20})(?!\*\*\*)\S+", r"\1***"),
+    (r"((?:\bBearer|x-api-key:?)\s{1,20})[A-Za-z0-9._~+/=-]+", r"\1***"),
+    (r"\btskey-[\w-]+", "***"),
+)]
+SECRET_FIELD = re.compile(r"password|passwd|passphrase|secret|token|api_?key|authorization|cookie", re.I)
 
 
 def redact(text):
-    if not isinstance(text, str):
-        return text
     if len(text) > LINE_MAX:
         text = text[:LINE_MAX] + " [...]"
-    for pattern, new in SECRETS:
-        text = pattern.sub(new, text)
-    return text
+    lines = text.split("\n")
+    for i, line in enumerate(lines):
+        for pattern, new in SECRETS:
+            line = pattern.sub(new, line)
+        lines[i] = line
+    return "\n".join(lines)
+
+
+def redact_all(x):
+    """Every text at any depth: a secret can be in a detail, a proof or a title as well as in the log."""
+    if isinstance(x, str):
+        return redact(x)
+    if isinstance(x, list):
+        return [redact_all(v) for v in x]
+    if isinstance(x, dict):
+        return {k: "***" if isinstance(v, str) and v and SECRET_FIELD.search(k) else redact_all(v) for k, v in x.items()}
+    return x
 
 
 def tailnet_name(name):
@@ -253,7 +352,7 @@ class Store:
 
     def __init__(self, path):
         self.path, self.lock, self.queue = path, threading.RLock(), []
-        self.devices, self.names, self.sessions, self.codes = {}, {}, {}, {}
+        self.devices, self.names, self.sessions, self.challenges, self.used = {}, {}, {}, {}, set()
         self.activity = collections.deque(maxlen=300)
         try:
             self.load()
@@ -269,16 +368,18 @@ class Store:
     def load(self):
         os.close(os.open(self.path, os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o600))
         with contextlib.closing(sqlite3.connect(self.path, timeout=3)) as con, con:
-            con.execute("CREATE TABLE IF NOT EXISTS devices(id TEXT PRIMARY KEY, name TEXT, token TEXT, key TEXT, created REAL, last_seen REAL, revoked INTEGER DEFAULT 0)")
-            con.execute("CREATE TABLE IF NOT EXISTS codes(code TEXT PRIMARY KEY, fails INTEGER, used INTEGER, at REAL)")
+            con.execute("CREATE TABLE IF NOT EXISTS devices(id TEXT PRIMARY KEY, name TEXT, token TEXT, key TEXT, created REAL, last_seen REAL, revoked INTEGER DEFAULT 0, origin TEXT)")
+            if "origin" not in [c[1] for c in con.execute("PRAGMA table_info(devices)")]:
+                con.execute("ALTER TABLE devices ADD COLUMN origin TEXT")
+            con.execute("CREATE TABLE IF NOT EXISTS used_codes(code TEXT PRIMARY KEY, at REAL)")
             con.execute("CREATE TABLE IF NOT EXISTS activity(id TEXT PRIMARY KEY, at REAL, device TEXT, vi TEXT, en TEXT, state TEXT, job TEXT)")
             con.execute("DELETE FROM activity WHERE id NOT IN (SELECT id FROM activity ORDER BY at DESC LIMIT 2000)")
-            for id_, name, token, key, seen, revoked in con.execute("SELECT id, name, token, key, last_seen, revoked FROM devices ORDER BY created"):
+            for id_, name, token, key, seen, revoked, origin in con.execute("SELECT id, name, token, key, last_seen, revoked, origin FROM devices ORDER BY created"):
                 self.names[id_] = name
-                if not revoked:
-                    self.devices[id_] = {"id": id_, "name": name, "token": token, "key": key, "last_seen": seen, "saved": seen}
-            for code, fails, used in con.execute("SELECT code, fails, used FROM codes"):
-                self.codes[code] = {"fails": fails, "used": bool(used)}
+                # Without a public key (a test version of this page) the device has to pair again.
+                if not revoked and origin and public_key(key):
+                    self.devices[id_] = {"id": id_, "name": name, "origin": origin, "token": token, "key": key, "last_seen": seen, "saved": seen}
+            self.used = {code for code, in con.execute("SELECT code FROM used_codes")}
             rows = con.execute("SELECT id, at, device, vi, en, state, job FROM activity ORDER BY at DESC, rowid DESC LIMIT 300").fetchall()
         for id_, at, device, vi, en, state, job in rows:
             self.activity.append({"id": id_, "at": at, "device": device, "title": {"vi": vi, "en": en}, "state": state, "job": job})
@@ -304,40 +405,33 @@ class Store:
             return True
 
     # -- pairing
-    def pair(self, offer, code, name, now):
+    def pair(self, offer, code, name, key, origin, now):
+        """Wrong codes are not counted against the code: 130 random bits cannot be guessed, and counting
+        would let anybody who reaches this page cancel the code of the owner."""
         want, until = (offer or {}).get("code_sha256"), (offer or {}).get("expires_at")
         with self.lock:                 # one request at a time, or a code could work twice
             if not isinstance(want, str) or not re.fullmatch(r"[0-9a-f]{64}", want) or not is_number(until) \
-                    or until > now + CODE_LIFE + 60:
+                    or until > now + CODE_LIFE + 60 or not hmac.compare_digest(digest(code), want) or want in self.used:
                 raise Refuse("CODE_WRONG")
-            seen = self.codes.setdefault(want, {"fails": 0, "used": False})
-            if seen["fails"] >= CODE_TRIES:
-                raise Refuse("TOO_MANY_TRIES")
-            good = hmac.compare_digest(digest(code), want) and not seen["used"]
-            if good and now >= until:       # said only to someone who has the right code
+            if now >= until:                # said only to someone who has the right code
                 raise Refuse("CODE_EXPIRED")
-            if good:
-                seen["used"] = True
-            elif not seen["used"]:
-                seen["fails"] += 1
-            self.save("INSERT OR REPLACE INTO codes VALUES(?,?,?,?)", want, seen["fails"], int(seen["used"]), now)
-            if not good:
-                raise Refuse("CODE_WRONG")
-            token, key = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
-            d = {"id": secrets.token_hex(8), "name": name, "token": digest(token), "key": digest(key), "last_seen": now, "saved": now}
+            self.used.add(want)
+            self.save("INSERT OR IGNORE INTO used_codes VALUES(?,?)", want, now)
+            token = secrets.token_urlsafe(32)
+            d = {"id": secrets.token_hex(8), "name": name, "origin": origin, "token": digest(token), "key": key, "last_seen": now, "saved": now}
             self.devices[d["id"]], self.names[d["id"]] = d, name
-            self.save("INSERT INTO devices(id, name, token, key, created, last_seen) VALUES(?,?,?,?,?,?)", d["id"], name, d["token"], d["key"], now, now)
+            self.save("INSERT INTO devices(id, name, token, key, created, last_seen, origin) VALUES(?,?,?,?,?,?,?)", d["id"], name, d["token"], key, now, now, origin)
             self.record(name, {"vi": "Ghép thiết bị", "en": "Paired a device"}, now)
-            return d, token, key
+            return d, token
 
     # -- who is asking
-    def device(self, tokens, now):
-        """The paired device that owns one of these cookies. Another page on this machine can plant
-        cookies of the same name, so each of them is tried."""
+    def device(self, tokens, origin, now):
+        """The paired device that owns one of these cookies, at the address where it was paired. Another
+        page on this machine can plant cookies of the same name, so each of them is tried."""
         with self.lock:
             for h in map(digest, tokens):
                 for d in list(self.devices.values()):
-                    if hmac.compare_digest(d["token"], h):
+                    if hmac.compare_digest(d["token"], h) and d["origin"] == origin:
                         if now - d["last_seen"] > DEVICE_IDLE:
                             self.forget(d["id"])
                             return None
@@ -350,6 +444,21 @@ class Store:
             if now - d["saved"] > 300 and not self.queue:
                 d["saved"] = now
                 self.save("UPDATE devices SET last_seen=? WHERE id=?", now, d["id"])
+
+    def challenge(self, d, now):
+        """A text to sign, good once, for one device, for a minute. Kept in memory only: nothing that was
+        signed before a restart is worth anything after it."""
+        with self.lock:
+            for c in [c for c, v in self.challenges.items() if now > v["until"]]:
+                del self.challenges[c]
+            c = secrets.token_urlsafe(32)
+            self.challenges[c] = {"device": d["id"], "until": now + CHALLENGE_LIFE}
+            return c
+
+    def answered(self, d, challenge, signature, now):
+        with self.lock:
+            c = self.challenges.pop(challenge, None)
+        return bool(c) and c["device"] == d["id"] and now <= c["until"] and signed(d["key"], session_message(d["origin"], d["id"], challenge), signature)
 
     def session_open(self, d, now):
         with self.lock:
@@ -396,14 +505,21 @@ class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
     daemon_threads = True
     block_on_close = False
     request_queue_size = 32
-    read_seconds, answer_seconds = 10, 180
+    read_seconds, answer_seconds = 5, 180
 
     def __init__(self, cfg):
         self.cfg, self.store = cfg, Store(cfg.db)
         self.slots, self.deadlines = threading.BoundedSemaphore(MAX_THREADS), {}
+        self.silent, self.places = collections.OrderedDict(), collections.Counter()
         self.lock, self.hits, self.plans = threading.Lock(), {}, {}
         self.page, self.history_payload, self.next_flush = (None, b"", ""), None, 0
-        super().__init__(("127.0.0.1", cfg.port), Handler)
+        inherited = systemd_socket(cfg.port)
+        super().__init__(("127.0.0.1", cfg.port), Handler, bind_and_activate=not inherited)
+        if inherited:
+            self.socket.close()
+            self.socket = inherited
+            self.server_address = inherited.getsockname()
+            self.server_name, self.server_port = "localhost", self.server_address[1]
         port = self.server_address[1]
         self.origins = {f"{h}:{port}": f"http://{h}:{port}" for h in ("127.0.0.1", "localhost")}
         if cfg.tailnet:
@@ -416,12 +532,13 @@ class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
 
     # -- a limited number of connections, each with a limited life
     def process_request(self, request, client_address):
-        if not self.slots.acquire(blocking=False):
+        if not self.slots.acquire(blocking=False) and not self.make_room():
             with contextlib.suppress(OSError):
                 request.settimeout(1)
                 request.sendall(b"HTTP/1.0 503 Busy\r\nContent-Length: 0\r\nRetry-After: 2\r\nConnection: close\r\n\r\n")
             self.shutdown_request(request)
             return
+        self.silent[request] = True
         try:
             super().process_request(request, client_address)
         except BaseException:
@@ -433,7 +550,34 @@ class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
             super().process_request_thread(request, client_address)
         finally:
             self.deadlines.pop(request, None)
+            self.silent.pop(request, None)
             self.slots.release()
+
+    def make_room(self):
+        """Opening connections and saying nothing costs nothing, so it must not keep others out: the one
+        that has been silent for longest goes. A real request is complete a moment after it arrives."""
+        for request in list(self.silent):
+            if self.silent.pop(request, None):
+                with contextlib.suppress(OSError):
+                    request.shutdown(socket.SHUT_RDWR)
+                return self.slots.acquire(timeout=1)
+        return False
+
+    @contextlib.contextmanager
+    def place(self, caller, paired):
+        """One caller cannot take all threads with slow requests, and strangers cannot take those of the
+        paired devices, whatever address they claim to have."""
+        groups = {caller: ONE_CALLER} | ({} if paired else {"unpaired": UNPAIRED})
+        with self.lock:
+            if any(self.places[g] >= most for g, most in groups.items()):
+                raise Refuse("SERVER_BUSY")
+            self.places.update(groups.keys())
+        try:
+            yield
+        finally:
+            with self.lock:
+                self.places.subtract(groups.keys())
+                self.places += collections.Counter()            # drops the zeros
 
     def service_actions(self):
         # A socket timeout starts again with every byte; this limit does not.
@@ -455,6 +599,8 @@ class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
         with self.lock:
             for k in [k for k, q in self.hits.items() if not q or now - q[-1] > 60]:
                 del self.hits[k]
+            if key[0] == "wrong code" and key not in self.hits and len(self.hits) >= MAX_CALLERS:
+                key = "others"          # invented addresses must not fill the memory; the paired devices are few
             q = self.hits.setdefault(key, collections.deque())
             while q and now - q[0] > 60:
                 q.popleft()
@@ -542,8 +688,6 @@ class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
                 e = None
             if not isinstance(e, dict):
                 e = lost
-            if e.get("type") == "log":
-                e["line"] = redact(e.get("line"))
             out.append(e)
         return out, offset + end
 
@@ -648,7 +792,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def answer(self, obj, status=200, cookie=None):
         # "<" is escaped as well, in case anything ever treats this as HTML.
-        self.send(json.dumps(obj).replace("<", "\\u003c").encode(), "application/json; charset=utf-8", API_CSP, status, cookie)
+        self.send(json.dumps(redact_all(obj)).replace("<", "\\u003c").encode(), "application/json; charset=utf-8", API_CSP, status, cookie)
 
     def send(self, body, kind, csp, status=200, cookie=None):
         self.connection.settimeout(self.server.answer_seconds)      # for the whole body; tunnels can be slow
@@ -668,6 +812,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     # -- checks
     def serve(self, routes):
         try:
+            self.server.silent.pop(self.request, None)      # the head is complete
             self.now = self.server.cfg.now()
             self.check_source()
             path, _, self.query = self.path.partition("?")
@@ -676,7 +821,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             route = routes.get(path) or (Handler.get_job if m else None)
             if not route:
                 raise Refuse("NOT_FOUND")
-            route(self)
+            d = self.server.store.device(self.cookies(), self.origin, self.now)
+            self.caller = "device " + d["id"] if d else self.address()
+            with self.server.place(self.caller, bool(d)):
+                route(self)
         except Refuse as r:
             self.refuse(r)
         except (ConnectionError, TimeoutError):
@@ -699,6 +847,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if self.path.startswith("/api/") and self.headers.get("Sec-Fetch-Site", "same-origin") not in ("same-origin", "none"):
             raise Refuse("ORIGIN")
 
+    def address(self):
+        """Who is asking, as far as that can be known. All connections come from this machine: from an SSH
+        tunnel, or from tailscaled, which replaces the header below. A local program can invent it, so it
+        is used for sharing fairly and never as a right."""
+        if self.origin.startswith("https:"):
+            with contextlib.suppress(ValueError):
+                return "tailnet " + str(ipaddress.ip_address(self.headers.get("X-Forwarded-For", "").rpartition(",")[2].strip()))
+        return "local"
+
     def cookie_name(self):
         return "__Host-izz" if self.origin.startswith("https:") else "izz"
 
@@ -711,7 +868,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def enter(self):
         """Every route except the page, /api/session and /api/pair starts here."""
-        d = self.server.store.device(self.cookies(), self.now)
+        d = self.server.store.device(self.cookies(), self.origin, self.now)
         if not d:
             raise Refuse("NOT_PAIRED")
         if not self.server.store.session_valid(d, self.headers.get("X-Izz-Csrf", ""), self.now):
@@ -764,18 +921,33 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return {"paired": True, "csrf": csrf, "device": {"id": d["id"], "name": d["name"]}, "pin_set": pin_set if isinstance(pin_set, bool) else None}
 
     def get_session(self):
-        # The cookie alone does not give a token: Immich on the same machine name receives the cookie too.
+        # The cookie alone gives only a challenge: Immich on the same machine name receives the cookie too.
         store, cookies = self.server.store, self.cookies()
-        d = store.device(cookies, self.now)
-        if not d or not hmac.compare_digest(digest(self.headers.get("X-Izz-Key", "")), d["key"]):
+        d = store.device(cookies, self.origin, self.now)
+        if not d:
             return self.answer({"paired": False})
-        self.server.allow((d["id"], False), GETS_PER_MINUTE)
-        store.touch(d, self.now)
         csrf = self.headers.get("X-Izz-Csrf", "")
-        if not store.session_valid(d, csrf, self.now):
-            csrf = store.session_open(d, self.now)
+        if store.session_valid(d, csrf, self.now):
+            self.server.allow((d["id"], False), GETS_PER_MINUTE)
+            return self.welcome(d, csrf)
+        self.server.allow(("challenge", self.caller), CHALLENGES_PER_MINUTE)
+        self.answer({"paired": False, "challenge": store.challenge(d, self.now), "device": {"id": d["id"]}})
+
+    def post_session(self):
+        store = self.server.store
+        d = store.device(self.cookies(), self.origin, self.now)
+        if not d:
+            raise Refuse("NOT_PAIRED")
+        self.server.allow(("signature", self.caller), CHALLENGES_PER_MINUTE)
+        b = self.body(["challenge", "signature"])
+        if not isinstance(b["challenge"], str) or not store.answered(d, b["challenge"], b["signature"], self.now):
+            raise Refuse("NOT_PAIRED")
+        self.welcome(d, store.session_open(d, self.now))
+
+    def welcome(self, d, csrf):
         # Send the cookie again, so that the 30 days start from the last visit.
-        mine = [v for v in cookies if hmac.compare_digest(digest(v), d["token"])]
+        self.server.store.touch(d, self.now)
+        mine = [v for v in self.cookies() if hmac.compare_digest(digest(v), d["token"])]
         self.answer(self.session(d, csrf), cookie=self.cookie(mine[0], DEVICE_IDLE) if mine else None)
 
     def get_status(self):
@@ -783,9 +955,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
         s = read_object(self.server.cfg.status)
         if not s or s.get("schema") != 1 or not is_number(s.get("measured_at")):
             raise Refuse("NO_MEASUREMENT")
-        for i in s["issues"] if isinstance(s.get("issues"), list) else []:
-            if isinstance(i, dict):
-                i["tech"] = redact(i.get("tech"))
         # A time in the future means that the clock was moved. The age is then unknown, and must not look fresh.
         self.answer(s | {"age_s": round(abs(self.now - s["measured_at"]))})
 
@@ -829,16 +998,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     # -- POST
     def post_pair(self):
-        self.server.allow("pair", PAIRS_PER_MINUTE)
-        b = self.body(["code"], ["device"])
+        b = self.body(["code", "key"], ["device"])
         code, name = b["code"], b.get("device", "")
-        if not isinstance(code, str) or not isinstance(name, str) or not code.strip():
+        if not isinstance(code, str) or not isinstance(name, str) or not code.strip() or not public_key(b["key"]):
             raise Refuse("BAD_REQUEST")
         code = re.sub(r"[\s-]", "", code).upper()
         name = " ".join("".join(c if c.isprintable() else " " for c in name).split())[:40] or "Thiết bị"
-        d, token, key = self.server.store.pair(read_object(self.server.cfg.pair), code, name, self.now)
+        try:
+            d, token = self.server.store.pair(read_object(self.server.cfg.pair), code, name, b["key"], self.origin, self.now)
+        except Refuse:
+            # Counted only now: whoever has the right code gets in, however busy others are guessing.
+            self.server.allow(("wrong code", self.caller), WRONG_PER_MINUTE)
+            raise
         self.note("paired", device=d["id"], name=name)
-        self.answer(self.session(d, self.server.store.session_open(d, self.now)) | {"key": key}, cookie=self.cookie(token, DEVICE_IDLE))
+        self.answer(self.session(d, self.server.store.session_open(d, self.now)), cookie=self.cookie(token, DEVICE_IDLE))
 
     def post_plan(self):
         d = self.enter()
@@ -888,21 +1061,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.server.store.record(d["name"], title, self.now, "running", job_id)
         self.answer({"job_id": job_id})
 
-    def post_pin(self):
-        d = self.enter()
-        pin = self.body(["pin"])["pin"]
-        if not isinstance(pin, str) or not re.fullmatch(r"[0-9]{6}", pin):
-            raise Refuse("BAD_REQUEST")
-        self.server.ask({"op": "pin.set", "pin": pin})
-        self.note("pin set", device=d["id"], name=d["name"])
-        self.server.store.record(d["name"], {"vi": "Đặt mã PIN", "en": "Set the PIN"}, self.now)
-        self.answer({"ok": True})
-
     def post_revoke(self):
         me, store = self.enter(), self.server.store
-        id_ = self.body(["id"])["id"]
-        if not isinstance(id_, str) or id_ not in store.devices:
+        b = self.body(["id"], ["pin"])
+        id_, pin = b["id"], b.get("pin")
+        if not isinstance(id_, str) or id_ not in store.devices or not (pin is None or isinstance(pin, str) and len(pin) <= 12):
             raise Refuse("BAD_REQUEST")
+        if id_ != me["id"]:             # or a stolen phone could lock out all the others
+            self.server.ask({"op": "pin.check"} | ({"pin": pin} if pin else {}), 15)
         self.remove(me, id_)
 
     def post_logout(self):
@@ -929,8 +1095,25 @@ class Handler(http.server.BaseHTTPRequestHandler):
 GETS = {"/": Handler.get_page, "/index.html": Handler.get_page, "/api/session": Handler.get_session, "/api/status": Handler.get_status,
         "/api/history": Handler.get_history, "/api/jobs/current": Handler.get_current, "/api/devices": Handler.get_devices,
         "/api/activity": Handler.get_activity}
-POSTS = {"/api/pair": Handler.post_pair, "/api/plan": Handler.post_plan, "/api/run": Handler.post_run, "/api/pin": Handler.post_pin,
+POSTS = {"/api/session": Handler.post_session, "/api/pair": Handler.post_pair, "/api/plan": Handler.post_plan, "/api/run": Handler.post_run,
          "/api/devices/revoke": Handler.post_revoke, "/api/logout": Handler.post_logout}
+
+
+def systemd_socket(port):
+    """The listening socket that izz-immich-web.socket holds for us, or None when started by hand.
+    systemd keeps it open while this program restarts, so nobody else can take the port."""
+    if os.environ.get("LISTEN_PID") != str(os.getpid()):
+        return None
+    if os.environ.get("LISTEN_FDS") != "1":
+        raise OSError("expected exactly one socket from systemd")
+    for name in ("LISTEN_PID", "LISTEN_FDS", "LISTEN_FDNAMES"):
+        os.environ.pop(name, None)
+    s = socket.socket(fileno=3)
+    s.set_inheritable(False)
+    if s.family != socket.AF_INET or s.type != socket.SOCK_STREAM or s.getsockname() != ("127.0.0.1", port) \
+            or not s.getsockopt(socket.SOL_SOCKET, socket.SO_ACCEPTCONN):
+        raise OSError(f"the socket from systemd is not 127.0.0.1:{port}: {s.getsockname()}")
+    return s
 
 
 def make_server(cfg):
