@@ -1,0 +1,35 @@
+name: web
+on:
+  push:
+    branches: [ci/web]
+permissions:
+  contents: read
+concurrency:
+  group: web-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  real:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache; df -h /
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq whiptail imagemagick rsync
+      - name: Chromium
+        run: |
+          python3 -m venv --system-site-packages ~/pw && ~/pw/bin/pip install --quiet playwright
+          sudo ~/pw/bin/playwright install-deps chromium > /dev/null && ~/pw/bin/playwright install chromium
+      - run: sudo IZZ_THROWAWAY_VM=1 WEB_PYTHON_PW="$HOME/pw/bin/python" tests/web-real.sh "$RUNNER_TEMP/shots"
+      - name: Logs after a failure
+        if: failure()
+        run: |
+          sudo tail -n 200 /var/log/izz-immich.log || true
+          sudo journalctl -u 'izz-immich-*' --no-pager -n 200 || true
+          if [ -d /opt/immich-app ]; then cd /tmp && sudo docker compose --project-directory /opt/immich-app ps -a; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore
