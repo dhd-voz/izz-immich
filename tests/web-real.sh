@@ -28,10 +28,10 @@ bad() { FAIL=$((FAIL+1)); FAILED+=("$1"); echo "✘ FAIL $1"; [ -z "${2:-}" ] ||
 is()  { if [ -n "$2" ] && [ "$2" = "$3" ]; then ok "$1 ($2)"; else bad "$1: got '$2', expected '$3'"; fi; }
 yes() { local n="$1"; shift; if "$@"; then ok "$n"; else bad "$n"; fi; }
 no()  { local n="$1"; shift; if "$@"; then bad "$n"; else ok "$n"; fi; }
-sec() { echo; echo "::group::$1"; }; end() { echo "::endgroup::"; }
+sec() { FS=$FAIL; echo; echo "::group::$1"; }; end() { echo "::endgroup::"; }
 summary() { local f; echo; for f in "${FAILED[@]+"${FAILED[@]}"}"; do echo "::error title=web-real::${f:0:300}"; echo "FAILED: ${f:0:300}"; done
             echo "::notice title=web-real::passed $PASS, failed $FAIL"; echo "passed: $PASS   failed: $FAIL"; }
-gate() { [ "$FAIL" -eq 0 ] && return; echo "::endgroup::"; echo "STOPPED EARLY after: $1"; summary; exit 1; }
+gate() { [ "$FAIL" -eq "$FS" ] && return; echo "::endgroup::"; echo "STOPPED EARLY after: $1"; summary; exit 1; }
 
 # ---- the terminal of the server, as in tests/real.sh ----------------------------
 cat > "$W/pre.sh" <<X
@@ -130,7 +130,7 @@ H=$(sudo -u "$BU" python3 -c 'import socket;s=socket.socket(socket.AF_UNIX);s.co
 H=$(python3 -c 'import socket;s=socket.socket(socket.AF_UNIX);s.connect("/run/izz-immich/helper.sock");s.sendall(b"{\"op\":\"pin.status\"}\n");print(s.recv(999).decode())' 2>&1); grep -q FORBIDDEN <<< "$H" && ok "the helper answers only izz-web" || bad "the helper answered root" "$H"
 is "without pairing there is no status" "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/api/status")" 401
 is "another host name is refused" "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: evil.example' "http://127.0.0.1:$PORT/")" 421
-V=$(systemd-analyze verify /etc/systemd/system/izz-immich-* 2>&1 | grep -i 'izz-immich'); [ -z "$V" ] && ok "systemd has nothing to say about the units" || bad "systemd-analyze verify" "$V"
+V=$(systemd-analyze verify /etc/systemd/system/izz-immich-*.{service,socket,timer} 2>&1 | grep -i 'izz-immich'); [ -z "$V" ] && ok "systemd has nothing to say about the units" || bad "systemd-analyze verify" "$V"
 end
 
 sec "pairing with a real browser"
