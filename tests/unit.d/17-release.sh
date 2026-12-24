@@ -107,10 +107,13 @@ import http.server, os, sys
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import extra
 MODE = "$mode"
+if sys.argv[1:] == ["taken"]: open("$TT/webdb/port-taken", "w").close(); sys.exit()
+OFF = os.environ.get("IZZ_WEB_OFF") == "1"
 if MODE == "dead": sys.exit(1)
 class H(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def do_GET(self):
+        if OFF: self.send_response(503 if "/api/" in self.path else 200); self.end_headers(); self.wfile.write(b'<title>izz-immich</title><body data-izz="off">$v'); return
         b = b'{"paired": false}' if self.path == "/api/session" else b"<title>izz-immich</title> $v " + os.environ.get("IZZ_WEB_TAILNET", "-").encode()
         ok = not (MODE == "nosession" and self.path == "/api/session")
         self.send_response(200 if ok else 500); self.end_headers(); self.wfile.write(b if ok else b"")
@@ -183,11 +186,18 @@ o=$(x17 "$I" web install; echo "rc=$?"); has "installing again is safe" "rc=0" "
 o=$(FAKE_JOB=1 x17 "$D" web install; echo "rc=$?"); has "a running job blocks a reinstall" "rc=1" "$o"
 [ -e "$TT/sys/web.socket" ] && ok "systemd holds the port" || bad "no socket"; grep -q 'stop izz-immich-web.socket' <(tail -n +"$(grep -n 'start izz-immich-web.socket' "$TT/sys/log" | head -1 | cut -d: -f1)" "$TT/sys/log") && bad "the port was let go during a reinstall" || ok "a reinstall never lets go of the port"
 has "install without a terminal says that there is no PIN" "web pin-reset" "$(x17 "$I" web install)"
-o=$(x17 "$I" web off; echo "rc=$?"); has "off" "rc=0" "$o"; [ ! -e "$TT/sys/web.socket" ] && ok "off: the socket is closed" || bad "socket still open"; eq17 "nothing answers when off" "" "$(page17)"
+o=$(x17 "$I" web off; echo "rc=$?"); has "off" "rc=0" "$o"; [ -e "$TT/sys/web.socket" ] && ok "off: systemd still holds the port" || bad "the port is free"; has "off: only the notice answers" 'data-izz="off"' "$(page17)"
+[ ! -e "$TT/sys/izz-immich-helper.on" ] && [ ! -e "$TT/sys/izz-immich-helper.pid" ] && ok "off: the helper is stopped" || bad "helper runs"
+o=$(x17 "$I" web upgrade; echo "rc=$?"); has "an update keeps it off" "rc=0" "$o"; has "off: still the notice after an update" 'data-izz="off"' "$(page17)"
 [ -s "$TT/sys/izz-immich-collector.pid" ] && ok "alerts keep running when off" || bad "collector stopped"
 o=$(x17 "$I" web status; echo "rc=$?"); has "off is reported" "rc=1" "$o"
 o=$(x17 "$I" web pair; echo "rc=$?"); has "no code while off" "rc=1" "$o"
-o=$(x17 "$I" web on; echo "rc=$?"); has "on" "rc=0" "$o"; has "answers again" "5.0.0" "$(page17)"
+o=$(x17 "$I" web on; echo "rc=$?"); has "on" "rc=0" "$o"; has "answers again" "5.0.0" "$(page17)"; hasnt "on: no notice" 'data-izz="off"' "$(page17)"; [ ! -e "$TT/webdb/port-taken" ] && ok "off and on: the devices stay" || bad "devices removed"
+# Somebody else has the port although the page is installed (security review 2, N1).
+kill "$(cat "$TT/sys/izz-immich-web.pid")"; rm -f "$TT/sys/web.socket"; sleep 1; python3 -m http.server --bind 127.0.0.1 "$P17" >/dev/null 2>&1 & bp=$!; sleep 1
+o=$(x17 "$I" web on; echo "rc=$?"); has "taken port: refused" "rc=1" "$o"; has "taken port: the program is named" "python3" "$o"; has "taken port: said that devices must pair again" "ghép lại" "$o"
+[ -e "$TT/webdb/port-taken" ] && [ "$(stat -c %U "$TT/webdb/port-taken")" = "$U17" ] && ok "taken port: noted for the page" || bad "no note"; rm -f "$TT/webdb/port-taken"
+kill $bp; wait $bp 2>/dev/null; o=$(x17 "$I" web on; echo "rc=$?"); has "free again: on works" "rc=0" "$o"; [ -e "$TT/webdb/port-taken" ] && ok "a port that was left free is noted too" || bad "no note" "$o"; rm -f "$TT/webdb/port-taken"
 
 # ---- a bad new page never replaces a good one
 n=0
@@ -207,7 +217,7 @@ o=$(x17 "$I" web tailscale; echo "rc=$?"); has "tailscale works" "rc=0" "$o"; ha
 o=$(x17 "$I" web install --port 8999; echo "rc=$?"); has "a published page does not change its port" "rc=1" "$o"
 o=$(x17 "$I" web off; echo "rc=$?"); has "off while published" "rc=0" "$o"; eq17 "off: Tailscale no longer leads here" '{}' "$(cat "$TT/serve.json")"
 o=$(x17 "$I" web on; echo "rc=$?"); has "on again" "rc=0" "$o"; has "on: Tailscale leads here again" "127.0.0.1:$P17" "$(cat "$TT/serve.json")"; has "on: the page knows its name" "box.tail1.ts.net" "$(page17)"
-o=$(FAKE_TS_STUCK=1 x17 "$I" web off; echo "rc=$?"); has "off, but Tailscale keeps the address: not a success" "rc=1" "$o"; has "and the command is given" "tailscale serve --https=10443 off" "$o"; eq17 "the page itself is off" "" "$(page17)"
+o=$(FAKE_TS_STUCK=1 x17 "$I" web off; echo "rc=$?"); has "off, but Tailscale keeps the address: not a success" "rc=1" "$o"; has "and the command is given" "tailscale serve --https=10443 off" "$o"; has "the page itself is off" 'data-izz="off"' "$(page17)"
 o=$(FAKE_TS_DOWN=1 x17 "$I" web off; echo "rc=$?"); has "off, Tailscale cannot be asked: not a success" "rc=1" "$o"
 echo "{\"TCP\":{\"443\":{\"HTTPS\":true}},\"Web\":{\"box.tail1.ts.net:443\":{\"Handlers\":{\"/\":{\"Proxy\":\"http://localhost:$P17\"}}}}}" > "$TT/serve.json"
 o=$(x17 "$I" web off; echo "rc=$?"); has "an address made by hand on another port is found" "rc=1" "$o"; has "and named" "box.tail1.ts.net:443/" "$o"
@@ -234,10 +244,10 @@ o=$(tty17 '918273\n918273\n' pin-reset); eq17 "a new PIN replaces the old one" T
 o=$(x17 "$I" web pin-reset; echo "rc=$?"); has "no terminal: no PIN" "rc=1" "$o"
 echo x > "$TT/webdb/web.db"
 tty17 '\n' remove >/dev/null; has "Enter keeps the page" "5.0.0" "$(page17)"
-o=$(tty17 'go\n' remove); eq17 "remove: nothing answers" "" "$(page17)"; [ -z "$(ls "$TT/units"/*.service 2>/dev/null)" ] && [ ! -e "$TT/opt/current" ] && ok "remove: units are gone" || bad "units left" "$o"
+o=$(tty17 'go\n\n' remove); eq17 "remove: nothing answers" "" "$(page17)"; [ -z "$(ls "$TT/units"/*.service 2>/dev/null)" ] && [ ! -e "$TT/opt/current" ] && ok "remove: units are gone" || bad "units left" "$o"
 [ -d "$TT/history" ] && [ -d "$TT/webdb" ] && [ -x "$I" ] && ok "remove: history and tool are kept" || bad "data removed"
-[ -e "$TT/webdb/web.db" ] && ok "remove: the device list is kept unless asked" || bad "device list lost"
-x17 "$TT/dist-5.0.0/izz-immich.sh" web install >/dev/null; echo x > "$TT/webdb/web.db"; o=$(tty17 'go\nxoa\n' remove); [ ! -e "$TT/webdb/web.db" ] && ok "remove: the device list is deleted when asked" || bad "device list left" "$o"
+[ ! -e "$TT/webdb/web.db" ] && ok "remove: the device list is deleted" || bad "device list left"
+x17 "$TT/dist-5.0.0/izz-immich.sh" web install >/dev/null; echo x > "$TT/webdb/web.db"; o=$(tty17 'go\ngiu\n' remove); [ -e "$TT/webdb/web.db" ] && ok "remove: the device list is kept only when asked" || bad "device list lost" "$o"
 halt17
 new17; mk17 5.0.0 >/dev/null; o=$(FAKE_SOCKET_FAILS=1 x17 "$TT/dist-5.0.0/izz-immich.sh" web install; echo "rc=$?"); has "no socket, no page" "rc=1" "$o"; [ ! -e "$TT/opt/current" ] && ok "and nothing is left" || bad "leftovers" "$o"; halt17
 

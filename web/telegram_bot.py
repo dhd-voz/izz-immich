@@ -646,7 +646,8 @@ class Bot:
         code = re.sub(r"[\s-]", "", text[:64].removeprefix("/start")).upper()
         if not re.fullmatch(rf"[{BASE32}]{{10}}", code) or not take_code(self.store, code):
             return
-        name = "".join(c for c in str(sender.get("first_name") or "") if c.isprintable())[:40] or "?"
+        # Shown at the terminal too, where a backslash would start an escape such as "\n".
+        name = "".join(c for c in str(sender.get("first_name") or "") if c.isprintable() and c != "\\").strip()[:40] or "?"
         spoken = sender.get("language_code")
         lang = self.store.settings()["lang"] if not isinstance(spoken, str) else "vi" if spoken.lower().split("-")[0] == "vi" else "en"
         others = self.store.people()
@@ -719,7 +720,9 @@ class Bot:
     def page(self, lang):
         try:
             with open(self.p.page, encoding="utf-8", errors="replace") as f:
-                m = re.search(r"^Environment=IZZ_WEB_TAILNET=([a-z0-9-]+(?:\.[a-z0-9-]+)+)$", f.read(65536), re.M)
+                text = f.read(65536)
+            # While the page is off this address leads nowhere.
+            m = None if "Environment=IZZ_WEB_OFF=1" in text else re.search(r"^Environment=IZZ_WEB_TAILNET=([a-z0-9-]+(?:\.[a-z0-9-]+)+)$", text, re.M)
         except OSError:
             m = None
         if m:

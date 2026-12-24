@@ -358,7 +358,7 @@ class Pairing(Base):
         self.assertEqual(self.helper.seen, [])
 
     def test_pair_and_session(self):
-        who, j = self.pair("  Máy của Đạt\n<b>  ")
+        who, j = self.pair("  Máy của\\Đạt\n<b>  ")
         self.assertTrue(j["paired"])
         s, j = self.rq("GET", "/api/session", who=who)
         self.assertEqual((s, j["paired"], j["pin_set"], j["device"]["name"]), (200, True, True, "Máy của Đạt <b>"))
@@ -844,6 +844,63 @@ class Work(Base):
         self.assertIsNone(self.rq("GET", "/api/session", who=who)[1]["pin_set"])    # not known is not "false"
         self.server.cfg.helper += ".gone"
         self.assertEqual(self.plan(who)[0], 503)
+
+
+class Port(Base):
+    """N1: the port must never be free, and if it was, nobody stays paired."""
+    def test_off_answers_with_a_notice_and_nothing_else(self):
+        who, _ = self.pair()
+        self.status()
+        self.cfg.off = True
+        self.restart()
+        s, body = self.rq("GET", "/", who=who)
+        self.assertEqual((s, "sudo izz-immich web on" in body.decode()), (200, True))
+        self.assertNotIn(b"<script", body)
+        self.assertIsNone(self.headers["Set-Cookie"])
+        self.assertIn("script-src 'none'", self.headers["Content-Security-Policy"])
+        for method, path in (("GET", "/api/session"), ("GET", "/api/status"), ("POST", "/api/session"), ("POST", "/api/pair"), ("POST", "/api/plan"), ("GET", "/api/x")):
+            s, j = self.rq(method, path, who=who)
+            self.assertEqual((s, j["error"]), (503, "OFF"), path)
+            self.assertIsNone(self.headers["Set-Cookie"])
+        self.assertEqual(self.rq("GET", "/", Host="evil.example")[0], 421)
+        self.assertIn(b"unregister", self.rq("GET", "/sw.js", Service_Worker="script")[1])
+        self.cfg.off = False
+        self.restart()
+        self.assertTrue(self.session(who)[1]["paired"])
+
+    def test_a_port_that_was_taken_ends_every_device_once(self):
+        a, _ = self.pair("a", "CODE-A")
+        b, _ = self.pair("b", "CODE-B")
+        srv.mark_taken(self.cfg)
+        with self.assertLogs("izz-web", "WARNING"):
+            self.restart()
+        for who in (a, b):
+            self.assertEqual(self.rq("GET", "/api/session", who=who), (200, {"paired": False}))
+        self.assertFalse(os.path.exists(srv.taken_file(self.cfg)))
+        c, _ = self.pair("c", "CODE-C")
+        self.restart()
+        self.assertTrue(self.session(c)[1]["paired"])
+        c["X-Izz-Csrf"] = self.session(c)[1]["csrf"]
+        self.assertIn("the port of this page was not ours", json.dumps(self.rq("GET", "/api/activity", who=c)[1]))
+
+    def test_the_note_stays_until_the_devices_are_gone_on_disk(self):
+        self.pair()
+        srv.mark_taken(self.cfg)
+        real, srv.Store.flush = srv.Store.flush, lambda store: False
+        try:
+            self.restart()
+        finally:
+            srv.Store.flush = real
+        self.assertTrue(os.path.exists(srv.taken_file(self.cfg)))
+        self.assertEqual(self.server.store.devices, {})
+
+    def test_devices_of_an_old_port_are_removed_those_of_the_tailnet_stay(self):
+        self.pair("a", "CODE-A")
+        self.pair("phone", "CODE-B", Host=TAILNET + ":10443", Origin=f"https://{TAILNET}:10443")
+        old, self.port = self.port, 0
+        self.restart()
+        self.assertNotEqual(self.port, old)
+        self.assertEqual([d["name"] for d in self.server.store.devices.values()], ["phone"])
 
 
 class Signatures(unittest.TestCase):

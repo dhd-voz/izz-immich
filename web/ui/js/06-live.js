@@ -2,7 +2,8 @@
 
    Who we are is in two halves: an HttpOnly cookie that no script can read, and a private key that no script can
    export, kept by the browser in IndexedDB. The cookie alone gives a challenge; signing it gives the token for this
-   page. So a page that took over our port while the server was away has nothing in hand that works afterwards.
+   page. A stolen cookie is useless without that key. It is no protection against another program that once answered at
+   this address: for the browser that is this page. See the top of web/server.py for what is done about it.
 
    Errors: an answer of the server has .code and .text {vi,en}. Without an answer there is no .text and .code is
    NETWORK or TIMEOUT: then nobody knows whether the request arrived, and nothing here sends a POST twice. */
@@ -29,6 +30,7 @@ async function send(method, path, body, seconds = 12) {
   } catch { throw lost(stop.signal.aborted ? 'TIMEOUT' : 'NETWORK'); } finally { clearTimeout(t); }
   if (r.ok && j && typeof j === 'object') return j;
   if (!j || typeof j.error !== 'string' || !j.message) throw lost('NETWORK');       // something else answers on this address
+  if (j.error === 'OFF') location.reload();          // switched off at the server: show the notice it has instead of old numbers
   const e = lost(j.error); e.text = j.message; e.status = r.status; throw e;
 }
 /* ---------- the key of this device ---------- */

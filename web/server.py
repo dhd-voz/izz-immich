@@ -12,10 +12,15 @@ What a request has to pass, in this order:
   token   X-Izz-Csrf, kept in memory by our page           cookies ignore the port, so Immich on the
                                                            same machine receives ours; alone it is useless
 A token is given only for a signature over a fresh challenge. The private key was made in the browser,
-cannot be exported, and belongs to the address where the device was paired. So whoever takes over our
-port while we are away gets nothing that still works afterwards.
-Started with python3 -I by systemd. The only settings are the environment variables
-IZZ_WEB_TAILNET (MagicDNS name) and IZZ_WEB_PORT, both written by `izz-immich web`.
+cannot be exported, and belongs to the address where the device was paired. A stolen cookie or a copied
+answer is therefore useless later.
+That does NOT protect against another program that once answered on our port: for the browser it is the
+same page as ours, and a tab of it that stays open, or a service worker it left, can ask the browser to
+sign for it when we are back. So the port must never be free (izz-immich-web.socket; while the page is
+"off" this program goes on answering, with a notice), and if it was not ours all the same, every device
+has to pair again (mark_taken).
+Started with python3 -I by systemd. The only settings are the environment variables IZZ_WEB_TAILNET
+(MagicDNS name), IZZ_WEB_PORT and IZZ_WEB_OFF, all written by `izz-immich web`.
 """
 import base64
 import collections
@@ -81,6 +86,7 @@ ERRORS = {  # code: (HTTP status, vi, en)
     "NOT_FOUND": (404, "Không có mục này.", "Not found."),
     "PLAN_EXPIRED": (409, "Kế hoạch đã hết hạn. Làm lại từ đầu.", "The plan expired. Start again."),
     "TOO_LARGE": (413, "Yêu cầu quá lớn.", "The request is too large."),
+    "OFF": (503, "Trang điều khiển đang tắt. Bật lại trên máy chủ: sudo izz-immich web on", "The control page is off. Turn it on at the server: sudo izz-immich web on"),
     "HOST": (421, "Địa chỉ này không được phép.", "This address is not allowed."),
     "SLOW_DOWN": (429, "Quá nhiều yêu cầu. Đợi một phút.", "Too many requests. Wait a minute."),
     "HEAD_TOO_LARGE": (431, "Yêu cầu quá lớn.", "The request is too large."),
@@ -102,6 +108,7 @@ class Config:
     """There is no setting for the listening address: it is always 127.0.0.1."""
     port: int = PORT
     tailnet: str = ""
+    off: bool = False                   # only a notice: no devices, no measurements, no helper
     status: str = "/run/izz-immich/status.json"
     pair: str = "/run/izz-immich/pair.json"
     helper: str = "/run/izz-immich/helper.sock"
@@ -353,6 +360,27 @@ def page_csp(page):
         "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'"])
 
 
+# No script and no cookie. It is there so that the port stays ours; see the top of this file.
+OFF_PAGE = """<!DOCTYPE html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>izz-immich</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#111;color:#eee;font:18px/1.6 system-ui,sans-serif}main{padding:24px;max-width:34em}h1{font-size:24px;margin:0 0 8px}code{background:#2a2a2a;padding:4px 8px;border-radius:6px}section+section{margin-top:32px}</style></head>
+<body data-izz="off"><main><section><h1>Trang điều khiển đang tắt</h1><p>Ảnh, Immich và sao lưu vẫn chạy như thường. Để bật lại, chạy lệnh này trên máy chủ:</p></section>
+<p><code>sudo izz-immich web on</code></p><section lang="en"><h1>The control page is off</h1><p>Your photos, Immich and the backups keep running. To turn it on again, run the command above on the server.</p></section></main></body></html>
+""".encode()
+
+
+def taken_file(cfg):
+    return os.path.join(os.path.dirname(cfg.db), "port-taken")
+
+
+def mark_taken(cfg):
+    """Another program had our port, or could have had it. Kept in a file, because at that moment this
+    program may not be able to run; the next start acts on it."""
+    fd = os.open(taken_file(cfg), os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    os.fsync(fd)
+    os.close(fd)
+
+
 # ---- devices, sessions, activity ---------------------------------------------
 class Store:
     """Memory is what counts while the server runs; web.db is its copy on disk.
@@ -496,6 +524,16 @@ class Store:
                 del self.sessions[h]
             return self.save("UPDATE devices SET revoked=1, token='', key='' WHERE id=?", id_)
 
+    def distrust(self, ids, title, now):
+        """These devices have to pair again. True only when that is on disk."""
+        with self.lock:
+            for id_ in ids:
+                self.forget(id_)
+            if ids:
+                LOG.warning("%s", json.dumps({"event": "devices removed", "why": title["en"], "count": len(ids)}))
+                self.record("izz-immich", title, now)
+            return self.flush()
+
     # -- activity
     def record(self, device, title, now, state="succeeded", job=None):
         with self.lock:
@@ -518,7 +556,8 @@ class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
     read_seconds, answer_seconds = 5, 180
 
     def __init__(self, cfg):
-        self.cfg, self.store = cfg, Store(cfg.db)
+        self.cfg, self.store = cfg, None if cfg.off else Store(cfg.db)
+        self.off_page = (OFF_PAGE, page_csp(OFF_PAGE))
         self.slots, self.deadlines = threading.BoundedSemaphore(MAX_THREADS), {}
         self.silent, self.places = collections.OrderedDict(), collections.Counter()
         self.lock, self.hits, self.plans = threading.Lock(), {}, {}
@@ -534,6 +573,19 @@ class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
         self.origins = {f"{h}:{port}": f"http://{h}:{port}" for h in ("127.0.0.1", "localhost")}
         if cfg.tailnet:
             self.origins[f"{cfg.tailnet}:{TAILNET_PORT}"] = f"https://{cfg.tailnet}:{TAILNET_PORT}"
+        if self.store:
+            self.look_back()
+
+    def look_back(self):
+        """Was the port ours all the time?"""
+        store, now, marker = self.store, self.cfg.now(), taken_file(self.cfg)
+        if os.path.lexists(marker):
+            if store.distrust(list(store.devices), {"vi": "Gỡ mọi thiết bị: cổng của trang từng không do trang này giữ", "en": "Removed every device: the port of this page was not ours for a while"}, now):
+                with contextlib.suppress(FileNotFoundError):
+                    os.unlink(marker)
+        # After a change of port nobody guards the old one, and it may become ours again one day.
+        old = [d["id"] for d in store.devices.values() if d["origin"].startswith("http:") and d["origin"] not in self.origins.values()]
+        store.distrust(old, {"vi": "Gỡ thiết bị ghép ở cổng cũ", "en": "Removed the devices paired on the old port"}, now)
 
     def server_bind(self):
         # The version in http.server asks DNS for our own name, which can hang.
@@ -596,7 +648,7 @@ class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
             if now > until:
                 with contextlib.suppress(OSError):
                     request.shutdown(socket.SHUT_RDWR)
-        if self.store.queue and now > self.next_flush:
+        if self.store and self.store.queue and now > self.next_flush:
             self.next_flush = now + 60
             self.store.flush()
 
@@ -830,6 +882,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.job_id = m[1] if m else ""
             if self.headers.get("Service-Worker") == "script" and self.command == "GET":
                 return self.send(NO_WORKER, "text/javascript; charset=utf-8", API_CSP)
+            if self.server.cfg.off:
+                if path.startswith("/api/"):
+                    raise Refuse("OFF")
+                if self.command != "GET":
+                    raise Refuse("NOT_FOUND")
+                return self.send(self.server.off_page[0], "text/html; charset=utf-8", self.server.off_page[1])
             route = routes.get(path) or (Handler.get_job if m else None)
             if not route:
                 raise Refuse("NOT_FOUND")
@@ -1015,7 +1073,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not isinstance(code, str) or not isinstance(name, str) or not code.strip() or not public_key(b["key"]):
             raise Refuse("BAD_REQUEST")
         code = re.sub(r"[\s-]", "", code).upper()
-        name = " ".join("".join(c if c.isprintable() else " " for c in name).split())[:40] or "Thiết bị"
+        name = " ".join("".join(c if c.isprintable() and c != "\\" else " " for c in name).split())[:40] or "Thiết bị"
         try:
             d, token = self.server.store.pair(read_object(self.server.cfg.pair), code, name, b["key"], self.origin, self.now)
         except Refuse:
@@ -1142,8 +1200,12 @@ def main():
     if why:
         sys.exit("izz-immich web: " + why)
     os.umask(0o077)
+    if sys.argv[1:] == ["taken"]:       # izz-immich-web-taken.service, and `izz-immich web`
+        mark_taken(Config())
+        LOG.info("the port was not ours: every device has to pair again")
+        return
     try:
-        cfg = Config(port=port_number(os.environ.get("IZZ_WEB_PORT", str(PORT))))
+        cfg = Config(off=os.environ.get("IZZ_WEB_OFF") == "1", port=port_number(os.environ.get("IZZ_WEB_PORT", str(PORT))))
     except ValueError as e:
         sys.exit(f"izz-immich web: IZZ_WEB_PORT: {e}")
     try:

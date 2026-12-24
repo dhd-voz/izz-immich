@@ -844,7 +844,7 @@ def directives(name):
 
 
 class Units(unittest.TestCase):
-    ALL = ["izz-immich-web.socket", "izz-immich-web.service", "izz-immich-helper.service", "izz-immich-collector.service",
+    ALL = ["izz-immich-web.socket", "izz-immich-web-taken.service", "izz-immich-web.service", "izz-immich-helper.service", "izz-immich-collector.service",
            "izz-immich-job@.service", "izz-immich-plan@.service"]
     # Any of these gives the unit its own view of the mounts (systemd.exec(5)).
     OWN_MOUNTS = re.compile(r"^(ProtectSystem|ProtectHome|PrivateTmp|PrivateDevices|PrivateMounts|ProtectKernelTunables|ProtectKernelModules|"
@@ -890,13 +890,15 @@ class Units(unittest.TestCase):
         self.assertEqual(sock["ListenStream"], ["127.0.0.1:8686"])
         self.assertEqual((sock["IPAddressDeny"], sock["IPAddressAllow"]), (["any"], ["localhost"]))
         self.assertEqual(web["Requires"], ["izz-immich-web.socket"])
+        self.assertEqual(sock["OnFailure"], ["izz-immich-web-taken.service"])
+        self.assertNotIn("helper", web["Wants"][0])
         # When systemd gives up on a service it also closes the socket. So it must never give up.
         self.assertEqual((web["Restart"], web["StartLimitIntervalSec"], sock["TriggerLimitIntervalSec"]), (["always"], ["0"], ["0"]))
 
     def test_nothing_goes_through_a_shell(self):
         for u in self.ALL:
             for v in sum((v for k, v in directives(u).items() if k.startswith("Exec")), []):
-                self.assertRegex(v, r"^\+?/usr/bin/(python3 -I /opt/izz-immich/web/\w+\.py|install -d) ?", u)
+                self.assertRegex(v, r"^\+?/usr/bin/(python3 -I /opt/izz-immich/web/\w+\.py( taken)?|install -d) ?", u)
 
     @unittest.skipUnless(shutil.which("systemd-analyze"), "systemd-analyze is not installed")
     def test_systemd_accepts_them(self):

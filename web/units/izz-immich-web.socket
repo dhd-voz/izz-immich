@@ -3,6 +3,8 @@
 # "izz-immich web install --port N".
 [Unit]
 Description=izz-immich control panel (port of the page, 127.0.0.1 only)
+# Another program has the port: whoever visited it must pair again.
+OnFailure=izz-immich-web-taken.service
 
 [Socket]
 ListenStream=127.0.0.1:8686
