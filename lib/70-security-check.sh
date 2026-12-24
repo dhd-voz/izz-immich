@@ -263,7 +263,7 @@ sec_baseline_save() {
 # page would then warn about its own work. Only these fixed names, and only when
 # they were as expected BEFORE the work: a unit of ours that somebody else
 # changed keeps its warning.
-SEC_OWN_UNIT='(izz-immich-(web|helper|collector|backup|telegram|firewall-sync|job@|plan@)|izz-rollback|docker|containerd|tailscaled)\.(service|socket|timer)'
+SEC_OWN_UNIT='(izz-immich-(web|web-taken|helper|collector|backup|telegram|firewall-sync|job@|plan@)|izz-rollback|docker|containerd|tailscaled)\.(service|socket|timer)'
 sec_own_lines() {   # today's lines of our own files and of the port of Immich
     local port; port=$(get_current_port "${APP_DIR:-$(state_get APP_DIR)}" 2>/dev/null) || port=""
     { api_limit "$SEC_PART_SECS" sec_collect_auto && api_limit "$SEC_PART_SECS" sec_collect_ports; } \

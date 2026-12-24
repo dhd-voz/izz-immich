@@ -44,7 +44,7 @@ q() { { cat "$W/pre.sh"; echo "$1"; } > "$W/q.sh"; python3 "$HERE/ptyrun.py" "" 
 count() { q 'asset_count "$(svc_cid database immich_postgres)" postgres immich'; }
 ver()   { q 'get_running_version'; }
 # web <command...>: the real command on a real terminal; every question gets the answer of the owner.
-ANSWERS='[["Choose language \\[[12]\\]: $", "1"], ["dongy.*: $", "dongy"], ["Gõ .cai. để cài.*: $", "cai"], ["Gõ .nho.*: $", "nho"], ["Mã PIN mới.*: $", "'$PIN'"], ["Gõ lại: $", "'$PIN'"], ["Gõ .go. .*: $", "go"], ["Gõ .xoa. .*: $", ""]]'
+ANSWERS='[["Choose language \\[[12]\\]: $", "1"], ["dongy.*: $", "dongy"], ["Gõ .cai. để cài.*: $", "cai"], ["Gõ .nho.*: $", "nho"], ["Mã PIN mới.*: $", "'$PIN'"], ["Gõ lại: $", "'$PIN'"], ["Gõ .go. .*: $", "go"], ["Gõ .giu.*: $", ""]]'
 web() { local t="$TOOL"; [ -x "$t" ] && [ "$1" != install ] || t="$SRC"
         python3 "$HERE/ptyexpect.py" 600 "$ANSWERS" bash "$t" web "$@" 2>&1 | tr -d '\r' | tee "$W/web.out"; return "${PIPESTATUS[0]}"; }
 code() { sed -nE 's/^ +(([A-Z2-7]{5} ){4}[A-Z2-7]{6})$/\1/p' "$W/web.out" | tail -1; }
@@ -255,7 +255,10 @@ page do backup.run --seconds 120; show 30; R=$(get 'd.get("refused") or d.get("s
 systemctl stop izz-immich-helper; umount "$JOBS"; systemctl start izz-immich-helper; sleep 1; act "with room again" succeeded backup.run --view backup; end
 
 sec "web off, on, pin-reset, second device"
-web off; is "web off" "$?" 0; yes "the port is free" [ -z "$(listeners)" ]; no "web status says it is off" web status
+web off; is "web off" "$?" 0; is "the port stays ours" "$(listeners)" "127.0.0.1:$PORT"; no "web status says it is off" web status
+is "off: the interface is closed" "$(for p in session status devices; do curl -s -o /dev/null -w '%{http_code} ' "http://127.0.0.1:$PORT/api/$p"; done)" "503 503 503 "
+O=$(curl -s "http://127.0.0.1:$PORT/"); grep -q 'web on' <<< "$O" && ! grep -q 'window.App' <<< "$O" && ok "off: only a notice" || bad "off: the page" "$(head -c 600 <<< "$O")"
+is "off: the helper is stopped" "$(systemctl is-active izz-immich-helper)" inactive
 is "measurements go on" "$(systemctl is-active izz-immich-collector)" active; yes "Immich is untouched" ping_wait
 web on; is "web on" "$?" 0; is "loopback again" "$(listeners)" "127.0.0.1:$PORT"; page session; is "still paired" "$(get 'd["session"]["paired"]')" yes
 NEWPIN=905163; ANSWERS="${ANSWERS//$PIN/$NEWPIN}"; web pin-reset; is "web pin-reset" "$?" 0
@@ -266,6 +269,19 @@ page api POST /api/devices/revoke "{\"id\":\"$ID\",\"pin\":\"$NEWPIN\"}"; is "th
 (PROFILE=$OTHER; page session); is "the removed device is out" "$(get 'd["session"]["paired"]')" no
 web install; is "installing again over a running page" "$?" 0; grep -q 'Gõ .cai.' "$W/web.out" && bad "a known machine is asked about again" "$(cat "$W/web.out")" || ok "a known machine is not asked about again"
 page session; is "still paired after the second installation" "$(get 'd["session"]["paired"]')" yes
+# Another program takes the port while nothing of ours holds it.
+systemctl stop izz-immich-web.socket izz-immich-web; cat > "$W/squat.py" <<'X'
+import http.server
+http.server.HTTPServer(("127.0.0.1", 8686), http.server.SimpleHTTPRequestHandler).serve_forever()
+X
+chmod 644 "$W/squat.py"; (cd /var/empty 2>/dev/null || cd /usr/share/doc; exec sudo -u "$BU" python3 "$W/squat.py") >/dev/null 2>&1 & sleep 2
+is "a strange program has the port" "$(ss -Htlnp "sport = :$PORT" | grep -c python3)" 1
+no "web on refuses" web on; grep -q 'python3' "$W/web.out" && ok "and names the program" || bad "the program is not named" "$(cat "$W/web.out")"
+no "web status is not fine" web status
+no "systemd cannot take the port either" systemctl start izz-immich-web.socket
+pkill -f "$W/squat.py"; sleep 1; web on; is "web on once the port is free" "$?" 0; is "ours again" "$(listeners)" "127.0.0.1:$PORT"
+page session; is "whoever was paired must pair again" "$(get 'd["session"]["paired"]')" no
+web pair; page pair "$(code)" "Máy thử"; is "paired again" "$(get 'd["session"]["paired"]')" yes
 echo "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ0000000000000000000000000000000000000000000 stranger" >> /root/.ssh/authorized_keys
 wait_status 420 "a new SSH key is reported" "$(has_issue SIGNS_OF_INTRUSION)"
 web review; is "web review" "$?" 0; wait_status 420 "accepted by the owner: no longer reported" "not $(has_issue SIGNS_OF_INTRUSION) and $UNKNOWNS == []"
@@ -288,18 +304,18 @@ def say(k, f):
     except OSError as e: print("probe", k, "no", type(e).__name__, flush=True)
 def unix(p):
     s = socket.socket(socket.AF_UNIX); s.connect(p)
-def tcp(p):
-    s = socket.create_connection(("127.0.0.1", p), 5)
+def tcp(p, host="127.0.0.1"):
+    s = socket.create_connection((host, p), 5)
 say("uid", lambda: str(os.getuid())); say("helper", lambda: unix("/run/izz-immich/helper.sock")); say("docker", lambda: unix("/run/docker.sock"))
-say("immich", lambda: tcp(2283)); say("page", lambda: tcp(8686)); say("token", lambda: open("/var/lib/izz-immich/telegram-token").read() and None)
+say("immich", lambda: tcp(2283)); say("page", lambda: tcp(8686)); say("own-lan-address", lambda: tcp(2283, os.environ["LAN"])); say("token", lambda: open("/var/lib/izz-immich/telegram-token").read() and None)
 say("pin", lambda: open("/var/lib/izz-immich/pin").read() and None); say("dns", lambda: socket.getaddrinfo("api.telegram.org", 443) and None)
 say("telegram", lambda: socket.create_connection(("api.telegram.org", 443), 10) and None); say("status", lambda: open("/run/izz-immich/status.json").read() and None)
 X
-D=/etc/systemd/system/izz-immich-telegram.service.d; mkdir "$D"; printf '[Service]\nExecStartPre=/usr/bin/python3 -I /usr/local/lib/izz-probe.py\n' > "$D/probe.conf"; systemctl daemon-reload
+D=/etc/systemd/system/izz-immich-telegram.service.d; mkdir "$D"; printf '[Service]\nExecStartPre=/usr/bin/python3 -I /usr/local/lib/izz-probe.py\nEnvironment=LAN=%s\n' "$IP" > "$D/probe.conf"; yes "Immich does answer at $IP for others" curl -sf -o /dev/null "http://$IP:2283/api/server/ping"; systemctl daemon-reload
 no "telegram on does not call this a success" tele on; grep -q 'Telegram không nhận token' "$W/tele.out" && ok "and gives the reason" || bad "another reason"
 journalctl -u izz-immich-telegram --no-pager -o cat | grep '^probe' | sort -u | tee "$W/probe"
 is "bot: runs as izz-tele" "$(awk '$2=="uid"{print $3}' "$W/probe" | sort -u)" "$(id -u izz-tele)"
-for k in helper docker immich page token pin; do is "bot: cannot reach $k" "$(awk -v k=$k '$2==k{print $3}' "$W/probe" | sort -u)" no; done
+for k in helper docker immich page own-lan-address token pin; do is "bot: cannot reach $k" "$(awk -v k=$k '$2==k{print $3}' "$W/probe" | sort -u)" no; done
 for k in dns telegram status; do is "bot: can reach $k" "$(awk -v k=$k '$2==k{print $3}' "$W/probe" | sort -u)" yes; done
 rm -r "$D" /usr/local/lib/izz-probe.py; systemctl daemon-reload; systemctl restart izz-immich-telegram; sleep 5
 P=$(pid_of izz-immich-telegram); TU=$(id -u izz-tele); is "the bot itself: user and capabilities" "$(awk '/^Uid:/{print $2,$3,$4,$5} /^CapEff/{print $2}' "/proc/$P/status" | paste -sd' ')" "$TU $TU $TU $TU 0000000000000000"
@@ -321,7 +337,7 @@ end
 sec "web remove"
 web remove; is "web remove" "$?" 0; is "no unit is left" "$(ls /etc/systemd/system | grep -E 'izz-immich-(web|helper|collector|job|plan|telegram)' | wc -l)" 0
 yes "nothing listens" [ -z "$(listeners)" ]; is "no process of izz-web" "$(pgrep -u izz-web | wc -l)" 0;
- is "no process of the bot" "$(pgrep -u izz-tele | wc -l)" 0; no "no token is left" test -e /var/lib/izz-immich/telegram-token
+ is "no process of the bot" "$(pgrep -u izz-tele | wc -l)" 0; no "nobody stays paired" test -e /var/lib/izz-immich-web/web.db; no "no token is left" test -e /var/lib/izz-immich/telegram-token
 no "no page folder in use" test -e /opt/izz-immich/current
 yes "Immich still answers" ping_wait; is "photos after everything" "$(count)" 12; is "the backup schedule stays" "$(systemctl is-enabled izz-immich-backup.timer)" enabled
 yes "the history is kept" test -s /var/lib/izz-immich-history/history.db; no "status: not installed" web status
