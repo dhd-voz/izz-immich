@@ -6545,8 +6545,8 @@ module_web() {
 
 # ---- Phone alerts -------------------------------------------------------------
 alerts_run() { "$WEB_PYTHON" -I "$WEB_ROOT/web/collector.py" --alerts "$STATE_DIR/alerts.json" "$@"; }
-# alerts_get state|topic: one line of text; 1 when the file is damaged. The bot
-# token is never printed.
+# ntfy goes through the collector; Telegram is a bot with a menu of its own.
+# alerts_get state|topic: one line of text; 1 when the file is damaged.
 alerts_get() {
     "$WEB_PYTHON" -I -c '
 import json, sys, time
@@ -6561,10 +6561,9 @@ if not isinstance(c, dict):
 n = c.get("ntfy") if isinstance(c.get("ntfy"), dict) else {}
 if what == "topic":
     print(n.get("server", ""), n.get("topic", "")); sys.exit()
-names = [x for x, on in (("ntfy", n), ("Telegram", c.get("telegram"))) if on]
-if c.get("enabled") is not True or not names:
+if c.get("enabled") is not True or not n:
     print("đang tắt" if vi else "off"); sys.exit()
-text = ("đang bật" if vi else "on") + " (" + ", ".join(names) + ")"
+text = "đang bật" if vi else "on"
 mute = c.get("mute_until") or 0
 if mute > time.time():
     text += (", im tới " if vi else ", muted until ") + time.strftime("%d/%m %H:%M" if vi else "%Y-%m-%d %H:%M", time.localtime(mute))
@@ -6585,7 +6584,7 @@ alerts_show_topic() {
 }
 alerts_saved() {   # alerts_saved <exit code>: and show what the file says now
     local now
-    if [ "$1" -eq 0 ] && now=$(alerts_get state); then say_ok "$(t "Cảnh báo: $now" "Alerts: $now")"
+    if [ "$1" -eq 0 ] && now=$(alerts_get state); then say_ok "ntfy: $now"
     else say_bad "$(t 'Chưa lưu được. Cấu hình cũ còn nguyên.' 'Not saved. The previous settings are unchanged.')"; return 1; fi
 }
 alerts_test() {
@@ -6595,26 +6594,28 @@ alerts_test() {
 }
 
 module_alerts() {
-    need_parts web_main web_installed || return 1
+    need_parts web_main web_installed telegram_menu tele_enabled || return 1
     if ! web_installed || [ ! -f "$WEB_ROOT/web/collector.py" ]; then
         msg "$(t 'Chưa cài trang điều khiển.\n\nPhần gửi cảnh báo đi kèm trang đó. Hãy cài ở mục Trang điều khiển, rồi quay lại đây.' \
                  'The control page is not installed.\n\nAlerts are sent by a service that comes with it. Install it under Control page, then come back.')" 11 74
         return 1
     fi
-    local state c x a b note=""
+    local state c x a b tele note=""
     state=$(alerts_get state) || {
         msg "$(t "Tệp cấu hình cảnh báo bị hỏng. Công cụ không sửa tệp này:\n$STATE_DIR/alerts.json" \
                  "The alert settings file is damaged. The tool leaves it untouched:\n$STATE_DIR/alerts.json")" 10 74; return 1; }
     systemctl is-active --quiet izz-immich-collector.service 2>/dev/null \
         || note="\n⚠️  $(t 'Dịch vụ gửi cảnh báo KHÔNG chạy. Xem mục Trang điều khiển.' 'The alert service is NOT running. See Control page.')"
+    if ! tele_has_token; then tele="$(t 'chưa nối' 'not connected')"
+    elif tele_enabled; then tele="$(t 'đang bật' 'on')"; else tele="$(t 'đang tắt' 'off')"; fi
     c=$(whiptail --backtitle "$BACKTITLE" --title "$(t 'CẢNH BÁO RA ĐIỆN THOẠI' 'PHONE ALERTS')" \
-        --menu "$(t "Cảnh báo $state. Khi có lỗi, máy gửi một tin ngắn." "Alerts: $state. You get a short message when something fails.")$note" 17 78 6 \
-        "1" "📱 $(t 'Bật qua ntfy (không cần tài khoản)' 'Set up ntfy (no account needed)')" \
-        "2" "💬 $(t 'Bật qua Telegram (cần một bot)' 'Set up Telegram (needs a bot)')" \
-        "3" "🧪 $(t 'Gửi tin thử' 'Send a test message')" \
-        "4" "🔕 $(t 'Im một thời gian' 'Mute for a while')" \
-        "5" "🔎 $(t 'Xem lại chủ đề ntfy' 'Show the ntfy topic again')" \
-        "6" "⏹  $(t 'Tắt cảnh báo' 'Turn alerts off')" 3>&1 1>&2 2>&3) || return
+        --menu "$(t "Khi có lỗi, máy gửi một tin ngắn.\nntfy: $state. Telegram: $tele." "You get a short message when something fails.\nntfy: $state. Telegram: $tele.")$note" 18 78 6 \
+        "1" "📱 $(t 'Thiết lập ntfy (không cần tài khoản)' 'Set up ntfy (no account needed)')" \
+        "2" "💬 $(t 'Bot Telegram: thiết lập, hỏi tình trạng' 'Telegram bot: set up, ask for the status')" \
+        "3" "🧪 $(t 'ntfy: gửi tin thử' 'ntfy: send a test message')" \
+        "4" "🔕 $(t 'ntfy: im một thời gian' 'ntfy: mute for a while')" \
+        "5" "🔎 $(t 'ntfy: xem lại chủ đề' 'ntfy: show the topic again')" \
+        "6" "⏹  $(t 'ntfy: tắt' 'ntfy: turn off')" 3>&1 1>&2 2>&3) || return
     case "$c" in
         1) read -r a b <<< "$(alerts_get topic)"
            if [ -n "$b" ]; then
@@ -6630,23 +6631,14 @@ module_alerts() {
                ask "$(t 'Đã đăng ký chủ đề trên điện thoại chưa?\n\nChọn Yes để gửi một tin thử.' 'Has your phone subscribed to the topic?\n\nChoose Yes to send a test message.')" 10 70 && alerts_test
            fi
            pause_return ;;
-        2) a=$(whiptail --backtitle "$BACKTITLE" --passwordbox "$(t 'Trong Telegram, nhắn @BotFather, gửi /newbot, rồi chép token vào đây.\nChữ không hiện khi gõ hoặc dán:' \
-                                                                    'In Telegram, message @BotFather, send /newbot, then paste the token here.\nNothing readable is shown while you type or paste:')" 11 76 3>&1 1>&2 2>&3) || return
-           b=$(whiptail --backtitle "$BACKTITLE" --inputbox "$(t 'Nhắn cho bot của bạn một tin trước, để bot được phép trả lời.\nRồi nhập chat id của bạn (dãy số):' \
-                                                                 'Send your bot a message first, so that it is allowed to reply.\nThen enter your chat ID (a number):')" 11 76 "" 3>&1 1>&2 2>&3) || return
-           clear
-           # Through a pipe: arguments of a program are visible to every user.
-           printf '%s\n%s\n' "$a" "$b" | alerts_run --setup-telegram >/dev/null; x=$?; a=""
-           if alerts_saved "$x"; then ask "$(t 'Gửi một tin thử ngay?' 'Send a test message now?')" 8 60 && alerts_test
-           else say_info "$(t 'Xem lại token và chat id.' 'Check the token and the chat ID.')"; fi
-           pause_return ;;
+        2) telegram_menu ;;
         3) clear; alerts_test; pause_return ;;
         4) x=$(whiptail --backtitle "$BACKTITLE" --title "$(t 'IM MỘT THỜI GIAN' 'MUTE ALERTS')" --menu "$(t 'Hết giờ, cảnh báo tự chạy lại.' 'Alerts resume by themselves afterwards.')" 14 60 5 \
                "1" "$(t '1 giờ' '1 hour')" "8" "$(t '8 giờ' '8 hours')" "24" "$(t '1 ngày' '1 day')" "168" "$(t '1 tuần' '1 week')" "0" "$(t 'Bỏ im, báo lại ngay' 'Unmute now')" 3>&1 1>&2 2>&3) || return
            clear; alerts_run --mute "$x" >/dev/null; alerts_saved $?; pause_return ;;
         5) clear; alerts_show_topic; pause_return ;;
         6) clear; alerts_run --alerts-off >/dev/null; alerts_saved $?
-           say_info "$(t 'Muốn bật lại thì thiết lập lại bằng mục 1 hoặc 2.' 'To turn them on again, set them up with item 1 or 2.')"; pause_return ;;
+           say_info "$(t 'Muốn bật lại thì thiết lập lại bằng mục 1.' 'To turn it on again, set it up with item 1.')"; pause_return ;;
     esac
 }
 
@@ -8513,6 +8505,7 @@ main() {
     case "${1:-}" in
         api) shift; api_main "$@"; exit $? ;;
         web) shift; web_main "$@"; exit $? ;;
+        telegram) shift; tele_main "$@"; exit $? ;;
         --version) echo "$VERSION"; exit 0 ;;
     esac
     exec < /dev/tty

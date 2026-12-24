@@ -397,19 +397,10 @@ class Channels(Base):
         self.assertEqual(FakeApi.got[0][1]["topic"], "a" * 32)
         self.assertNotIn("a" * 32, self.log.getvalue())
 
-    def test_telegram_and_secret_not_logged(self):
-        tg = {"telegram": {"token": "123:SECRETTOKEN", "chat_id": "-100"}}
-        FakeApi.answers = [(200, '{"ok":true}'), (401, '{"ok":false}')]
-        with mock.patch.object(collector, "TELEGRAM_API", self.url):
-            self.assertTrue(collector.send_all(tg, "hi"))
-            self.assertFalse(collector.send_all(tg, "hi"))
-        self.assertEqual(FakeApi.got[0], ("/bot123:SECRETTOKEN/sendMessage", {"chat_id": "-100", "text": "hi"}))
-        self.assertNotIn("SECRETTOKEN", self.log.getvalue())
-
     def test_bad_config_sends_nothing(self):
         for cfg in ({}, {"ntfy": {"server": self.url, "topic": "short"}},
                     {"ntfy": {"server": "file:///etc", "topic": "a" * 32}},
-                    {"telegram": {"token": "x/../y", "chat_id": "1"}}, {"ntfy": "x"}):
+                    {"telegram": {"token": "1:a", "chat_id": "1"}}, {"ntfy": "x"}):
             self.assertFalse(collector.send_all(cfg, "hi"))
         self.assertEqual(FakeApi.got, [])
 
@@ -428,9 +419,6 @@ class Channels(Base):
             self.assertEqual(collector.main(argv + ["--test-alert"]), 1)
             self.assertEqual(collector.main(argv + ["--mute", "2"]), 0)
             self.assertGreater(json.load(open(self.cfg))["mute_until"], time.time() + 7000)
-            with mock.patch.object(sys, "stdin", io.StringIO("123:abc\n42\n")):
-                self.assertEqual(collector.main(argv + ["--setup-telegram"]), 0)
-            self.assertEqual(json.load(open(self.cfg))["telegram"], {"token": "123:abc", "chat_id": "42"})
             self.assertEqual(collector.main(argv + ["--alerts-off"]), 0)
             self.assertFalse(json.load(open(self.cfg))["enabled"])
             open(self.cfg, "w").write("{broken")

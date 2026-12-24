@@ -110,9 +110,33 @@ Cài Immich lần đầu cũng làm được trên trang.
 
 ## Cảnh báo ra điện thoại
 
-**Mặc định tắt.** Cần đã cài trang điều khiển. Cách dễ nhất: `sudo izz-immich`, chọn **Trang điều khiển, cảnh báo, bảo mật, cập nhật**, rồi **Cảnh báo ra điện thoại**. Ở đó có thiết lập, gửi tin thử, tạm im, tắt. Trên trang chưa xem hay bật được.
+**Mặc định tắt.** Cần đã cài trang điều khiển. Cách dễ nhất: `sudo izz-immich`, chọn **Trang điều khiển, cảnh báo, bảo mật, cập nhật**, rồi **Cảnh báo ra điện thoại**. Ở đó thiết lập ntfy, gửi tin thử, tạm im, tắt, và mở menu của bot Telegram. Trang cho xem tình trạng bot Telegram ở mục Cài đặt, nhưng không đổi được.
 
-Cũng có thể dùng lệnh. Với [ntfy](https://ntfy.sh):
+### Bot Telegram
+
+Bot báo khi có vấn đề và trả lời khi bạn hỏi. **Bot chỉ xem**, không có lệnh nào sửa, cập nhật hay khởi động lại máy.
+
+```bash
+sudo izz-immich telegram setup           # nối bot: tạo bằng @BotFather, dán token, ghép điện thoại
+sudo izz-immich telegram pair            # thêm một người, ví dụ vợ hoặc chồng
+sudo izz-immich telegram people          # ai đang được ghép; gỡ: telegram unpair N
+sudo izz-immich telegram summary 07:00   # tóm tắt mỗi ngày, off để tắt (mặc định tắt)
+sudo izz-immich telegram status          # bot có hoạt động không
+sudo izz-immich telegram test            # gửi tin thử
+sudo izz-immich telegram off             # tắt, on để bật lại, remove để gỡ và xoá token
+```
+
+Trong Telegram, bấm nút dưới tin nhắn hoặc gửi: `/tinhtrang`, `/loi`, `/saoluu`, `/odia`, `/capnhat`, `/tatthongbao 8`, `/batthongbao`, `/ngonngu`, `/trogiup`. Tên tiếng Anh (`/status`, `/issues`...) cũng dùng được. Mỗi người chọn ngôn ngữ riêng.
+
+- Tin nào có số đo cũng ghi giờ đo. Số đo cũ quá 3 phút hoặc không đọc được thì bot nói KHÔNG RÕ.
+- Chọn thêm loại thông báo: `telegram notify backup|security|jobs on|off`.
+- Chỉ người đã ghép bằng mã dùng một lần mới được trả lời, và chỉ trong chat riêng. Người lạ và nhóm không nhận được gì.
+- Tin nhắn đi qua và được lưu trên máy chủ của Telegram, không mã hoá đầu cuối. Tin không có ảnh, tên tệp, email, IP, mật khẩu, đường dẫn hay nhật ký. Nếu trang mở qua Tailscale, tin có địa chỉ Tailscale của trang.
+- Bot chỉ nối ra ngoài, không mở cổng, chạy bằng người dùng riêng không có quyền quản trị.
+
+### ntfy
+
+Dùng [ntfy](https://ntfy.sh):
 
 ```bash
 sudo python3 -I /opt/izz-immich/web/collector.py --setup-ntfy
@@ -121,20 +145,14 @@ sudo python3 -I /opt/izz-immich/web/collector.py --test-alert
 
 Lệnh đầu in ra tên chủ đề, bạn đăng ký chủ đề đó trong ứng dụng ntfy. Ai biết tên chủ đề đều đọc được tin, nên giữ kín. Có thể đưa địa chỉ máy chủ ntfy riêng sau `--setup-ntfy`.
 
-Dùng Telegram: chạy lệnh dưới, rồi dán token của bot, Enter, dán chat id, Enter.
-
-```bash
-sudo python3 -I /opt/izz-immich/web/collector.py --setup-telegram
-```
-
-Tạm im hoặc tắt:
+Tạm im hoặc tắt ntfy:
 
 ```bash
 sudo python3 -I /opt/izz-immich/web/collector.py --mute 8      # im 8 giờ, 0 để bỏ im
 sudo python3 -I /opt/izz-immich/web/collector.py --alerts-off
 ```
 
-Tin nhắn là câu cố định kèm mã lỗi, không có tên máy, địa chỉ hay đường dẫn. Một lỗi phải thấy 3 lần đo liên tiếp mới báo, còn lỗi thì nhắc lại mỗi ngày, hết thì báo đã ổn. Máy chủ tắt hẳn thì không có gì gửi tin cho bạn.
+Tin ntfy là câu cố định kèm mã lỗi, không có tên máy, địa chỉ hay đường dẫn. Với cả hai cách, một lỗi phải thấy 3 lần đo liên tiếp mới báo, còn lỗi thì nhắc lại mỗi ngày, hết thì báo đã ổn. Máy chủ tắt hẳn thì không có gì gửi tin cho bạn.
 
 ## Sao lưu
 
@@ -204,8 +222,8 @@ Thấy dấu hiệu đáng ngờ thì công cụ từ chối cài trang điều 
 
 - Một số phần mới được thử bằng bộ thử tự động và máy ảo, chưa thử trên máy thật. Hãy xem là bản mới và giữ sao lưu.
 - Chưa tự cập nhật được (chưa có khoá ký).
-- Cảnh báo thiết lập trong menu hoặc bằng lệnh. Trang chưa cho biết cảnh báo đang bật hay tắt.
-- Tin cảnh báo gửi ra điện thoại viết bằng cả hai ngôn ngữ.
+- Cảnh báo thiết lập trong menu hoặc bằng lệnh. Trang chưa cho biết ntfy đang bật hay tắt.
+- Tin ntfy viết bằng cả hai ngôn ngữ.
 - Không khôi phục được từ trang điều khiển.
 - Mỗi lúc trang chỉ chạy một việc.
 - Immich v4 còn thử nghiệm.

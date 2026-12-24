@@ -26,7 +26,7 @@ UMask=0077
 #   It writes to /run/izz-immich, /var/lib/izz-immich, /var/lib/izz-immich-history
 #   and /var/log/izz-immich.log.
 # - Network and sockets: docker, tailscale, checking for versions, and HTTPS to
-#   ntfy or Telegram for alerts.
+#   ntfy for alerts (Telegram: izz-immich-telegram.service).
 # - Devices: nvidia-smi, /dev/dri, disk health.
 # Only what measuring can never need is taken away:
 NoNewPrivileges=yes

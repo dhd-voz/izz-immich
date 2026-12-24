@@ -10,7 +10,8 @@
 - Nút sửa lỗi trên trang, có xem trước thay đổi và đo lại sau khi làm.
 - Cài Immich, cập nhật Immich và thiết lập sao lưu làm được trên trang.
 - Sao lưu 2.0: giữ bản cũ của tệp bị thay đổi, dừng dọn khi thấy bất thường, kiểm mã băm, khôi phục thử hằng tháng, chép ra ổ rút khỏi máy.
-- Cảnh báo ra điện thoại qua ntfy hoặc Telegram. Mặc định tắt, thiết lập trong menu hoặc bằng lệnh.
+- Bot Telegram: báo khi có vấn đề và trả lời khi hỏi tình trạng, sao lưu, ổ đĩa, bản cập nhật. Chỉ xem, tiếng Việt và tiếng Anh, ghép từng người bằng mã dùng một lần: `sudo izz-immich telegram setup`.
+- Cảnh báo ra điện thoại qua ntfy. Mặc định tắt, thiết lập trong menu hoặc bằng lệnh.
 - Menu terminal có thêm: trang điều khiển, cảnh báo, kiểm tra dấu hiệu bất thường và lưu mốc so sánh, cập nhật công cụ, kiểm tra bản sao lưu, khôi phục thử, chép bản rút khỏi máy. Màn hình chính báo tệp hỏng, khôi phục thử không đạt và thay đổi bất thường.
 - Ngôn ngữ ban đầu theo ngôn ngữ của người dùng. Khi chọn tiếng Anh thì công cụ và khối lệnh kết nối không còn lẫn tiếng Việt.
 - Kiểm tra dấu hiệu bất thường và bản vá còn chờ. Không thấy gì không có nghĩa là máy sạch.
@@ -37,7 +38,8 @@
 - Fix buttons on the page, showing the changes first and measuring afterwards.
 - Installing Immich, updating it and setting up backup can be done from the page.
 - Backup 2.0: old copies of changed files are kept, cleanup stops on unusual changes, hash checks, a monthly restore test, a copy to an unplugged disk.
-- Phone alerts through ntfy or Telegram. Off by default, set up in the menu or by command.
+- A Telegram bot: tells you about problems and answers questions about status, backups, disk space and updates. It only looks, speaks English and Vietnamese, and each person is paired with a one-time code: `sudo izz-immich telegram setup`.
+- Phone alerts through ntfy. Off by default, set up in the menu or by command.
 - New in the terminal menu: control page, alerts, check for unusual signs with a saved baseline, tool update, backup check, restore test, offline copy. The main screen shows damaged files, a failed restore test and unusual changes.
 - The first language follows the one of the user. In English, the tool and the connect blocks no longer mix in Vietnamese.
 - A check for unusual signs and waiting updates. Finding nothing does not mean the machine is clean.

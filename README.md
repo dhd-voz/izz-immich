@@ -110,9 +110,33 @@ The first installation of Immich can also be done from the page.
 
 ## Phone alerts
 
-**Off by default.** They need the control page installed. The easiest way: `sudo izz-immich`, choose **Control page, alerts, security, tool update**, then **Phone alerts**. There you set them up, send a test, mute them or turn them off. The page cannot show or change them yet.
+**Off by default.** They need the control page installed. The easiest way: `sudo izz-immich`, choose **Control page, alerts, security, tool update**, then **Phone alerts**. There you set up ntfy, send a test, mute it or turn it off, and open the menu of the Telegram bot. The page shows the state of the Telegram bot under Settings; it cannot change either.
 
-Commands work too. With [ntfy](https://ntfy.sh):
+### Telegram bot
+
+The bot tells you about problems and answers your questions. **It only looks**: no command repairs, updates or restarts anything.
+
+```bash
+sudo izz-immich telegram setup           # connect a bot: create it with @BotFather, paste the token, pair your phone
+sudo izz-immich telegram pair            # add a person, for example your partner
+sudo izz-immich telegram people          # who is paired; to remove someone: telegram unpair N
+sudo izz-immich telegram summary 07:00   # daily summary, off to stop it (off by default)
+sudo izz-immich telegram status          # does the bot work
+sudo izz-immich telegram test            # send a test message
+sudo izz-immich telegram off             # stop it; on starts it again, remove deletes it and its token
+```
+
+In Telegram, use the buttons under each message or send `/status`, `/issues`, `/backup`, `/disk`, `/updates`, `/mute 8`, `/unmute`, `/language` or `/help`. Each person has their own language, English or Vietnamese.
+
+- Every message with measurements says when they were taken. If they are more than 3 minutes old or cannot be read, the bot says UNKNOWN.
+- Choose more notifications with `telegram notify backup|security|jobs on|off`.
+- Only people paired with a one-time code get answers, and only in a private chat. Strangers and groups get nothing.
+- Messages pass through Telegram and are stored on its servers, without end-to-end encryption. They never contain photos, file names, e-mail addresses, IP addresses, passwords, paths or logs. If the page is published through Tailscale, they contain its Tailscale address.
+- The bot only connects outwards, opens no port, and runs as its own user without administrator rights.
+
+### ntfy
+
+With [ntfy](https://ntfy.sh):
 
 ```bash
 sudo python3 -I /opt/izz-immich/web/collector.py --setup-ntfy
@@ -121,20 +145,14 @@ sudo python3 -I /opt/izz-immich/web/collector.py --test-alert
 
 The first command prints a topic name; subscribe to it in the ntfy app. Anyone who knows the topic can read the messages, so keep it private. Your own ntfy server address can follow `--setup-ntfy`.
 
-With Telegram: run this, then paste the bot token, Enter, the chat id, Enter.
-
-```bash
-sudo python3 -I /opt/izz-immich/web/collector.py --setup-telegram
-```
-
-Silence or turn off:
+Silence or turn off ntfy:
 
 ```bash
 sudo python3 -I /opt/izz-immich/web/collector.py --mute 8      # quiet for 8 hours, 0 to unmute
 sudo python3 -I /opt/izz-immich/web/collector.py --alerts-off
 ```
 
-A message is a fixed sentence with a problem code, with no host names, addresses or paths. A problem must be seen in 3 measurements in a row; it is repeated daily while it lasts, and a recovery is reported. A server that is switched off sends nothing.
+An ntfy message is a fixed sentence with a problem code, with no host names, addresses or paths. Either way, a problem must be seen in 3 measurements in a row; it is repeated daily while it lasts, and a recovery is reported. A server that is switched off sends nothing.
 
 ## Backup
 
@@ -204,8 +222,8 @@ With suspicious signs the control page is not installed.
 
 - Some parts have only been tried with automated tests and virtual machines, not on real hardware. Treat this as a new release and keep backups.
 - No self-update yet (no signing key).
-- Alerts are set up in the menu or by command. The page does not say whether they are on.
-- Alert messages on the phone are written in both languages.
+- Alerts are set up in the menu or by command. The page does not say whether ntfy is on.
+- ntfy messages are written in both languages.
 - No restore from the control page.
 - The page runs one job at a time.
 - Immich v4 is experimental.

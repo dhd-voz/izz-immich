@@ -9,14 +9,14 @@ const answered = e => !!(e && e.text) && !/NETWORK|OFFLINE|TIMEOUT|LOST/.test(e.
 const refuse = r => { const x = r && r.error ? r : r && r.plan && r.plan.error ? r.plan : null; if (x) throw Object.assign(new Error(x.error), { code: x.error, text: x.message }); return r; };
 function explain(e, running) {
   if (!answered(e)) return running
-    ? [t('Không rõ việc đã bắt đầu chưa', 'It is not clear whether this started'), t('Mất kết nối đúng lúc gửi. Đừng bấm lại ngay. Khi nối lại được, trang sẽ hiện việc đang chạy nếu có.', 'The connection was lost while sending. Do not press again yet. Once reconnected, this page shows the job if it is running.')]
-    : [t('Chưa nối được tới máy chủ', 'The server cannot be reached'), t('Chưa có gì thay đổi. Kiểm tra máy chủ đang bật và đường kết nối còn mở, rồi thử lại.', 'Nothing was changed. Check that the server is on and the connection is open, then try again.')];
-  return [t('Chưa bắt đầu được', 'Not started'), T(e.text) + ' ' + t('Chưa có gì thay đổi trên máy.', 'Nothing was changed on the server.')];
+    ? [t('Không rõ việc đã bắt đầu chưa', 'Not sure if this started'), t('Mất kết nối đúng lúc gửi. Đừng bấm lại ngay. Khi nối lại được, trang sẽ hiện việc đang chạy nếu có.', 'The connection dropped while sending. Don\'t press it again yet. Once you\'re reconnected, any running job will show up here.')]
+    : [t('Chưa nối được tới máy chủ', 'Can\'t reach the server'), t('Chưa có gì thay đổi. Kiểm tra máy chủ đang bật và đường kết nối còn mở, rồi thử lại.', 'Nothing was changed. Make sure the server is on and you\'re connected, then try again.')];
+  return [t('Chưa bắt đầu được', 'Couldn\'t start'), T(e.text) + ' ' + t('Chưa có gì thay đổi trên máy.', 'Nothing was changed on the server.')];
 }
 function showError(e, running) {
   const [title, text] = explain(e, running), busy = App.busy();
   P = null;
-  App.dialog({ title, body: `<p>${esc(text)}</p>${S.tech && e && e.code ? `<p class="small dim">${esc(e.code)}</p>` : ''}`, actions: busy ? [{ label: t('Xem việc đang chạy', 'See the running job'), a: 'job-open' }] : [] });
+  App.dialog({ title, body: `<p>${esc(text)}</p>${S.tech && e && e.code ? `<p class="small dim">${esc(e.code)}</p>` : ''}`, actions: busy ? [{ label: t('Xem việc đang chạy', 'View progress'), a: 'job-open' }] : [] });
   if (!answered(e) && running) Promise.resolve(App.data.refresh()).catch(() => { /* the page already says that the connection is lost */ });
 }
 
@@ -48,10 +48,10 @@ function confirm(note) {
   App.dialog({
     title: T(plan.title), close: false,
     body: `<div class="plan">${note ? `<p class="plan-note" role="alert">${esc(note)}</p>` : ''}${plan.minutes ? `<p class="dim">${t(`Mất khoảng ${App.num(plan.minutes)} phút.`, `Takes about ${App.num(plan.minutes)} min.`)}</p>` : ''}
-${ch.length ? `<h3>${t('Máy sẽ làm', 'The server will')}</h3><ol>${ch.map(x => `<li>${esc(T(x))}</li>`).join('')}</ol>` : ''}
+${ch.length ? `<h3>${t('Máy sẽ làm', 'What will happen')}</h3><ol>${ch.map(x => `<li>${esc(T(x))}</li>`).join('')}</ol>` : ''}
 ${wa.length ? `<h3>${t('Cần biết', 'Good to know')}</h3><ul class="${high ? 'hot' : ''}">${wa.map(x => `<li>${esc(T(x))}</li>`).join('')}</ul>` : ''}
 ${safe && !said ? `<h3>${t('Không động tới', 'Not touched')}</h3><p>${safe}</p>` : ''}
-${high ? `<label class="plan-read"><input type="checkbox" id="plan-read" aria-describedby="plan-err"><span>${t('Tôi đã đọc các điều trên', 'I have read the points above')}</span></label>
+${high ? `<label class="plan-read"><input type="checkbox" id="plan-read" aria-describedby="plan-err"><span>${t('Tôi đã đọc các điều trên', 'I\'ve read the points above')}</span></label>
 <label class="field" for="plan-pin"><span>${t('Mã PIN 6 số', '6-digit PIN')}</span><input id="plan-pin" class="pin" type="password" inputmode="numeric" autocomplete="off" maxlength="6" aria-describedby="plan-err"></label>` : ''}
 <p id="plan-err" class="plan-err" role="alert"></p></div>`,
     actions: [{ id: 'plan-go', a: 'plan-go', label: T(plan.title), kind: i ? 'fix' : '' }, { a: 'close-dialog', label: t('Để sau', 'Not now'), kind: 'line' }],
@@ -63,9 +63,9 @@ App.on('plan-go', async () => {
   if (!P || P.sending) return;
   let pin = '';
   if (P.plan.risk === 'high') {
-    if (!$('#plan-read').checked) return complain(t('Đánh dấu ô đã đọc rồi bấm lại.', 'Tick the box first, then press again.'), '#plan-read');
+    if (!$('#plan-read').checked) return complain(t('Đánh dấu ô đã đọc rồi bấm lại.', 'Tick the box above first.'), '#plan-read');
     pin = $('#plan-pin').value;
-    if (!/^\d{6}$/.test(pin)) return complain(t('Mã PIN gồm đúng 6 số.', 'The PIN has exactly 6 digits.'), '#plan-pin');
+    if (!/^\d{6}$/.test(pin)) return complain(t('Mã PIN gồm đúng 6 số.', 'The PIN must be 6 digits.'), '#plan-pin');
   }
   const b = $('#plan-go'), p = P; b.setAttribute('aria-busy', 'true'); complain('');
   try {
@@ -85,30 +85,30 @@ App.on('plan-go', async () => {
 /* A new plan is used in silence only if it says exactly what the person has read. */
 async function renew(p) {
   const n = await getPlan(p.action, p.args), ok = same(n.plan, p.plan); if (P !== p) return false; P = n;
-  if (!ok) confirm(t('Việc sẽ làm đã thay đổi từ lúc bạn mở. Hãy đọc lại.', 'What will be done has changed since you opened this. Please read it again.'));
+  if (!ok) confirm(t('Việc sẽ làm đã thay đổi từ lúc bạn mở. Hãy đọc lại.', 'The plan has changed since you opened this. Please read it again.'));
   return ok;
 }
 async function send(pin) {
   P.sending = true;
   const r = refuse(await App.data.run(P.id, pin)); P = null; App.closeDialog();
   if (S.view === 'home') { S.sel = null; S.open = '@job'; } else S.open = null;
-  if (!S.job || (r && r.job_id && S.job.job.id !== r.job_id)) await Promise.resolve(App.data.refresh()).catch(() => App.toast(t('Đã bắt đầu, đang chờ tiến trình.', 'Started, waiting for progress.')));
-  App.focusNext('job-h'); App.render(); const p = $('#page'); p.scrollTop = 0; if (S.view !== 'home') scrollTo(0, 0);
+  if (!S.job || (r && r.job_id && S.job.job.id !== r.job_id)) await Promise.resolve(App.data.refresh()).catch(() => App.toast(t('Đã bắt đầu, đang chờ tiến trình.', 'Started. Waiting for progress.')));
+  App.focusNext('job-h'); App.render(); const p = $('#page'); p.scrollTop = 0; scrollTo(0, 0);
 }
 
 /* Without a PIN nothing risky can run. It is set at the terminal of the server, never here. */
 function askNewPin() {
   App.dialog({ title: t('Đặt mã PIN trước', 'Set a PIN first'), close: false,
-    body: `<div class="plan"><p>${t('Việc khó quay lại cần mã PIN 6 số, để người khác cầm máy của bạn không bấm nhầm. Đặt mã trên máy chủ bằng lệnh này:', 'Steps that are hard to undo need a 6-digit PIN, so nobody else holding your device can start them. Set it on the server with this command:')}</p>${App.kit.cmd('sudo izz-immich web pin-reset')}</div>`,
-    actions: [{ id: 'pin-check', a: 'pin-check-plan', label: t('Tôi đã đặt xong', 'I have set it') }, { a: 'close-dialog', label: t('Để sau', 'Not now'), kind: 'line' }] });
+    body: `<div class="plan"><p>${t('Việc khó quay lại cần mã PIN 6 số, để người khác cầm máy của bạn không bấm nhầm. Đặt mã trên máy chủ bằng lệnh này:', 'Anything that\'s hard to undo needs a 6-digit PIN, so nobody can start it by accident from your device. Set the PIN on the server with this command:')}</p>${App.kit.cmd('sudo izz-immich web pin-reset')}</div>`,
+    actions: [{ id: 'pin-check', a: 'pin-check-plan', label: t('Tôi đã đặt xong', 'Done, I\'ve set it') }, { a: 'close-dialog', label: t('Để sau', 'Not now'), kind: 'line' }] });
 }
 App.on('pin-check-plan', async () => { if (await App.kit.pinCheck() && P) confirm(); });
 document.addEventListener('keydown', ev => { const go = { 'plan-pin': 'plan-go' }[ev.target.id]; if (ev.key === 'Enter' && go) { ev.preventDefault(); App.actions[go](); } });
 
 /* ---------- the job on screen ---------- */
 const WORD = {
-  running: () => t('Đang chạy', 'Running'), succeeded: () => t('Đã xác minh', 'Verified'), verify_failed: () => t('Đã làm, chưa đạt khi đo lại', 'Done, but the check did not pass'),
-  failed: () => t('Không xong', 'Not completed'), interrupted: () => t('Bị ngắt giữa chừng', 'Interrupted'), needs_reboot: () => t('Chờ khởi động lại máy', 'Waiting for a restart'),
+  running: () => t('Đang chạy', 'Running'), succeeded: () => t('Đã xác minh', 'Done and verified'), verify_failed: () => t('Đã làm, chưa đạt khi đo lại', 'Done, but the problem is still there'),
+  failed: () => t('Không xong', 'Failed'), interrupted: () => t('Bị ngắt giữa chừng', 'Interrupted'), needs_reboot: () => t('Chờ khởi động lại máy', 'Restart needed'),
 };
 const word = s => (Object.hasOwn(WORD, s) ? WORD[s]() : t('Không rõ kết quả', 'Result unknown'));
 const live = () => (S.job && S.job.job && !(S.job.job.state !== 'running' && App.store.get('seen-job') === S.job.job.id) ? S.job : null);
@@ -124,10 +124,10 @@ function amount(p) {
 const safeUrl = u => { try { const x = new URL(u); return x.protocol === 'https:' ? x.href : null; } catch { return null; } };
 
 const HINT = {
-  'backup.mount': () => t('Kiểm tra dây và nguồn của ổ, đổi cổng USB, chờ khoảng 10 giây rồi thử lại.', 'Check the cable and power of the disk, use another USB port, wait about 10 seconds, then try again.'),
-  'backup.run': () => t('Kiểm tra ổ sao lưu còn cắm và còn chỗ trống, rồi thử lại.', 'Check that the backup disk is connected and has room, then try again.'),
-  'disk.clean': () => t('Nếu vẫn thiếu chỗ, chuyển bớt tệp không thuộc Immich sang ổ khác. Đừng xoá tệp trong thư mục của Immich.', 'If there is still too little room, move files that do not belong to Immich to another disk. Do not delete anything in the Immich folder.'),
-  'tailscale.up': () => t('Liên kết đăng nhập chỉ dùng được một lúc. Thử lại để lấy liên kết mới.', 'The sign-in link only works for a while. Try again to get a new one.'),
+  'backup.mount': () => t('Kiểm tra dây và nguồn của ổ, đổi cổng USB, chờ khoảng 10 giây rồi thử lại.', 'Check the disk\'s cable and power, try another USB port, wait 10 seconds, then try again.'),
+  'backup.run': () => t('Kiểm tra ổ sao lưu còn cắm và còn chỗ trống, rồi thử lại.', 'Make sure the backup disk is connected and has free space, then try again.'),
+  'disk.clean': () => t('Nếu vẫn thiếu chỗ, chuyển bớt tệp không thuộc Immich sang ổ khác. Đừng xoá tệp trong thư mục của Immich.', 'If space is still low, move files that aren\'t part of Immich to another disk. Don\'t delete anything in the Immich folder.'),
+  'tailscale.up': () => t('Liên kết đăng nhập chỉ dùng được một lúc. Thử lại để lấy liên kết mới.', 'Sign-in links expire quickly. Try again to get a new one.'),
 };
 function outcome(j) {
   const st = j.job.state, r = j.result, again = (label, kind = '') => App.startBtn({ id: 'job-retry', act: j.job.action, args: j.job.args, label, kind });
@@ -137,15 +137,15 @@ function outcome(j) {
     const n = App.problems().find(i => i.action || i.guide);
     acts = n ? `<button type="button" class="btn" id="job-next" data-a="job-next:${esc(n.code)}">${t('Tiếp theo: ', 'Next: ')}${esc(T(n.title))}</button>${close('line')}` : close('');
   } else if (st === 'needs_reboot') {
-    text = `<p>${t('Lưu mọi việc đang làm trên máy chủ rồi chạy lệnh dưới. Trang này nối lại khi máy bật xong, sau đó bấm Làm tiếp.', 'Save any work on the server, then run the command below. This page reconnects once the server is back; then press Continue.')}</p>${App.cmd('sudo reboot', 'job-copy')}`;
+    text = `<p>${t('Lưu mọi việc đang làm trên máy chủ rồi chạy lệnh dưới. Trang này nối lại khi máy bật xong, sau đó bấm Làm tiếp.', 'Save any open work on the server, then run the command below. This page reconnects when the server is back. Then press Continue.')}</p>${App.cmd('sudo reboot', 'job-copy')}`;
     acts = again(t('Làm tiếp', 'Continue')) + close('line', t('Đóng', 'Close'));
   } else if (j.noReturn && j.job.action === 'immich.update') {
-    text = `<p>${t('Database có thể đã chuyển sang bản mới. <b>Đừng đổi về bản cũ.</b> Hãy sửa trên bản mới ở Tổng quan, hoặc chạy lệnh dưới và chọn Sửa lỗi.', 'The database may already be converted. <b>Do not switch the version back.</b> Repair the new version on the overview, or run the command below and choose Repair.')}</p>${App.cmd('sudo izz-immich', 'job-copy')}`;
+    text = `<p>${t('Database có thể đã chuyển sang bản mới. <b>Đừng đổi về bản cũ.</b> Hãy sửa trên bản mới, hoặc chạy lệnh dưới và chọn Sửa lỗi.', 'The database may already have been converted. <b>Don\'t go back to the old version.</b> Repair the new one, or run the command below and choose Repair.')}</p>${App.cmd('sudo izz-immich', 'job-copy')}`;
     const n = App.problems()[0];
-    acts = (n ? `<button type="button" class="btn fix" id="job-next" data-a="job-next:${esc(n.code)}">${t('Xem cách sửa', 'See the fix')}</button>` : `<button type="button" class="btn" data-a="refresh" id="job-again">${t('Đo lại', 'Measure again')}</button>`) + close('line', t('Đóng', 'Close'));
+    acts = (n ? `<button type="button" class="btn fix" id="job-next" data-a="job-next:${esc(n.code)}">${t('Xem cách sửa', 'See the fix')}</button>` : `<button type="button" class="btn" data-a="refresh" id="job-again">${t('Đo lại', 'Check again')}</button>`) + close('line', t('Đóng', 'Close'));
   } else {
-    if (st === 'interrupted') text = `<p>${t('Máy chủ hoặc trang điều khiển đã khởi động lại giữa chừng. Việc này không tự chạy lại.', 'The server or this control panel restarted midway. The job does not restart by itself.')}</p>`;
-    else if (!r) text = `<p>${t('Không có kết quả đo lại, nên không coi là đã xong.', 'There is no measured result, so this does not count as done.')}</p>`;
+    if (st === 'interrupted') text = `<p>${t('Máy chủ hoặc trang điều khiển đã khởi động lại giữa chừng. Việc này không tự chạy lại.', 'The server or this control panel restarted partway through. The job won\'t resume on its own.')}</p>`;
+    else if (!r) text = `<p>${t('Không có kết quả đo lại, nên không coi là đã xong.', 'The result couldn\'t be checked, so this doesn\'t count as done.')}</p>`;
     const h = Object.hasOwn(HINT, j.job.action) && !(r && T(r.detail)) ? HINT[j.job.action]() : ''; if (h) text += `<p>${h}</p>`;
     acts = again(t('Thử lại', 'Try again')) + close('line', t('Đóng', 'Close'));
   }
@@ -157,32 +157,31 @@ App.panelJob = () => {
   const st = j.job.state, run = st === 'running', n = j.steps.length, k = at(j), cur = j.steps[k], good = st === 'succeeded', link = run && j.links[j.links.length - 1], href = link && safeUrl(link.url);
   const steps = j.steps.map((s, i) => {
     const state = s.state === 'run' && !run ? 'cut' : s.state;              // a job that ended has no running step
-    const w = { ok: t('đã đạt', 'passed'), run: t('đang chạy', 'running'), fail: t('không đạt', 'failed'), cut: t('dừng ở đây', 'stopped here') }[state] || t('chưa tới', 'to do');
-    const nr = j.noReturn === s.id ? `<li class="nr">${run ? t('Từ đây không dừng được. Đừng tắt máy, đừng rút điện.', 'From here it cannot be stopped. Do not switch off or unplug the server.') : t('Từ bước này không quay lại được, chỉ có thể sửa tiếp.', 'From this step there is no way back, only forward.')}</li>` : '';
-    return `${nr}<li class="is-${state}" ${state === 'run' ? 'aria-current="step"' : ''}>${ic({ ok: 'check', run: 'spin', fail: 'close', cut: 'close' }[state] || 'wait', 20, state === 'run' ? 'turn' : '')}<div><b>${esc(T(s.title))}</b><span class="sr">, ${w}</span>${T(s.check) ? `<span>${{ ok: t('Đạt: ', 'Passed: '), fail: t('Không đạt: ', 'Failed: '), cut: t('Chưa kiểm: ', 'Not checked: ') }[state] || t('Sẽ kiểm: ', 'Will check: ')}${esc(T(s.check))}</span>` : ''}</div>${state === 'run' ? '<span class="amt" data-amt></span>' : ''}</li>`;
+    const w = { ok: t('đã đạt', 'done'), run: t('đang chạy', 'running'), fail: t('không đạt', 'failed'), cut: t('dừng ở đây', 'stopped here') }[state] || t('chưa tới', 'not started');
+    const nr = j.noReturn === s.id ? `<li class="nr">${run ? t('Từ đây không dừng được. Đừng tắt máy, đừng rút điện.', 'This can\'t be stopped from here on. Don\'t turn off or unplug the server.') : t('Từ bước này không quay lại được, chỉ có thể sửa tiếp.', 'There\'s no going back from this step.')}</li>` : '';
+    return `${nr}<li class="is-${state}" ${state === 'run' ? 'aria-current="step"' : ''}>${ic({ ok: 'check', run: 'spin', fail: 'close', cut: 'close' }[state] || 'wait', 20, state === 'run' ? 'turn' : '')}<div><b>${esc(T(s.title))}</b><span class="sr">, ${w}</span>${T(s.check) ? `<span>${{ ok: t('Đạt: ', 'Checked: '), fail: t('Không đạt: ', 'Failed: '), cut: t('Chưa kiểm: ', 'Not checked: ') }[state] || t('Sẽ kiểm: ', 'To check: ')}${esc(T(s.check))}</span>` : ''}</div>${state === 'run' ? '<span class="amt" data-amt></span>' : ''}</li>`;
   }).join('');
   return `<section class="job" id="job" data-state="${esc(st)}" aria-labelledby="job-h"><div class="job-now"><p class="job-w">${run ? '' : ic(good ? 'check' : 'alert', 20)}<span>${word(st)}</span>${run ? '<span class="el" data-el></span>' : ''}</p>
 <h2 id="job-h" tabindex="-1">${esc(T(!run && j.result && T(j.result.title) ? j.result.title : j.job.title))}</h2>
 ${n ? `<div class="segs" aria-hidden="true">${j.steps.map(s => `<i class="is-${s.state}${j.noReturn === s.id ? ' cutline' : ''}"><u ${s.state === 'run' ? 'data-fill' : ''}></u></i>`).join('')}</div>` : ''}
 ${run ? `<p class="job-at">${cur ? `${t(`Bước ${k + 1} trên ${n}: `, `Step ${k + 1} of ${n}: `)}${esc(T(cur.title))}` : t('Đang bắt đầu', 'Starting')}</p>` : ''}</div>
-${run && S.offline ? `<p class="job-off" role="alert">${t('Mất kết nối. Việc này chạy trên máy chủ, không phụ thuộc trang này. Trang đang nối lại.', 'Connection lost. The job runs on the server and does not depend on this page. Reconnecting.')}</p>` : ''}
-${link ? `<div class="job-link"><p>${t('Mở liên kết, đăng nhập, rồi quay lại đây. Trang tự biết khi xong.', 'Open the link, sign in, then come back. This page notices when it is done.')}</p>${href ? `<a class="btn" id="job-url" href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(T(link.title))}${ic('open', 18)}</a><p class="small dim">${esc(new URL(href).host)}</p>` : `<p class="small dim">${esc(link.url)}</p>`}</div>` : ''}
+${run && S.offline ? `<p class="job-off" role="alert">${t('Mất kết nối. Việc này chạy trên máy chủ, không phụ thuộc trang này. Trang đang nối lại.', 'Connection lost. The job is still running on the server. Reconnecting.')}</p>` : ''}
+${link ? `<div class="job-link"><p>${t('Mở liên kết, đăng nhập, rồi quay lại đây. Trang tự biết khi xong.', 'Open the link, sign in, then come back here. This page updates by itself.')}</p>${href ? `<a class="btn" id="job-url" href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(T(link.title))}${ic('open', 18)}</a><p class="small dim">${esc(new URL(href).host)}</p>` : `<p class="small dim">${esc(link.url)}</p>`}</div>` : ''}
 ${run ? '' : `<div class="job-out">${outcome(j)}</div>`}
-<ol class="steps">${steps}</ol>${run ? `<p class="small dim">${t('Có thể đóng trang này. Việc vẫn chạy trên máy chủ, mở lại sẽ thấy tiếp.', 'You can close this page. The job keeps running on the server and will be here when you return.')}</p>` : ''}
+<ol class="steps">${steps}</ol>${run ? `<p class="small dim">${t('Có thể đóng trang này. Việc vẫn chạy trên máy chủ, mở lại sẽ thấy tiếp.', 'You can close this page. The job keeps running on the server.')}</p>` : ''}
 ${S.tech ? `<h3>${t('Nhật ký', 'Log')}</h3><pre id="job-log" tabindex="0"></pre>` : ''}</section>`;
 };
 
 /* ---------- a bar that keeps the running step in view wherever the panel is not ---------- */
 document.body.insertAdjacentHTML('beforeend', '<div id="jobdock"></div>');
-const narrow = matchMedia('(max-width:1099.98px)'), SHOWS = ['home', 'backup', 'update'];
+const SHOWS = ['home', 'backup', 'update'];
 App.region('jobdock', () => {
   const j = live(), guest = document.documentElement.dataset.guest;
   if (!j || S.view === 'setup' || S.view === 'pair' || (S.view === 'home' && guest) || (S.session && S.session.paired === false)) return '';
-  const inPage = SHOWS.includes(S.view) && !(S.open && S.open !== '@job'), st = j.job.state, k = at(j), cur = j.steps[k];
-  if (inPage && (!narrow.matches || S.open === '@job' || st !== 'running')) return '';
+  const inPage = SHOWS.includes(S.view) && !(S.open && S.open !== '@job') && !(S.view === 'home' && S.sel), st = j.job.state, k = at(j), cur = j.steps[k];
+  if (inPage) return '';
   return `<button type="button" id="dock-b" data-a="job-open" data-state="${esc(st)}">${ic(st === 'running' ? 'spin' : st === 'succeeded' ? 'check' : 'alert', 22, st === 'running' ? 'turn' : '')}<span><b>${esc(T(st === 'running' && cur ? cur.title : j.job.title))}</b><span>${st === 'running' ? (cur ? t(`Bước ${k + 1} trên ${j.steps.length}`, `Step ${k + 1} of ${j.steps.length}`) : t('Đang bắt đầu', 'Starting')) + ' <span data-amt></span>' : word(st)}</span></span>${ic('right', 18)}</button>`;
 });
-narrow.addEventListener('change', () => App.render());
 
 App.on('job-open', () => {
   App.closeDialog();
@@ -206,7 +205,7 @@ App.onRender(() => {
     const now = S.status && S.status.measured_at && S.age != null ? S.status.measured_at + S.age : Date.now() / 1000, s = Math.max(0, Math.floor(now - j.job.started_at));      // the clock of the server, not of this device
     put(e, j.job.started_at ? (s >= 3600 ? Math.floor(s / 3600) + ':' : '') + String(Math.floor(s / 60) % 60).padStart(s >= 3600 ? 2 : 1, '0') + ':' + String(s % 60).padStart(2, '0') : '');
   }
-  const l = $('#job-log'); if (l) { const v = j.log.slice(-80).join('\n') || t('Chưa có dòng nào.', 'No lines yet.'); if (l.textContent !== v) { const end = l.scrollHeight - l.scrollTop - l.clientHeight < 30; l.textContent = v; if (end) l.scrollTop = l.scrollHeight; } }
+  const l = $('#job-log'); if (l) { const v = j.log.slice(-80).join('\n') || t('Chưa có dòng nào.', 'Nothing yet.'); if (l.textContent !== v) { const end = l.scrollHeight - l.scrollTop - l.clientHeight < 30; l.textContent = v; if (end) l.scrollTop = l.scrollHeight; } }
   const key = j.job.id + j.job.state + (cur ? cur.id : '');
   if (key !== said) { said = key; App.say(j.job.state === 'running' ? (cur ? T(cur.title) : '') : word(j.job.state) + '. ' + T((j.result && j.result.title) || j.job.title)); }
 });

@@ -117,8 +117,8 @@ class H(http.server.BaseHTTPRequestHandler):
 http.server.ThreadingHTTPServer(("0.0.0.0" if MODE == "lan" else "127.0.0.1", int(os.environ.get("IZZ_WEB_PORT", $P17))), H).serve_forever()
 X
     echo 'X = 1' > "$d/web/extra.py"
-    for f in helper collector job_runner history; do echo "print('$f')" > "$d/web/$f.py"; done
-    for f in web helper collector job@ plan@; do printf '[Unit]\nDescription=%s %s\n' "$f" "$v" > "$d/web/units/izz-immich-$f.service"; done
+    for f in helper collector job_runner history telegram_bot; do echo "print('$f')" > "$d/web/$f.py"; done
+    for f in web helper collector telegram job@ plan@; do printf '[Unit]\nDescription=%s %s\n' "$f" "$v" > "$d/web/units/izz-immich-$f.service"; done
     printf '[Socket]\nListenStream=127.0.0.1:%s\n' "$P17" > "$d/web/units/izz-immich-web.socket"
     cp "$R17/web/helper.py" "$d/web/helper.py"      # it stores the PIN
     cat > "$d/web/ui/build_ui.py" <<'X'

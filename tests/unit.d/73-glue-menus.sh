@@ -3,7 +3,7 @@
 # checks of the backup. Answers come from the fake whiptail; what a person types
 # in the terminal is replaced by plain_yes.
 echo "== menus of 4.0"
-L73='for m in 00-api 40-backup 50-web 60-selfupdate 70-security-check; do source "'"$HERE"'/../lib/$m.sh"; done; BK_SCRIPT="$TT/job.sh"; WEB_ROOT="$TT/opt"; banner(){ echo "[$1]"; }; plain_yes(){ echo "ASK $1"; [ "$2" = "${TYPED:-}" ]; }; '
+L73='for m in 00-api 40-backup 50-web 60-selfupdate 70-security-check 85-telegram; do source "'"$HERE"'/../lib/$m.sh"; done; BK_SCRIPT="$TT/job.sh"; WEB_ROOT="$TT/opt"; banner(){ echo "[$1]"; }; plain_yes(){ echo "ASK $1"; [ "$2" = "${TYPED:-}" ]; }; '
 m73() { printf '%b' "$1" > "$TT/ans"; : > "$TT/wt.log"; o=$(run "$L73$2"); W=$(cat "$TT/wt.log"); }
 
 # Every entry leads to its function, in both modes.
@@ -38,17 +38,16 @@ al73() { inst73; cp "$HERE/../web/collector.py" "$TT/opt/r/web/"; }
 fresh; m73 '0|1\n' "$a73 module_alerts; echo rc=\$?"; has "page not installed: refuses" "rc=1" "$o"; has "page not installed: says so" "Chưa cài trang điều khiển" "$W"
 al73; m73 '0|1\n0|https://ntfy.sh\n' "$a73 module_alerts"; j=$(cat "$TT/state/alerts.json" 2>&1); has "ntfy is stored" '"enabled": true' "$j"
 topic=$(grep -oE 'izz-[A-Za-z0-9_-]{32}' <<< "$j" | head -1); has "the topic is shown" "$topic" "$o"; hasnt "the topic is not logged" "$topic" "$(cat "$TT/log")"; has "state of the file" "600" "$(stat -c %a "$TT/state/alerts.json")"
-m73 '0|5\n' "$a73 module_alerts"; has "the topic can be read again" "$topic" "$o"; has "the menu says it is on" "đang bật (ntfy)" "$W"
+m73 '0|5\n' "$a73 module_alerts"; has "the topic can be read again" "$topic" "$o"; has "the menu says it is on" "ntfy: đang bật" "$W"
 m73 '0|1\n1|\n' "$a73 module_alerts"; has "a new topic is asked for first" "chủ đề MỚI" "$W"; has "No keeps the old topic" "$topic" "$(cat "$TT/state/alerts.json")"
-m73 '0|2\n0|123456:SECRETtoken_abc\n0|-10042\n1|\n' "$a73 module_alerts"; j=$(cat "$TT/state/alerts.json"); has "Telegram is stored" '"chat_id": "-10042"' "$j"; has "ntfy stays" "$topic" "$j"
-hasnt "the token is on no command line" "SECRETtoken" "$W"; hasnt "the token is not logged" "SECRETtoken" "$(cat "$TT/log")"; hasnt "the token is not shown" "SECRETtoken" "$o"
-m73 '0|2\n0|wrong\n0|1\n' "$a73 module_alerts"; has "a wrong token is refused" "Chưa lưu" "$o"; has "and changes nothing" "SECRETtoken" "$(cat "$TT/state/alerts.json")"
+m73 '0|2\n' "$a73 telegram_menu(){ echo BOT; }; run_locked(){ echo LOCKED; }; module_alerts"; has "Telegram: its own menu" "BOT" "$o"; hasnt "Telegram: without the operation lock" "LOCKED" "$o"
+has "Telegram: not connected is shown" "Telegram: chưa nối" "$W"; echo t > "$TT/state/telegram-token"; m73 '1|\n' "$a73 module_alerts"; has "Telegram: on is shown" "Telegram: đang bật" "$W"
 m73 '0|4\n0|8\n' "$a73 module_alerts"; mu=$(grep -oE '"mute_until": [0-9]+' "$TT/state/alerts.json" | grep -oE '[0-9]+$'); [ $(( ${mu:-0} - $(date +%s) )) -gt 28000 ] && ok "muted for 8 hours" || bad "mute" "$(cat "$TT/state/alerts.json")"
 m73 '1|\n' "$a73 module_alerts"; has "the menu shows the silence" "im tới" "$W"
 m73 '0|4\n0|0\n' "$a73 module_alerts"; has "unmuted" '"mute_until": 0' "$(cat "$TT/state/alerts.json")"
 m73 '0|3\n' "$a73 alerts_run(){ echo \"RUN \$*\" > \"\$TT/alog\"; return 1; }; module_alerts"; has "test" "RUN --test-alert" "$(cat "$TT/alog")"; has "test: a failure is said" "Chưa gửi được" "$o"
 m73 '0|6\n' "$a73 module_alerts"; has "off" '"enabled": false' "$(cat "$TT/state/alerts.json")"
-m73 '1|\n' "$a73 module_alerts"; has "the menu says it is off" "đang tắt" "$W"
+m73 '1|\n' "$a73 module_alerts"; has "the menu says it is off" "ntfy: đang tắt" "$W"
 m73 '1|\n' "COLL=down; $a73 module_alerts"; has "a dead sender is reported" "KHÔNG chạy" "$W"
 echo '{broken' > "$TT/state/alerts.json"; m73 '0|6\n' "$a73 module_alerts; echo rc=\$?"; has "a damaged file is reported" "hỏng" "$W"; has "and left as it is" "{broken" "$(cat "$TT/state/alerts.json")"
 
@@ -83,3 +82,6 @@ job73 ''; m73 '0|4\n' "backup_candidates(){ BK_ITEMS=(u-1 x); }; module_backup_c
 job73 ''; eval "$sus73"; m73 '0|4\n0|u-2\n0|\n' "$off73 module_backup_care"; [ ! -e "$TT/job" ] && ok "offline copy: refused while something is unusual" || bad "started"
 fresh; m73 '0|1\n' 'FAKE_UUID=other; export FAKE_UUID; module_backup_care; echo rc=$?'; has "backup disk away: refuses" "rc=1" "$o"
 sed -i /BACKUP_UUID/d "$TT/state/state"; m73 '0|1\n' 'module_backup_care; echo rc=$?'; has "backup not set up: refuses" "Chưa thiết lập sao lưu" "$W"
+# The bot menu fits a window of 80x24, whatever its status says.
+inst73; echo t > "$TT/state/telegram-token"; m73 '1|\n' 'tele_status(){ for i in 1 2 3 4 5 6 7 8 9; do echo "❌ dòng $i của tình trạng, dài hơn bảy mươi ba ký tự nên phải xuống dòng cho vừa cửa sổ nhỏ"; done; }; telegram_menu'
+[ "$(grep -c 'dòng' <<< "$W")" -le 8 ] && ! LC_ALL=C.UTF-8 grep -qE '^.*dòng.{76,}$' <<< "$(sed 1d <<< "$W")" && ok "Telegram: a long status is folded" || bad "long status" "$W"; has "Telegram: the box fits 80x24" " 23 78 8 " "$W"

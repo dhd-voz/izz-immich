@@ -273,6 +273,7 @@ iss_probe_disks() {
 # may print with api_emit or with printf.
 iss_probe_modules() {
     local fn
+    if declare -F tele_state_json >/dev/null; then iss_put telegram "$(tele_state_json)"; fi
     for fn in bk_issues_json bk_offline_issue_json headless_issues_json; do
         declare -F "$fn" >/dev/null || continue
         iss_put "mod_$fn" "!failed"
@@ -1024,12 +1025,31 @@ for name, code, vi, en in (("sec_patch", "PATCHES_PENDING", "máy đã vá đủ
         unknown(code, "system", vi, en, "Đang kiểm tra lần đầu, hoặc lần kiểm tra bị lỗi.", "The first check is still running, or the check failed.")
     issues += got or []
 
+# ---- Telegram bot: a bot that fails cannot say so itself ------------------------------------
+telegram = None
+try:
+    telegram = json.loads(fact("telegram") or "null")
+except ValueError:
+    pass
+telegram = telegram if isinstance(telegram, dict) else {"state": "unknown", "people": None, "since": None, "last_sent_at": None, "summary": None} if fact("telegram") is not None else None
+tg = (telegram or {}).get("state")
+tg_words = {"revoked": ("Telegram không nhận token của bot nữa.", "Telegram no longer accepts the token of the bot."),
+            "conflict": ("Có chương trình khác đang dùng cùng token.", "Another program is using the same token."),
+            "stopped": ("Dịch vụ của bot đã dừng.", "The service of the bot has stopped."),
+            "offline": ("Hơn một giờ nay bot không nối được tới Telegram.", "The bot has had no connection to Telegram for more than an hour.")}
+tg_guide = guide("Xem chi tiết bằng lệnh này trên máy chủ.", "See the details with this command on the server.", "sudo izz-immich telegram status")
+if tg == "unknown":
+    unknown("TELEGRAM_FAILED", "system", "bot Telegram có hoạt động không", "whether the Telegram bot works", "Bot chưa báo tình trạng.", "The bot has not reported its state.")
+elif tg in tg_words and (tg != "offline" or (telegram.get("since") and NOW - telegram["since"] > 3600)):
+    issue("TELEGRAM_FAILED", "warning", "system", T("Bot Telegram không hoạt động", "The Telegram bot is not working"), T(*tg_words[tg]),
+          T("Bạn sẽ không nhận được cảnh báo qua Telegram.", "You will not get alerts through Telegram."), guide_=tg_guide)
+
 # ---- Root causes ---------------------------------------------------------------------------
 STOPPED = ["IMMICH_DOWN", "IMMICH_PARTIAL", "IMMICH_NO_ANSWER"]
 DATA = ["DATA_MOUNT_MISSING", "RESTORE_INTERRUPTED", "DB_MISSING"]
 ORDER = ["DISK_FULL", "DATA_MOUNT_MISSING", "DOCKER_DOWN", "RESTORE_INTERRUPTED", "DB_MISSING", "DB_LOOKS_EMPTY", "UPDATE_UNVERIFIED", "RESTART_LOOP", *STOPPED,
          "SIGNS_OF_INTRUSION", "BACKUP_CORRUPT", "BACKUP_SUSPECT", "BACKUP_OFF", "BACKUP_TIMER_OFF", "BACKUP_DISK_OFFLINE", "BACKUP_DISK_LOW", "BACKUP_FAILED", "BACKUP_PARTIAL", "BACKUP_STALE", "BACKUP_OFFLINE_OLD",
-         "UPDATE_SECURITY", "TAILSCALE_DOWN", "SERVE_MISMATCH", "LAN_EXPOSED", "FIREWALL_DRIFT", "TAILSCALE_KEY_EXPIRING", "DISK_LOW", "REBOOT_REQUIRED", "GPU_UNAVAILABLE", "PATCHES_PENDING"]
+         "UPDATE_SECURITY", "TAILSCALE_DOWN", "SERVE_MISMATCH", "LAN_EXPOSED", "FIREWALL_DRIFT", "TAILSCALE_KEY_EXPIRING", "DISK_LOW", "REBOOT_REQUIRED", "GPU_UNAVAILABLE", "PATCHES_PENDING", "TELEGRAM_FAILED"]
 CAUSES = {
     "DOCKER_DOWN": ["DISK_FULL"], "RESTORE_INTERRUPTED": ["DATA_MOUNT_MISSING"], "DB_MISSING": ["DATA_MOUNT_MISSING", "RESTORE_INTERRUPTED"],
     "DB_LOOKS_EMPTY": ["DATA_MOUNT_MISSING", "RESTORE_INTERRUPTED"], "UPDATE_UNVERIFIED": ["DISK_FULL", "DOCKER_DOWN", *DATA],
@@ -1236,7 +1256,7 @@ out = {
                "disk_label": next((d["label"] for d in disks if d["uuid"] == bk_uuid), None),
                "sets": [{"id": s["id"], "at": set_time(s), "version": s.get("immich_version") if s.get("immich_version") != "unknown" else None, "assets": num(s.get("assets")),
                          "state": "ok" if s in good else "partial" if s.get("db") == "ok" else "failed"} for s in sets if not (busy and s is sets[0] and "db" not in s)]},
-    "updates": updates, "issues": issues, "links": links, "disks": disks,
+    "updates": updates, "issues": issues, "links": links, "disks": disks, "telegram": telegram,
     "pending": {"workflow": wf, "needs_reboot": stage == "reboot" or (fact("gpu_type") == "NVIDIA" and fact("gpu_ready") != "true"),
                 **{k: fact("s_" + k) or None for k in ("SETUP_DISK", "SETUP_BACKUP", "SETUP_REMOTE")}} if wf else None,
 }

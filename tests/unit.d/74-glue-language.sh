@@ -1,4 +1,5 @@
 # shellcheck shell=bash
+# Uses the helpers of 73-glue-menus.sh.
 # People who read English never see Vietnamese, and the first screen guesses right.
 echo "== language"
 o=$(python3 "$HERE/lang_scan.py" "$HERE"/../izz-immich.sh "$HERE"/../lib/*.sh "$HERE"/../client/*.sh "$HERE"/../client/*.ps1 2>&1); if [ -z "$o" ]; then ok "every Vietnamese text has its English twin"; else bad "Vietnamese without English" "$o"; fi
