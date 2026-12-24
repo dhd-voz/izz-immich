@@ -13,6 +13,7 @@ systemctl(){ echo "systemctl $*" >> "$TT/sys.log"
 journalctl(){ echo "journal: failed to start daemon: SAMPLE CAUSE"; }
 snap(){ return 1; }; apt_wait(){ return 0; }; curl(){ return 0; }; install(){ return 0; }; chmod(){ return 0; }
 apt-get(){ echo "apt-get $*" >> "$TT/apt.log"; case "$*" in *docker-ce*) touch "$TT/daemon-up" ;; esac; return 0; }
+apt_key_is(){ return 0; }   # the key check has its own tests (04, 60)
 apt_get(){ echo "apt_get $*" >> "$TT/apt.log"; case "$*" in *docker-ce*) touch "$TT/daemon-up" ;; esac; return 0; }
 apt_install(){ echo "apt_install $*" >> "$TT/apt.log"; return 0; }
 PLATFORM_CAN_MUTATE=true; '

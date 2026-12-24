@@ -124,8 +124,8 @@ o=$(run "$MIG"'migrate_recover; echo rc=$?'); hasnt "migration keeps automatic s
 nodb; printf '0|\n0|\n' > "$TT/ans"; o=$(run "$MIG$DAEMON"'GPU_TYPE=NVIDIA; GPU_READY=false; install_nvidia_stack(){ systemctl restart docker; }; migrate_recover'); stays_off "migration, GPU driver step, missing database"
 
 # ---- Tailscale-only mode ------------------------------------------------------
-TSO='ts_require(){ :; }; TS_HOST=box.ts.net; ssh_origin(){ :; }; foreign_firewall(){ :; }; serve_root_target(){ :; }; ufw(){ echo "UFW $*"; }; pkg_installed(){ :; }; sleep(){ :; }
-fw_snapshot(){ echo SNAPSHOT; }; write_fw_rollback(){ :; }; arm_deadman(){ :; }; apply_port_binding(){ :; }; install_ufw_docker(){ :; }; fw_rollback_now(){ echo ROLLBACK; FW_TXN_ACTIVE=false; }; '
+TSO='ts_require(){ :; }; TS_HOST=box.ts.net; ssh_origin(){ echo local; }; foreign_firewall(){ :; }; serve_root_target(){ :; }; ufw(){ echo "UFW $*"; }; pkg_installed(){ :; }; sleep(){ :; }
+fw_snapshot(){ echo SNAPSHOT; }; write_fw_rollback(){ :; }; arm_deadman(){ :; }; fw_unfinished(){ return 1; }; apply_port_binding(){ :; }; install_ufw_docker(){ :; }; fw_rollback_now(){ echo ROLLBACK; FW_TXN_ACTIVE=false; }; '
 nodb; printf '0|\n0|\n' > "$TT/ans"; o=$(run "$TSO"'security_tailscale_only; echo rc=$?'); not_started "tailscale-only, missing database"; hasnt "tailscale-only, missing database: nothing is changed" "SNAPSHOT" "$o"
 fresh; printf '0|\n0|\n' > "$TT/ans"; o=$(run "$TSO"'security_tailscale_only'); is_started "tailscale-only, healthy database"
 fresh; printf '0|\n0|\n' > "$TT/ans"; o=$(run "$TSO"'install_ufw_docker(){ rm -rf "$TT/app/postgres"; }; security_tailscale_only'); not_started "tailscale-only, database lost while working"; has "tailscale-only, database lost while working: rolled back" "ROLLBACK" "$o"

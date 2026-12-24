@@ -71,10 +71,23 @@ IMMICH_CLI_IMAGE="ghcr.io/immich-app/immich-cli@sha256:893e12b5de29e0a75212b8383
 NVIDIA_TEST_IMAGE="ubuntu@sha256:008173c23f95b170204355c12626cb5a965d779a7e1283b09e9cffbb1bf33ca3"
 UFW_DOCKER_COMMIT="78366b6afe6e566cd53f7e55341889c2e3c863e7"
 UFW_DOCKER_URL="https://raw.githubusercontent.com/chaifeng/ufw-docker/${UFW_DOCKER_COMMIT}/ufw-docker"
+# SHA-256 of that file, computed from the commit itself (git blob 3092e9d1).
+# Change it together with the commit; a mismatch is never executed.
+UFW_DOCKER_SHA256="c3e5f0bf6061a3a2e7d7ac06abc80665707d2f4c91e90d76f22e4168863fb472"
+UFW_DOCKER_BIN="/usr/local/bin/ufw-docker"
+# Primary key of Docker's apt repository, as published in docs.docker.com.
+DOCKER_APT_KEY_FPR="9DC858229FC7DD38854AE2D88D81803C0EBFCD88"
 FW_SYNC_SCRIPT="/usr/local/bin/izz-immich-firewall-sync.sh"
 FW_SYNC_SERVICE="/etc/systemd/system/izz-immich-firewall-sync.service"
 FW_SYNC_TIMER="/etc/systemd/system/izz-immich-firewall-sync.timer"
 FW_SUBNET_HASH_FILE="${STATE_DIR}/docker-subnets.sha256"
+FW_ROLLBACK_SCRIPT="/usr/local/bin/izz-firewall-rollback.sh"
+FW_ROLLBACK_LOCK="/run/izz-immich-fw-rollback.lock"
+FW_DEADMAN_SCRIPT="/usr/local/bin/izz-firewall-deadman.sh"
+FW_DEADMAN_SERVICE="/etc/systemd/system/izz-rollback.service"
+FW_DEADMAN_TIMER="/etc/systemd/system/izz-rollback.timer"
+FW_DEADMAN_FILE="${STATE_DIR}/fw-deadman"       # exists: a network change awaits confirmation
+FW_DEADMAN_LAST="${STATE_DIR}/fw-deadman.last"  # what the last automatic rollback did
 
 WORK_DIR=""                  # private temp dir, created in main()
 
@@ -570,10 +583,10 @@ global_cleanup() {
     if [ "$IMPORT_SESSION_ACTIVE" = true ]; then
         release_sources quiet 2>/dev/null || true
     fi
-    if [ "$FW_TXN_ACTIVE" = true ] && [ -x /usr/local/bin/izz-firewall-rollback.sh ]; then
+    if [ "$FW_TXN_ACTIVE" = true ] && [ -x "$FW_ROLLBACK_SCRIPT" ]; then
         say_warn "$(t 'Thay đổi mạng bị gián đoạn — đang hoàn tác' \
                       'Network change interrupted — rolling back')"
-        if /usr/local/bin/izz-firewall-rollback.sh >>"$LOG_FILE" 2>&1; then
+        if fw_undo_interrupted; then
             FW_TXN_ACTIVE=false
         else
             echo "❌ $(t 'HOÀN TÁC MẠNG THẤT BẠI — KHÔNG xoá snapshot; xem log và khôi phục thủ công.' \
@@ -1028,8 +1041,19 @@ health_snapshot() {
     if [ "$IMMICH_INSTALLED" = true ] && port_is_lan_open "$H_PORT"; then
         H_TODO+=("$(t "Cổng ${H_PORT} đang mở ra toàn mạng LAN" "Port ${H_PORT} is exposed to the whole LAN")")
     fi
-    if [ "$(state_get FW_MODE)" = "tailscale-only" ]; then
+    if fw_unfinished; then
+        H_TODO+=("$(t 'Thay đổi mạng còn DỞ DANG — vào Bảo mật mạng, chọn Hoàn tác' \
+                       'A network change is UNFINISHED — open Network Security and choose Undo')")
+    elif [ "$(state_get FW_MODE)" = "tailscale-only" ]; then
         local cur_fwhash saved_fwhash
+        # The stored flag is only a wish; the firewall itself is asked. The
+        # exposed port has its own entry above.
+        fw_live_check
+        case $? in
+            1) H_TODO+=("$(t "‼ Tường lửa KHÔNG còn đúng chế độ chỉ-Tailscale: ${FW_LIVE_WHY} — vào Bảo mật mạng" \
+                             "‼ The firewall NO LONGER enforces Tailscale-only mode: ${FW_LIVE_WHY} — open Network Security")") ;;
+            2) H_TODO+=("$(t "Không kiểm được tường lửa: ${FW_LIVE_WHY}" "The firewall could not be checked: ${FW_LIVE_WHY}")") ;;
+        esac
         cur_fwhash=$(docker_subnet_hash 2>/dev/null) || cur_fwhash=""
         saved_fwhash=$(cat "$FW_SUBNET_HASH_FILE" 2>/dev/null || true)
         if ! systemctl is-active --quiet izz-immich-firewall-sync.timer 2>/dev/null; then
@@ -1473,6 +1497,15 @@ $(t 'Xem nguyên nhân: sudo journalctl -u docker -n 50' 'See the cause: sudo jo
 }
 docker_ready() { ensure_docker_running && chk_docker_ok; }
 
+# apt_key_is <file> <fingerprint> — the file holds exactly ONE primary key, and
+# it is this one. apt would trust any additional key as well.
+apt_key_is() {
+    local out
+    mkdir -p "$WORK_DIR/gnupg" || return 1
+    out=$(gpg --homedir "$WORK_DIR/gnupg" --batch --show-keys --with-colons "$1" 2>/dev/null) || return 1
+    [ "$(awk -F: '$1 == "pub" { want = 1; next } want && $1 == "fpr" { print $10; want = 0 }' <<< "$out")" = "$2" ]
+}
+
 install_docker_ce() {
     local -a inst=(install -y)
     banner "$(t 'KIỂM TRA DOCKER' 'CHECKING DOCKER')"
@@ -1508,6 +1541,18 @@ install_docker_ce() {
     # Safe-mode OSes may reuse a working Docker, but may never mutate it.
     apt_mutation_allowed || return 1
 
+    # Before anything is removed: no trusted key means no new Docker, and the
+    # machine must keep the one it has.
+    apt_install ca-certificates curl gnupg || return 1
+    install -m 0755 -d /etc/apt/keyrings
+    curl -fsSL --connect-timeout 15 --max-time 120 \
+        https://download.docker.com/linux/ubuntu/gpg -o "$WORK_DIR/docker.asc" || return 1
+    if ! apt_key_is "$WORK_DIR/docker.asc" "$DOCKER_APT_KEY_FPR"; then
+        say_bad "$(t 'Khoá ký của kho Docker KHÔNG đúng vân tay đã biết. Dừng, chưa cài Docker. Có thể Docker đã đổi khoá: hãy tìm bản izz-immich mới.' \
+                     'The signing key of the Docker repository does NOT have the known fingerprint. Stopped, Docker was not installed. Docker may have changed its key: look for a newer izz-immich.')"
+        return 1
+    fi
+
     if [ "$DK_SNAP" = true ]; then
         snap_docker_data
         ask "$(t "Docker đang được cài qua SNAP (xung đột AppArmor, gây lỗi container).
@@ -1540,11 +1585,7 @@ Switch to the official Docker CE?")" 22 78 || return 1
         pkg_installed "$pkg" && apt_get remove -y "$pkg" >/dev/null 2>&1
     done
 
-    apt_install ca-certificates curl gnupg || return 1
-    install -m 0755 -d /etc/apt/keyrings
-    curl -fsSL --connect-timeout 15 --max-time 120 \
-        https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc || return 1
-    chmod a+r /etc/apt/keyrings/docker.asc
+    install -m 644 "$WORK_DIR/docker.asc" /etc/apt/keyrings/docker.asc || return 1
     echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "$VERSION_CODENAME") stable" \
         > /etc/apt/sources.list.d/docker.list
     chmod 644 /etc/apt/sources.list.d/docker.list
@@ -1593,10 +1634,12 @@ install_nvidia_stack() {
         curl -fsSL --connect-timeout 15 --max-time 120 \
             https://nvidia.github.io/libnvidia-container/gpgkey \
             | gpg --dearmor --yes -o /usr/share/keyrings/nvidia-container-toolkit-keyring.gpg || return 1
-        curl -s -L --connect-timeout 15 --max-time 120 \
-            https://nvidia.github.io/libnvidia-container/stable/deb/nvidia-container-toolkit.list \
-            | sed 's#deb https://#deb [signed-by=/usr/share/keyrings/nvidia-container-toolkit-keyring.gpg] https://#g' \
-            > /etc/apt/sources.list.d/nvidia-container-toolkit.list
+        # -f and a look inside: an error page here would break every apt run.
+        curl -fsSL --connect-timeout 15 --max-time 120 -o "$WORK_DIR/nvidia.list" \
+            https://nvidia.github.io/libnvidia-container/stable/deb/nvidia-container-toolkit.list || return 1
+        grep -q '^deb https://nvidia\.github\.io/' "$WORK_DIR/nvidia.list" || return 1
+        sed 's#deb https://#deb [signed-by=/usr/share/keyrings/nvidia-container-toolkit-keyring.gpg] https://#g' \
+            "$WORK_DIR/nvidia.list" > /etc/apt/sources.list.d/nvidia-container-toolkit.list || return 1
         chmod 644 /etc/apt/sources.list.d/nvidia-container-toolkit.list /usr/share/keyrings/nvidia-container-toolkit-keyring.gpg
         apt_get update
         apt_install nvidia-container-toolkit || return 1
@@ -4312,18 +4355,143 @@ Enable MagicDNS + HTTPS Certificates at:
 # =============================================================================
 FW_SNAP="${STATE_DIR}/fw-snapshot"
 
-# Where is the admin connected from? Running under sudo usually strips
-# SSH_CONNECTION, so fall back to the remote host of the current terminal.
-ssh_origin() {
-    # ${VAR:-} is essential under "set -u": sudo usually strips SSH_CONNECTION,
-    # and an unbound-variable error here would return "" — which means "local
-    # console" and would wrongly allow a LAN session to lock itself out.
-    local src="${SSH_CONNECTION:-}"
-    src="${src%% *}"
-    if [ -z "$src" ]; then
-        src=$(who -m 2>/dev/null | grep -oE '\(([^)]+)\)' | tr -d '()')
+# ---- Where is the administrator connected from? ------------------------------
+# Prints an address, "local" or "unknown". "local" needs proof (a console, or a
+# desktop seat of this machine); everything unproven is "unknown", because a
+# wrong "local" lets a LAN session lock itself out. The proof is the chain of
+# parent processes, which survives sudo, plus the kernel's socket table. The
+# environment is never believed on its own: sudo strips it, tmux keeps an old one.
+PROC_DIR="/proc"             # a variable only so that the tests can describe a machine
+
+proc_field() { awk -v k="$2:" '$1 == k { sub(/^[^:]*:[[:space:]]*/, ""); print; exit }' "$PROC_DIR/$1/status" 2>/dev/null; }
+proc_tty()   { ps -o tty= -p "$1" 2>/dev/null | tr -d ' '; }
+# "[::ffff:192.168.1.5]:22" -> 192.168.1.5     "[fe80::9]%eth0:22" -> fe80::9
+addr_only() {
+    local a="${1%:*}"
+    a="${a%%\%*}"; a="${a#[}"; a="${a%]}"; printf '%s' "${a#::ffff:}"
+}
+is_ip_literal() { [[ "$1" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ || "$1" =~ ^[0-9A-Fa-f:]*:[0-9A-Fa-f:]+$ ]]; }
+# Tailscale hands out 100.64.0.0/10 and fd7a:115c:a1e0::/48. The rest of 100.*
+# is ordinary Internet.
+is_tailnet_addr() {
+    [[ "${1,,}" =~ ^fd7a:115c:a1e0:[0-9a-f:]+$ ]] && return 0
+    [[ "$1" =~ ^100\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]] || return 1
+    [ "${BASH_REMATCH[1]}" -ge 64 ] && [ "${BASH_REMATCH[1]}" -le 127 ] \
+        && [ "${BASH_REMATCH[2]}" -le 255 ] && [ "${BASH_REMATCH[3]}" -le 255 ]
+}
+
+ssh_origin() { origin_of_pid "$$" 0; }
+
+# origin_of_pid <pid> [depth] — climb to whatever started this session.
+origin_of_pid() {
+    local p="$1" depth="${2:-0}" n=0 name child="" emulator=""
+    while [[ "$p" =~ ^[0-9]+$ ]] && [ "$p" -gt 1 ] && [ "$n" -lt 64 ]; do
+        name=$(proc_field "$p" Name)
+        case "$name" in
+            "")         echo unknown; return ;;
+            sshd*)      origin_from_sshd "$p" "$child"; return ;;
+            tailscaled) origin_from_tailscaled "$p" "$child"; return ;;
+            "tmux: server") origin_of_clients "$p" "$depth"; return ;;
+            screen)     # client and server share the name; the server calls itself SCREEN
+                if [[ "$(tr '\0' ' ' 2>/dev/null < "$PROC_DIR/$p/cmdline")" == SCREEN* ]]; then
+                    origin_of_clients "$p" "$depth"; return
+                fi ;;
+            mosh-server|etserver|ttyd|cockpit*) echo unknown; return ;;
+            login)
+                # A pseudo terminal here would mean telnet or Tailscale SSH.
+                case "$(proc_tty "$p")" in tty[0-9]*|ttyS*|ttyAMA*|ttyUSB*|hvc*) echo local; return ;; esac ;;
+            gnome-terminal-|ptyxis*|kgx|konsole|xterm|xfce4-terminal|mate-terminal|lxterminal|qterminal|tilix|terminator|alacritty|kitty|foot|ghostty)
+                emulator="$p" ;;
+        esac
+        child="$p"; p=$(proc_field "$p" PPid); n=$((n + 1))
+    done
+    if [ -n "$emulator" ] && desktop_is_local "$emulator"; then echo local; else echo unknown; fi
+}
+
+# The peer of the connection that the sshd processes above us really hold.
+origin_from_sshd() {
+    local p="$1" child="$2" socks="" all env_c a found="" tty n=0
+    all=$(ss -Htnp state established 2>/dev/null)
+    while [ "$n" -lt 8 ] && [[ "$(proc_field "$p" Name)" == sshd* ]]; do
+        socks+=$(awk -v m="pid=$p," 'index($0, m) { print $4 }' <<< "$all")$'\n'
+        p=$(proc_field "$p" PPid); n=$((n + 1))
+    done
+    socks=$(sort -u <<< "$socks" | sed '/^$/d')
+    if [ "$(count_matches . <<< "$socks")" -gt 1 ]; then
+        # Port forwardings add sockets. The login shell's environment may only
+        # choose AMONG the real ones.
+        env_c=$(tr '\0' '\n' 2>/dev/null < "$PROC_DIR/$child/environ" | sed -n 's/^SSH_CONNECTION=//p' | head -1)
+        while read -r a; do
+            [ "$(addr_only "$a") ${a##*:}" = "$(awk '{ sub(/^::ffff:/, "", $1); print $1, $2 }' <<< "$env_c")" ] && found="$a"
+        done <<< "$socks"
+        socks="$found"
+        [ -n "$socks" ] || { echo unknown; return; }
     fi
-    case "$src" in ""|:*) echo "" ;; *) echo "$src" ;; esac   # "" = local console / X display
+    if [ -n "$socks" ]; then a=$(addr_only "$socks")
+    else
+        # Written by sshd itself, as root, when the session was opened.
+        tty=$(proc_tty "$child")
+        a=$(who 2>/dev/null | awk -v t="$tty" 't != "" && $2 == t { print $NF; exit }' | tr -d '()')
+    fi
+    # Loopback is the near end of some tunnel: the far end is not visible here.
+    case "$a" in 127.*|::1) a="" ;; esac
+    if is_ip_literal "$a"; then echo "$a"; else echo unknown; fi
+}
+
+# Tailscale SSH: no sshd and no TCP socket; tailscaled passes the address on.
+origin_from_tailscaled() {
+    local p a
+    for p in "$1" "$2"; do
+        [ -n "$p" ] || continue
+        a=$(tr '\0' '\n' 2>/dev/null < "$PROC_DIR/$p/cmdline" \
+            | awk '/^--remote-ip=/ { sub(/^--remote-ip=/, ""); print; exit } prev == "-h" { print; exit } { prev = $0 }')
+        if is_tailnet_addr "$a"; then echo "$a"; return; fi
+    done
+    a=$(tr '\0' '\n' 2>/dev/null < "$PROC_DIR/$2/environ" | sed -n 's/^SSH_CONNECTION=\([^ ]*\).*/\1/p' | head -1)
+    # Usable here: the parent process already proves the path is Tailscale.
+    if is_tailnet_addr "$a"; then echo "$a"; else echo unknown; fi
+}
+
+# tmux and screen outlive connections. The server keeps the terminal of every
+# attached client open; the least safe client decides.
+origin_of_clients() {
+    local server="$1" depth="$2" f tty pid o best="" rank r=0
+    [ "$depth" -lt 4 ] || { echo unknown; return; }
+    for f in "$PROC_DIR/$server/fd/"*; do
+        tty=$(readlink "$f" 2>/dev/null) || continue
+        case "$tty" in /dev/pts/[0-9]*|/dev/tty[0-9]*|/dev/ttyS*|/dev/ttyAMA*|/dev/hvc*) ;; *) continue ;; esac
+        pid=$(ps -t "${tty#/dev/}" -o pid= --sort=start_time 2>/dev/null | awk 'NR == 1 { print $1 }')
+        o=unknown; [ -n "$pid" ] && o=$(origin_of_pid "$pid" $((depth + 1)))
+        case "$o" in local) rank=1 ;; unknown) rank=3 ;; *) if is_tailnet_addr "$o"; then rank=2; else rank=4; fi ;; esac
+        [ "$rank" -gt "$r" ] && { r="$rank"; best="$o"; }
+    done
+    echo "${best:-unknown}"
+}
+
+# A terminal window proves nothing by itself: the desktop may be shown over
+# RDP, VNC or X forwarding. Every session of its owner must sit at this
+# machine's seat, and nobody may be connected to a remote desktop port.
+desktop_is_local() {
+    local uid s props graphical=false
+    uid=$(proc_field "$1" Uid | awk '{print $1}')
+    [ -n "$uid" ] || return 1
+    for s in $(loginctl show-user "$uid" -p Sessions --value 2>/dev/null); do
+        props=$(loginctl show-session "$s" -p Remote -p Seat -p Type -p Class -p State 2>/dev/null) || return 1
+        grep -q '^Class=manager' <<< "$props" && continue
+        grep -qx 'Remote=no' <<< "$props" && grep -q '^Seat=.' <<< "$props" || return 1
+        grep -qxE 'Type=(x11|wayland|mir)' <<< "$props" && grep -qx 'State=active' <<< "$props" && graphical=true
+    done
+    [ "$graphical" = true ] || return 1
+    s=$(ss -Htn state established 2>/dev/null) || return 1
+    ! awk '{print $3}' <<< "$s" | grep -qE ':(3389|3390|59[0-9][0-9])$'
+}
+
+origin_label() {
+    case "$1" in
+        local)   t 'tại chính máy này' 'this machine itself' ;;
+        unknown) t 'không rõ' 'unknown' ;;
+        *)       if is_tailnet_addr "$1"; then printf '%s (Tailscale)' "$1"; else printf '%s' "$1"; fi ;;
+    esac
 }
 
 fw_snapshot() {
@@ -4350,7 +4518,7 @@ fw_snapshot() {
         [ "$(cat "$tmp/ufw-dir-had")" = yes ] && [ "$(cat "$tmp/default-ufw-had")" = yes ] \
             || { rm -rf "$tmp"; return 1; }
         echo yes > "$tmp/ufw-installed" || { rm -rf "$tmp"; return 1; }
-        if cmd_has '^Status: active' ufw status; then echo active > "$tmp/ufw-state"; else echo inactive > "$tmp/ufw-state"; fi
+        ufw_state_word > "$tmp/ufw-state" || { rm -rf "$tmp"; return 1; }
     else
         printf 'no\n' > "$tmp/ufw-installed" || { rm -rf "$tmp"; return 1; }
         printf 'inactive\n' > "$tmp/ufw-state" || { rm -rf "$tmp"; return 1; }
@@ -4488,48 +4656,191 @@ else
 fi
 
 if [ "\$(cat "\$SNAP/serve-added" 2>/dev/null)" = yes ]; then
-    tailscale serve --https=443 off >/dev/null 2>&1 && mark serve ok || mark serve failed
+    # A second run after a power cut finds nothing to switch off: that is fine.
+    if tailscale serve --https=443 off >/dev/null 2>&1 \
+       || { st=\$(tailscale serve status 2>/dev/null) && ! grep -qE '^https://[^ :/]+(:443)?([ /]|\$)' <<< "\$st"; }; then
+        mark serve ok
+    else mark serve failed; fi
 else
     mark serve ok
 fi
-systemctl stop izz-rollback.timer >/dev/null 2>&1 || true
+# Done: nothing is waiting any more. After a failure the switch stays armed.
+if [ "\$fail" -eq 0 ]; then
+    rm -f "${FW_DEADMAN_FILE}"
+    systemctl disable --now izz-rollback.timer >/dev/null 2>&1 || true   # harmless without the file
+fi
 logger -t izz-immich "network rollback finished (fail=\$fail)"
 exit \$fail
 RB
     bash -n "$out" || { say_bad "firewall rollback script syntax"; return 1; }
-    install -m 700 "$out" /usr/local/bin/.izz-firewall-rollback.sh.new || return 1
-    mv -f /usr/local/bin/.izz-firewall-rollback.sh.new /usr/local/bin/izz-firewall-rollback.sh || return 1
+    install -m 700 "$out" "${FW_ROLLBACK_SCRIPT}.new" || return 1
+    mv -f "${FW_ROLLBACK_SCRIPT}.new" "$FW_ROLLBACK_SCRIPT" || return 1
 }
 
-# Arm the timer and PROVE it is active before any change is made.
+# ---- Dead-man switch ----------------------------------------------------------
+# While a network change is unconfirmed, FW_DEADMAN_FILE exists. A PERSISTENT
+# timer reads it: a transient one would be lost in a reboot while the new UFW
+# rules survive it, locking the user out for good. After a reboot nobody can
+# confirm any more (the asking process is gone), so the change is undone at
+# once. Within one boot the uptime decides, never the clock, which may jump.
+FW_LOCK_HELD=false
+# Serialises confirming, undoing by hand and undoing by timer. Waits, because
+# an automatic rollback may be running right now.
+fw_lock() {
+    [ "$FW_LOCK_HELD" = true ] && return 0
+    exec 6>"$FW_ROLLBACK_LOCK" || return 1
+    if ! flock -n 6; then
+        say_info "$(t 'Đang có một lượt hoàn tác tự động, vui lòng chờ...' 'An automatic rollback is running, please wait...')"
+        flock -w 900 6 || { exec 6>&-; return 1; }
+    fi
+    FW_LOCK_HELD=true
+}
+fw_unlock() { [ "$FW_LOCK_HELD" = true ] && exec 6>&-; FW_LOCK_HELD=false; }
+
+write_deadman_job() {
+    local d="$WORK_DIR/deadman"
+    mkdir -p "$d" || return 1
+    cat > "$d/job" <<DM
+#!/usr/bin/env bash
+# Generated by izz-immich ${VERSION} — undoes a network change nobody confirmed.
+set -u
+umask 077
+PENDING="${FW_DEADMAN_FILE}"
+LAST="${FW_DEADMAN_LAST}"
+SNAP="${FW_SNAP}"
+STATE_FILE="${STATE_FILE}"
+exec 5>"${FW_ROLLBACK_LOCK}" || exit 1
+flock -w 900 5 || exit 1          # the tool is confirming or undoing right now
+off() { systemctl disable --now izz-rollback.timer >/dev/null 2>&1; }
+[ -f "\$PENDING" ] || { off; exit 0; }
+get() { grep -m1 "^\$1=" "\$PENDING" | cut -d= -f2-; }
+num() { [[ "\$1" =~ ^[0-9]+\$ ]] && echo "\$1" || echo "\$2"; }
+boot=\$(cat "${PROC_DIR}/sys/kernel/random/boot_id" 2>/dev/null)
+up=\$(cut -d. -f1 "${PROC_DIR}/uptime" 2>/dev/null)
+# An unreadable file counts as due: undoing is the safe side.
+if [ -z "\$boot" ] || [ "\$(get boot)" != "\$boot" ]; then reason=reboot
+elif [ "\$(num "\$up" 999999999)" -lt "\$(num "\$(get due_uptime)" 0)" ]; then exit 0
+else reason=timeout; fi
+if [ "\$reason" = reboot ]; then
+    # Compose needs Docker, but a Docker that never starts must not block this.
+    for _ in \$(seq 1 30); do timeout 5 docker info >/dev/null 2>&1 && break; sleep 2; done
+fi
+tries=\$(( \$(num "\$(get tries)" 0) + 1 ))
+sed -i '/^tries=/d' "\$PENDING" && echo "tries=\$tries" >> "\$PENDING"
+logger -t izz-immich "unconfirmed network change: rolling back (\$reason, try \$tries)"
+"${FW_ROLLBACK_SCRIPT}" 5>&-; rc=\$?
+result=failed; [ "\$rc" -eq 0 ] && result=ok
+used="\$SNAP"
+if [ "\$result" = ok ]; then
+    # Retire the snapshot: a later undo must not bring this old state back.
+    used="\$SNAP.used-\$(date +%s)"; mv -T "\$SNAP" "\$used" || used="\$SNAP"
+    (   flock -x 8 || exit 1
+        grep -q '^FW_MODE=tailscale-only\$' "\$STATE_FILE" 2>/dev/null || exit 0
+        tmp=\$(mktemp "\$STATE_FILE.XXXXXX") || exit 1
+        sed 's/^FW_MODE=.*/FW_MODE=/' "\$STATE_FILE" > "\$tmp" && mv -f "\$tmp" "\$STATE_FILE"
+    ) 8>"${STATE_LOCK}"
+fi
+printf 'time=%s\nreason=%s\nresult=%s\nsnap=%s\n' "\$(date +%s)" "\$reason" "\$result" "\$used" > "\$LAST.new" && mv -f "\$LAST.new" "\$LAST"
+if [ "\$result" = ok ]; then rm -f "\$PENDING"; off
+elif [ "\$tries" -ge 5 ]; then
+    : > "\$SNAP/incomplete"; rm -f "\$PENDING"; off
+    logger -t izz-immich "network rollback failed \$tries times, giving up; snapshot: \$SNAP"
+fi                                 # otherwise the timer tries again in a minute
+exit "\$rc"
+DM
+    cat > "$d/service" <<EOF2
+[Unit]
+Description=izz-immich: undo an unconfirmed network change
+After=local-fs.target ufw.service
+[Service]
+Type=oneshot
+ExecStart=${FW_DEADMAN_SCRIPT}
+TimeoutStartSec=20min
+EOF2
+    # OnBootSec fires at once when armed later than that; the job then sees
+    # that nothing is due. OnUnitInactiveSec repeats after a failed rollback.
+    cat > "$d/timer" <<EOF2
+[Unit]
+Description=izz-immich: dead-man switch for network changes
+[Timer]
+OnActiveSec=${ROLLBACK_MIN}min
+OnBootSec=20s
+OnUnitInactiveSec=1min
+AccuracySec=1s
+[Install]
+WantedBy=timers.target
+EOF2
+    bash -n "$d/job" || return 1
+    install -m 700 "$d/job" "${FW_DEADMAN_SCRIPT}.new" && mv -f "${FW_DEADMAN_SCRIPT}.new" "$FW_DEADMAN_SCRIPT" || return 1
+    install -m 644 "$d/service" "${FW_DEADMAN_SERVICE}.new" && mv -f "${FW_DEADMAN_SERVICE}.new" "$FW_DEADMAN_SERVICE" || return 1
+    install -m 644 "$d/timer" "${FW_DEADMAN_TIMER}.new" && mv -f "${FW_DEADMAN_TIMER}.new" "$FW_DEADMAN_TIMER"
+}
+
+deadman_alive() {
+    [ -s "$FW_DEADMAN_FILE" ] && [ -x "$FW_DEADMAN_SCRIPT" ] && [ -x "$FW_ROLLBACK_SCRIPT" ] \
+        && systemctl is-enabled --quiet izz-rollback.timer 2>/dev/null \
+        && systemctl is-active --quiet izz-rollback.timer 2>/dev/null
+}
+
+# Arm the switch and PROVE it is armed, on disk too, before any change is made.
+deadman_setup() {
+    local boot up
+    disarm_deadman || return 1
+    boot=$(cat "$PROC_DIR/sys/kernel/random/boot_id" 2>/dev/null)
+    up=$(cut -d. -f1 "$PROC_DIR/uptime" 2>/dev/null)
+    [ -n "$boot" ] && [[ "$up" =~ ^[0-9]+$ ]] || return 1
+    write_deadman_job || return 1
+    rm -f "$FW_DEADMAN_LAST" || return 1
+    printf 'boot=%s\ndue_uptime=%s\ntries=0\n' "$boot" "$((up + ROLLBACK_MIN * 60))" > "${FW_DEADMAN_FILE}.new" \
+        && mv -f "${FW_DEADMAN_FILE}.new" "$FW_DEADMAN_FILE" || return 1
+    systemctl daemon-reload >>"$LOG_FILE" 2>&1 || return 1
+    systemctl enable --now izz-rollback.timer >>"$LOG_FILE" 2>&1 || return 1
+    sync -f "$FW_DEADMAN_FILE" "$FW_DEADMAN_SCRIPT" "$FW_DEADMAN_TIMER" "$FW_ROLLBACK_SCRIPT" || return 1
+    deadman_alive
+}
 arm_deadman() {
-    systemctl stop izz-rollback.timer >/dev/null 2>&1 || true
-    systemctl reset-failed izz-rollback.timer izz-rollback.service >/dev/null 2>&1 || true
-    systemd-run --unit=izz-rollback --on-active="${ROLLBACK_MIN}min" \
-        /usr/local/bin/izz-firewall-rollback.sh >>"$LOG_FILE" 2>&1
-    if ! systemctl is-active --quiet izz-rollback.timer; then
+    if ! deadman_setup; then
+        disarm_deadman
         say_bad "$(t 'KHÔNG tạo được công tắc an toàn — huỷ thao tác, không thay đổi gì' \
                      'Could NOT arm the dead-man switch — aborting, nothing changed')"
         return 1
     fi
-    say_ok "$(t "Công tắc an toàn đã bật: tự hoàn tác sau ${ROLLBACK_MIN} phút nếu không xác nhận" \
-                "Dead-man switch armed: automatic rollback in ${ROLLBACK_MIN} minutes unless confirmed")"
+    say_ok "$(t "Công tắc an toàn đã bật: tự hoàn tác sau ${ROLLBACK_MIN} phút nếu không xác nhận, kể cả khi máy khởi động lại" \
+                "Dead-man switch armed: automatic rollback in ${ROLLBACK_MIN} minutes unless confirmed, reboot included")"
 }
+# Removing the file is what disarms: without it the job does nothing. It is
+# flushed so that a power cut cannot bring it back and undo a confirmed change.
 disarm_deadman() {
-    systemctl stop izz-rollback.timer >/dev/null 2>&1 || true
-    systemctl reset-failed izz-rollback.timer izz-rollback.service >/dev/null 2>&1 || true
+    rm -f "$FW_DEADMAN_FILE"
+    [ ! -e "$FW_DEADMAN_FILE" ] || return 1
+    sync -f "$STATE_DIR" 2>/dev/null || sync
+    systemctl disable --now izz-rollback.timer >/dev/null 2>&1
+    systemctl reset-failed izz-rollback.timer izz-rollback.service >/dev/null 2>&1
+    return 0
 }
-# Run the rollback, then VERIFY every component against the snapshot.
-fw_rollback_now() {
+deadman_last() { grep -m1 "^$1=" "$FW_DEADMAN_LAST" 2>/dev/null | cut -d= -f2-; }
+# The timer has already undone the change (and retired the snapshot).
+fw_undone_by_timer() {
+    [ ! -e "$FW_DEADMAN_FILE" ] && [ ! -e "$FW_SNAP" ] && [ "$(deadman_last result)" = ok ]
+}
+fw_undone_text() {
+    local at; at=$(date -d "@$(deadman_last time)" '+%F %H:%M' 2>/dev/null)
+    if [ "$(deadman_last reason)" = reboot ]; then
+        t "Máy đã TỰ HOÀN TÁC lúc ${at:-?} vì khởi động lại khi chưa xác nhận." "The machine ROLLED BACK by itself at ${at:-?}: it was rebooted before confirmation."
+    else
+        t "Máy đã TỰ HOÀN TÁC lúc ${at:-?} vì hết giờ xác nhận." "The machine ROLLED BACK by itself at ${at:-?}: the time to confirm had run out."
+    fi
+}
+
+# Compare every component with the snapshot in FW_SNAP.
+fw_verify_restored() {
     local ok=true want pre_inst pre_ud
-    disarm_deadman
-    /usr/local/bin/izz-firewall-rollback.sh || ok=false
     want=$(cat "$FW_SNAP/ufw-state" 2>/dev/null); pre_inst=$(cat "$FW_SNAP/ufw-installed" 2>/dev/null); pre_ud=$(cat "$FW_SNAP/ufw-docker-had" 2>/dev/null)
     if [ "$pre_inst" = yes ]; then
         pkg_installed ufw || ok=false
         [ -d "$FW_SNAP/ufw" ] && diff -qr "$FW_SNAP/ufw" /etc/ufw >/dev/null 2>&1 || ok=false
-        if [ "$want" = active ]; then cmd_has '^Status: active' ufw status || ok=false
-        elif cmd_has '^Status: active' ufw status; then ok=false; fi
+        if [ "$want" = active ]; then cmd_has '^Status: active' ufw_status || ok=false
+        elif cmd_has '^Status: active' ufw_status; then ok=false; fi
     else
         pkg_installed ufw && ok=false
         if [ "$(cat "$FW_SNAP/ufw-dir-had" 2>/dev/null)" = yes ]; then
@@ -4549,19 +4860,140 @@ fw_rollback_now() {
     [ ! -e "$FW_SYNC_TIMER" ] && [ ! -e "$FW_SYNC_SERVICE" ] && [ ! -e "$FW_SYNC_SCRIPT" ] || ok=false
     cmp -s "$FW_SNAP/compose.yml" "${APP_DIR}/docker-compose.yml" || ok=false
     if [ "$(cat "$FW_SNAP/serve-added" 2>/dev/null)" = yes ] && [ -n "$(serve_root_target)" ]; then ok=false; fi
+    [ "$ok" = true ]
+}
 
+# Undo for an interrupted run (signal, exit). On failure the switch stays armed.
+fw_undo_interrupted() {
+    fw_lock || return 1
+    if ! fw_undone_by_timer; then
+        "$FW_ROLLBACK_SCRIPT" >>"$LOG_FILE" 2>&1 6>&- || { fw_unlock; return 1; }
+        disarm_deadman
+    fi
+    fw_unlock
+}
+
+# Run the rollback, then VERIFY every component against the snapshot.
+fw_rollback_now() {
+    local ok=true
+    fw_lock || { say_bad "$(t 'Không khoá được thao tác hoàn tác' 'Could not lock the rollback')"; return 1; }
+    if fw_undone_by_timer; then
+        say_info "$(fw_undone_text)"
+        FW_SNAP="$(deadman_last snap)" fw_verify_restored || ok=false
+        FW_TXN_ACTIVE=false; fw_unlock
+        if [ "$ok" = true ]; then say_ok "$(t 'Đã kiểm lại: cấu hình mạng cũ đang có hiệu lực.' 'Verified: the previous network configuration is in force.')"; return 0; fi
+        say_bad "$(t 'Trạng thái mạng hiện tại KHÁC bản chụp cũ. Hãy xem lại:' 'The current network state DIFFERS from the old snapshot. Review:') $(deadman_last snap)"
+        return 1
+    fi
+    # Still armed while this runs: a power cut half-way is finished at boot.
+    "$FW_ROLLBACK_SCRIPT" 6>&- || ok=false
+    disarm_deadman || ok=false
+    fw_verify_restored || ok=false
     if [ "$ok" = true ]; then
         FW_TXN_ACTIVE=false
+        # Used up: undoing again later would bring back an outdated Compose file.
+        mv -T "$FW_SNAP" "${FW_SNAP}.used-$(date +%s)" || say_warn "$(t 'Không cất được bản chụp cũ' 'Could not retire the old snapshot'): $FW_SNAP"
+        fw_unlock
         say_ok "$(t 'Đã khôi phục và xác minh đầy đủ trạng thái mạng/package do giao dịch thay đổi.' \
                     'The network/package state changed by the transaction was fully restored and verified.')"
         return 0
     fi
     FW_TXN_ACTIVE=true
+    : > "$FW_SNAP/incomplete"
+    fw_unlock
     say_bad "$(t 'Khôi phục CHƯA đầy đủ — KHÔNG xoá snapshot:' 'Restore INCOMPLETE — snapshot is being kept:') $FW_SNAP"
     sed 's/^/    /' "$FW_SNAP/rollback-result" 2>/dev/null
     say_info "$(t 'Không tiếp tục thay đổi mạng. Khôi phục thủ công theo snapshot/log trước khi thoát SSH.' \
                   'No further network changes will be made. Recover from the snapshot/log before leaving SSH.')"
     return 1
+}
+
+# The user says the new configuration works. "Kept" is claimed only when the
+# switch was still armed and firewall, socket and stored state are all right.
+# 0 kept, 1 not kept (already undone, or undone here).
+fw_confirm_keep() {
+    local port="$1" why=""
+    fw_lock || why="lock"
+    if [ -z "$why" ] && fw_undone_by_timer; then
+        fw_rollback_now              # reports what happened, changes nothing
+        say_warn "$(t 'Xác nhận đến MUỘN: chế độ chỉ-Tailscale KHÔNG được bật. Muốn dùng, hãy làm lại từ đầu.' \
+                      'Confirmed too LATE: Tailscale-only mode is NOT active. Start again if you want it.')"
+        return 1
+    fi
+    if [ -z "$why" ] && ! deadman_alive; then why="$(t 'hẹn giờ hoàn tác không còn chạy' 'the rollback timer is no longer running')"; fi
+    if [ -z "$why" ] && ! fw_live_check "$port"; then why="$FW_LIVE_WHY"; fi
+    if [ -z "$why" ]; then
+        if ! state_set FW_MODE tailscale-only || ! install_fw_subnet_sync; then
+            why="$(t 'không lưu hoặc không giám sát được trạng thái tường lửa' 'could not store or monitor the firewall state')"
+        elif ! fw_live_check "$port"; then why="$FW_LIVE_WHY"
+        elif ! disarm_deadman; then why="$(t 'không tắt được hẹn giờ hoàn tác' 'could not disarm the rollback timer')"
+        fi
+    fi
+    if [ -z "$why" ]; then fw_unlock; FW_TXN_ACTIVE=false; return 0; fi
+    say_bad "$(t 'KHÔNG giữ cấu hình mới' 'The new configuration is NOT kept'): $why"
+    if fw_rollback_now; then state_set FW_MODE "" || true; fi
+    return 1
+}
+
+# ufw translates its output, so under a French or German locale "Status: active"
+# never appears. Python's gettext looks at LANGUAGE before LC_ALL.
+ufw_status() { LC_ALL=C LANGUAGE=C ufw status "$@" 2>/dev/null; }
+# Unreadable is not "inactive": undo would then leave the firewall off.
+ufw_state_word() {
+    local st; st=$(ufw_status)
+    case "${st%%$'\n'*}" in "Status: active") echo active ;; "Status: inactive") echo inactive ;; *) return 1 ;; esac
+}
+
+# fw_live_check [port] — is Tailscale-only mode REALLY in force, whatever the
+# stored flag says? 0 yes, 1 no, 2 not measurable. FW_LIVE_WHY names the reason.
+# Without a port the socket is not looked at.
+fw_live_check() {
+    local port="${1:-}" st chain rc=0
+    FW_LIVE_WHY=""
+    if ! command -v ufw >/dev/null 2>&1; then
+        FW_LIVE_WHY="$(t 'không còn UFW trên máy' 'UFW is not installed')"; return 1
+    fi
+    st=$(ufw_status verbose)
+    if grep -q '^Status: inactive' <<< "$st"; then FW_LIVE_WHY="$(t 'UFW đang TẮT' 'UFW is OFF')"; return 1; fi
+    if ! grep -q '^Status: active' <<< "$st"; then
+        FW_LIVE_WHY="$(t 'không đọc được trạng thái UFW' 'the UFW status cannot be read')"; return 2
+    fi
+    if ! grep -qE '^Default: (deny|reject) \(incoming\)' <<< "$st"; then
+        FW_LIVE_WHY="$(t 'UFW không chặn kết nối đến' 'UFW does not block incoming connections')"; return 1
+    fi
+    if ! grep -qE '^Anywhere on tailscale0 +ALLOW IN' <<< "$st"; then
+        FW_LIVE_WHY="$(t 'UFW thiếu quy tắc cho Tailscale' 'UFW lacks the Tailscale rule')"; return 1
+    fi
+    # Docker opens its ports past UFW unless this chain hands them back.
+    if ! command -v iptables >/dev/null 2>&1; then
+        FW_LIVE_WHY="$(t 'không đọc được iptables' 'iptables cannot be read')"; rc=2
+    else
+        chain=$(LC_ALL=C iptables -S DOCKER-USER 2>&1)
+        if ! grep -q -- '-j ufw-user-forward' <<< "$chain" || ! grep -q -- '-j ufw-docker-logging-deny' <<< "$chain"; then
+            if grep -qE '^-[NA] DOCKER-USER|No chain' <<< "$chain"; then
+                FW_LIVE_WHY="$(t 'mất quy tắc chặn cổng Docker (ufw-docker)' 'the rules for Docker ports (ufw-docker) are missing')"; return 1
+            fi
+            FW_LIVE_WHY="$(t 'không đọc được iptables' 'iptables cannot be read')"; rc=2
+        fi
+    fi
+    if [ -n "$port" ] && ! port_is_loopback_only "$port"; then
+        if [ -n "$(port_local_addrs "$port")" ]; then
+            FW_LIVE_WHY="$(t "cổng $port vẫn mở ra ngoài máy" "port $port is open beyond this machine")"; return 1
+        fi
+        FW_LIVE_WHY="$(t "không thấy gì nghe ở cổng $port" "nothing listens on port $port")"; rc=2
+    fi
+    return "$rc"
+}
+
+# A change that is waiting for confirmation or was only half undone. Starting
+# over would snapshot the locked-down state and lose the way back.
+fw_unfinished() { [ -e "$FW_DEADMAN_FILE" ] || [ -e "$FW_SNAP/incomplete" ]; }
+
+fw_mode_label() {
+    if fw_unfinished; then t 'đang dở, cần hoàn tác' 'unfinished, undo needed'
+    elif [ "$(state_get FW_MODE)" != tailscale-only ]; then t 'bình thường' 'normal'
+    elif fw_live_check; then t 'chỉ Tailscale' 'Tailscale only'
+    else printf '%s: %s' "$(t 'chỉ Tailscale nhưng CẦN XEM' 'Tailscale only but CHECK')" "$FW_LIVE_WHY"; fi
 }
 
 # Current Docker network CIDRs. ufw-docker --docker-subnets snapshots this
@@ -4669,27 +5101,21 @@ EOF
     systemctl is-active --quiet izz-immich-firewall-sync.timer
 }
 
-# ufw-docker runs as root. It is downloaded ONCE, pinned by checksum, and the
-# INSTALLED copy is reused: re-downloading from a moving branch on every run
-# would make a pinned machine refuse to work after any upstream change.
+# ufw-docker runs as root. Its checksum is part of this source, so neither the
+# first download nor the installed copy is trusted on its own word.
 install_ufw_docker() {
-    local bin=/usr/local/bin/ufw-docker tmp="$WORK_DIR/ufw-docker" sum expected saved_commit
-    expected=$(state_get UFW_DOCKER_SHA256)
-    saved_commit=$(state_get UFW_DOCKER_COMMIT)
-
-    # The Git commit is immutable. Once that exact commit has been downloaded
-    # and its installed bytes recorded, reuse it offline on later runs.
-    if [ -f "$bin" ] && [ "$saved_commit" = "$UFW_DOCKER_COMMIT" ] \
-       && [[ "$expected" =~ ^[0-9a-f]{64}$ ]] \
-       && [ "$(sha256sum "$bin" 2>/dev/null | awk '{print $1}')" = "$expected" ]; then
-        sum="$expected"
+    local bin="$UFW_DOCKER_BIN" tmp="$WORK_DIR/ufw-docker" sum
+    if [ -f "$bin" ] && [ "$(sha256sum "$bin" 2>/dev/null | awk '{print $1}')" = "$UFW_DOCKER_SHA256" ]; then
         say_info "$(t 'Dùng lại ufw-docker đã xác minh trên máy' 'Reusing the locally verified ufw-docker') @ ${UFW_DOCKER_COMMIT:0:12}"
     else
-        curl -fsSL --connect-timeout 15 --max-time 120 -o "$tmp" "$UFW_DOCKER_URL" && [ -s "$tmp" ] || return 1
-        bash -n "$tmp" || { say_bad "$(t 'ufw-docker tải về không qua kiểm tra cú pháp' 'Downloaded ufw-docker failed syntax validation')"; return 1; }
+        curl -fsSL --connect-timeout 15 --max-time 120 -o "$tmp" "$UFW_DOCKER_URL" && [ -s "$tmp" ] || {
+            say_bad "$(t 'Không tải được ufw-docker' 'Could not download ufw-docker')"; return 1; }
         sum=$(sha256sum "$tmp" | awk '{print $1}')
-        install -m 700 "$tmp" "$bin" || return 1
-        state_write_pairs UFW_DOCKER_SHA256 "$sum" UFW_DOCKER_COMMIT "$UFW_DOCKER_COMMIT" || return 1
+        if [ "$sum" != "$UFW_DOCKER_SHA256" ]; then
+            say_bad "$(t 'ufw-docker tải về SAI mã băm, không dùng' 'The downloaded ufw-docker has the WRONG checksum, not used'): ${sum:-?}"
+            return 1
+        fi
+        install -m 700 "$tmp" "${bin}.new" && mv -f "${bin}.new" "$bin" || return 1
     fi
 
     # Without --docker-subnets upstream deliberately trusts all RFC1918/fd00
@@ -4704,6 +5130,11 @@ security_tailscale_only() {
     local port origin rules foreign target
     port=$(get_current_port "$APP_DIR")
 
+    if fw_unfinished; then
+        msg "$(t 'Lần thay đổi mạng trước còn DỞ DANG. Hãy chọn mục 3 (Hoàn tác) trước, rồi làm lại.' \
+                 'The previous network change is UNFINISHED. Choose item 3 (Undo) first, then start again.')" 9 72
+        return 1
+    fi
     # A second run would snapshot the ALREADY locked-down state and lose the
     # way back to the original configuration.
     if [ "$(state_get FW_MODE)" = "tailscale-only" ]; then
@@ -4712,7 +5143,7 @@ security_tailscale_only() {
         savedhash=$(cat "$FW_SUBNET_HASH_FILE" 2>/dev/null || true)
         if [ -x /usr/local/bin/ufw-docker ] && [ -n "$curhash" ] \
            && { [ "$curhash" != "$savedhash" ] || ! systemctl is-active --quiet izz-immich-firewall-sync.timer 2>/dev/null; }; then
-            if install_ufw_docker && install_fw_subnet_sync; then
+            if install_ufw_docker && install_fw_subnet_sync && fw_live_check "$port"; then
                 say_ok "$(t 'Đã đồng bộ lại firewall theo Docker network hiện tại.' \
                             'Firewall rules were refreshed for the current Docker networks.')"
                 pause_return; return
@@ -4720,6 +5151,15 @@ security_tailscale_only() {
             say_bad "$(t 'Không sửa được đồng bộ firewall — nên Hoàn tác rồi bật lại chế độ chỉ-Tailscale.' \
                          'Could not repair firewall synchronization — undo and re-enable Tailscale-only mode.')"
             pause_return; return 1
+        fi
+        if ! fw_live_check "$port"; then
+            msg "$(t "Công cụ ghi nhận chế độ chỉ-Tailscale, nhưng thực tế CHƯA đúng: ${FW_LIVE_WHY}.
+
+Hãy chọn mục 3 (Hoàn tác), rồi bật lại chế độ này." \
+                     "Tailscale-only mode is recorded, but reality DIFFERS: ${FW_LIVE_WHY}.
+
+Choose item 3 (Undo), then enable this mode again.")" 12 74
+            return 1
         fi
         msg "$(t 'Chế độ chỉ-Tailscale ĐANG bật và rule Docker đang đồng bộ.' \
                  'Tailscale-only mode is ALREADY active and Docker firewall rules are synchronized.')" 9 72
@@ -4729,19 +5169,40 @@ security_tailscale_only() {
                                    'No MagicDNS hostname — HTTPS cannot be verified. Enable MagicDNS first.')" 9 74; return; }
 
     origin=$(ssh_origin)
-    if [ -n "$origin" ]; then
-        case "$origin" in
-            100.*|fd7a:115c:a1e0:*) say_ok "$(t "Bạn đang kết nối qua Tailscale ($origin)" "You are connected via Tailscale ($origin)")" ;;
-            *) msg "$(t "Bạn đang SSH từ $origin — KHÔNG phải qua Tailscale.
+    if [ "$origin" = local ]; then
+        say_ok "$(t 'Bạn đang ngồi tại chính máy này' 'You are at the machine itself')"
+    elif is_tailnet_addr "$origin"; then
+        say_ok "$(t "Bạn đang kết nối qua Tailscale ($origin)" "You are connected via Tailscale ($origin)")"
+    elif is_ip_literal "$origin"; then
+        msg "$(t "Bạn đang SSH từ $origin — KHÔNG phải qua Tailscale.
 Bật chế độ này sẽ NGẮT phiên của bạn ngay lập tức.
 
 Hãy kết nối lại: ssh ${SUDO_USER:-user}@${TS_HOST}" \
-                          "You are connected over SSH from $origin — NOT via Tailscale.
+                 "You are connected over SSH from $origin — NOT via Tailscale.
 Enabling this mode would CUT your session immediately.
 
 Reconnect with: ssh ${SUDO_USER:-user}@${TS_HOST}")" 14 76
-               return ;;
-        esac
+        return 1
+    else
+        msg "$(t "Không xác định được bạn đang kết nối từ đâu.
+Bật chế độ này có thể ngắt phiên của bạn, nên công cụ dừng lại.
+Chưa có gì thay đổi.
+
+Hãy làm một trong hai cách, rồi mở lại công cụ:
+ • Vào bằng Tailscale: ssh ${SUDO_USER:-user}@${TS_HOST}
+ • Ngồi tại máy, dùng màn hình và bàn phím của máy
+
+Đang dùng tmux hoặc screen: hãy đóng các cửa sổ kết nối cũ trước." \
+                 "Could not tell where you are connected from.
+This mode might cut your session, so the tool stops here.
+Nothing was changed.
+
+Do one of these, then open the tool again:
+ • Connect via Tailscale: ssh ${SUDO_USER:-user}@${TS_HOST}
+ • Use the screen and keyboard of the machine itself
+
+Using tmux or screen: detach old connections first.")" 19 76
+        return 1
     fi
 
     foreign=$(foreign_firewall)
@@ -4780,7 +5241,7 @@ Remove that mapping first (Remote access → Unpublish) and retry.")" 12 76
     # tailscaled installs its own rule accepting everything on tailscale0
     # ahead of UFW (tailscale/tailscale#11717), so per-port UFW rules on that
     # interface have no effect. Restricting tailnet devices needs ACLs.
-    rules=$(ufw status 2>/dev/null | count_matches -E "ALLOW|DENY|REJECT|LIMIT")
+    rules=$(ufw_status | count_matches -E "ALLOW|DENY|REJECT|LIMIT")
     ask "$(t "CHẾ ĐỘ CHỈ TAILSCALE — một GIAO DỊCH:
  • Tường lửa: chặn mọi kết nối đến từ LAN/Internet
    (${rules} quy tắc UFW hiện có được lưu và khôi phục khi hoàn tác)
@@ -4791,7 +5252,8 @@ Remove that mapping first (Remote access → Unpublish) and retry.")" 12 76
    mở giao diện tailscale0, UFW không chặn được. Muốn giới hạn, dùng ACL:
    https://login.tailscale.com/admin/acls
 
-Tự HOÀN TÁC sau ${ROLLBACK_MIN} phút nếu không xác nhận. Tiếp tục?" \
+Tự HOÀN TÁC sau ${ROLLBACK_MIN} phút, hoặc khi khởi động lại, nếu chưa xác nhận.
+Tiếp tục?" \
             "TAILSCALE-ONLY MODE — one TRANSACTION:
  • Firewall: block all inbound from the LAN/Internet
    (${rules} existing UFW rules are saved and restored on undo)
@@ -4802,7 +5264,8 @@ Tự HOÀN TÁC sau ${ROLLBACK_MIN} phút nếu không xác nhận. Tiếp tục
    Tailscale opens tailscale0 itself and UFW cannot restrict it. To limit
    them, use ACLs: https://login.tailscale.com/admin/acls
 
-Auto ROLLBACK in ${ROLLBACK_MIN} minutes unless confirmed. Continue?")" 24 80 || return
+Auto ROLLBACK in ${ROLLBACK_MIN} minutes, or at a reboot, unless confirmed.
+Continue?")" 24 80 || return
 
     clear
     banner "$(t 'ÁP DỤNG GIAO DỊCH MẠNG' 'APPLYING NETWORK TRANSACTION')"
@@ -4890,15 +5353,9 @@ From ANOTHER DEVICE in your tailnet, try:
   https://${TS_HOST}
 
 Do BOTH work?  (No → roll back now)")" 17 76; then
-        if state_set FW_MODE tailscale-only && install_fw_subnet_sync; then
-            disarm_deadman
-            FW_TXN_ACTIVE=false
+        if fw_confirm_keep "$port"; then
             say_ok "$(t 'Đã giữ cấu hình và bật đồng bộ rule khi Docker network thay đổi. Bản chụp trạng thái cũ được giữ cho lần hoàn tác sau.' \
                         'Configuration kept; Docker-network firewall rules will be refreshed automatically. The original snapshot is kept for a later undo.')"
-        else
-            say_bad "$(t 'Không lưu/giám sát được trạng thái firewall — hoàn tác để tránh cấu hình không được quản lý.' \
-                         'Could not persist/monitor firewall state — rolling back to avoid an unmanaged configuration.')"
-            if fw_rollback_now; then state_set FW_MODE "" || true; fi
         fi
     else
         fw_rollback_now
@@ -4910,7 +5367,7 @@ module_security() {
     local port c
     port=$(get_current_port "$APP_DIR")
     c=$(whiptail --backtitle "$BACKTITLE" --title "$(t 'BẢO MẬT MẠNG' 'NETWORK SECURITY')" \
-        --menu "Tailscale: ${TS_IP}  |  Immich: :${port}  |  $(t 'chế độ' 'mode'): $(state_get FW_MODE)\n\n$FOOTER_MSG" 20 80 5 \
+        --menu "Tailscale: ${TS_IP}  |  Immich: :${port}  |  $(t 'chế độ' 'mode'): $(fw_mode_label)\n\n$FOOTER_MSG" 20 80 5 \
         "1" "👁  $(t 'Xem trạng thái (không sửa gì)' 'Show status (read-only)')" \
         "2" "🔒 $(t 'Chỉ cho truy cập qua Tailscale' 'Allow access only via Tailscale')" \
         "3" "↩️  $(t 'Hoàn tác về trạng thái trước đó' 'Undo — restore the previous state')" \
@@ -4918,27 +5375,28 @@ module_security() {
         "5" "📦 $(t 'Xem pin ufw-docker' 'Show ufw-docker pin')" 3>&1 1>&2 2>&3) || return
     case "$c" in
       1) clear; banner "$(t 'TRẠNG THÁI BẢO MẬT' 'SECURITY STATUS')"
-         echo "$(t 'Bạn đang kết nối từ' 'You are connected from'): $(ssh_origin || true)"
+         echo "$(t 'Bạn đang kết nối từ' 'You are connected from'): $(origin_label "$(ssh_origin)")"
          echo ""
          ss -Htlnp 2>/dev/null | grep -E ":(22|${port}|3000|8888) " || say_info "—"
          port_is_loopback_only "$port" && say_ok "$(t 'Immich chỉ nghe loopback' 'Immich listens on loopback only')"
          port_is_lan_open "$port" && say_warn "$(t 'Immich mở ra LAN' 'Immich is open to the LAN')"
          echo ""
-         ufw status verbose 2>/dev/null || say_info "$(t 'Chưa cài ufw' 'ufw not installed')"
+         ufw_status verbose || say_info "$(t 'Chưa cài ufw' 'ufw not installed')"
          echo ""
          tailscale serve status 2>/dev/null
+         echo ""
+         echo "$(t 'Chế độ mạng' 'Network mode'): $(fw_mode_label)"
+         [ -s "$FW_DEADMAN_LAST" ] && [ "$(deadman_last result)" = ok ] && say_info "$(fw_undone_text)"
          pause_return ;;
       2) run_locked security_tailscale_only ;;
       3) clear
-         if [ -f "$FW_SNAP/compose.yml" ] && [ -x /usr/local/bin/izz-firewall-rollback.sh ]; then
+         if [ -f "$FW_SNAP/compose.yml" ] && [ -x "$FW_ROLLBACK_SCRIPT" ]; then
             if run_locked fw_rollback_now; then
-                if state_set FW_MODE ""; then
-                    mv "$FW_SNAP" "${FW_SNAP}.used-$(date +%s)" 2>/dev/null || true
-                else
-                    say_warn "$(t 'Mạng đã hoàn tác nhưng không xoá được cờ trạng thái; giữ snapshot để đối chiếu.' \
-                                  'Network was restored but the state flag could not be cleared; snapshot is kept for reference.')"
-                fi
+                state_set FW_MODE "" || say_warn "$(t 'Mạng đã hoàn tác nhưng không xoá được cờ trạng thái.' \
+                                                      'Network was restored but the state flag could not be cleared.')"
             fi
+         elif fw_undone_by_timer && [ "$(state_get FW_MODE)" != tailscale-only ]; then
+            say_info "$(fw_undone_text) $(t 'Không còn gì để hoàn tác.' 'There is nothing left to undo.')"
          else
             say_bad "$(t 'Không có snapshot mạng hợp lệ — TỪ CHỐI tự tắt UFW hoặc sửa Compose vì không biết trạng thái gốc.' \
                          'No valid network snapshot exists — REFUSING to disable UFW or edit Compose because the original state is unknown.')"
@@ -4952,6 +5410,7 @@ module_security() {
       5) clear
          echo "ufw-docker commit: $UFW_DOCKER_COMMIT"
          echo "URL: $UFW_DOCKER_URL"
+         echo "SHA-256: $UFW_DOCKER_SHA256"
          say_info "$(t 'Pin chỉ thay đổi khi phát hành bản izz-immich mới.' 'The pin changes only in a new izz-immich release.')"
          pause_return ;;
     esac
@@ -5756,19 +6215,39 @@ report_body() {
 
 # Second layer behind the allowlist above. Loopback and wildcard addresses stay
 # readable because they matter for support and identify nobody.
+#
+# Order matters: quoted values are cut first and leave a one-byte mark (R), so
+# the rules for unquoted values, which cut to the end of the line, never touch
+# what is already done. A password without quotes may contain spaces and nothing
+# marks its end: losing the rest of that line is the safe side.
+# LC_ALL=C: in a UTF-8 locale "." stops at an invalid byte, leaving the tail.
 redact_report() {
-    sed -E \
-        -e 's/("[A-Za-z_]*(password|passwd|secret|token|key)[A-Za-z_]*"[[:space:]]*:[[:space:]]*)"[^"]*"/\1"<redacted>"/Ig' \
-        -e 's/(PASSWORD|PASSWD|SECRET|TOKEN|API_?KEY|[A-Z_]*KEY)[[:space:]]*[=:][[:space:]]*[^[:space:]]+/\1=<redacted>/Ig' \
-        -e 's#(https?://)[^/@[:space:]]+:[^/@[:space:]]+@#\1<redacted>@#g' \
-        -e 's/(Bearer|x-api-key:?)[[:space:]]+[A-Za-z0-9._~+\/=-]+/\1 <redacted>/Ig' \
-        -e 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+/<email>/g' \
-        -e 's/[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.ts\.net/<tailnet-host>/Ig' \
-        -e 's/([0-9a-f]{1,4}:){3,7}(:?[0-9a-f]{1,4}){1,5}/<ipv6-or-mac>/Ig' \
-        -e 's/(^|[^0-9.])127\.0\.0\.1([^0-9.]|$)/\1@LOOP@\2/g; s/(^|[^0-9.])0\.0\.0\.0([^0-9.]|$)/\1@ANY@\2/g' \
-        -e 's/(^|[^0-9.])100\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}/\1<tailscale-ip>/g' \
+    local R=$'\001' LO=$'\002' ANY=$'\003' SH=$'\004' LO6=$'\005'
+    local key='[A-Za-z0-9_.-]*(password|passwd|passphrase|secret|token|key|authorization|cookie|slug)[A-Za-z0-9_]*'
+    local h='[0-9A-Fa-f]{1,4}' b='(^|[^0-9A-Za-z:])'
+    LC_ALL=C sed -E \
+        -e "s/[${R}-"$'\010'"]//g" \
+        -e "s#((postgres(ql)?|rediss?|mysql|mariadb|amqps?|mongodb(\\+srv)?|smb|s?ftp)://)[^[:space:]]*@#\\1${R}@#Ig" \
+        -e "s#([a-z][a-z0-9+.-]*://)[^/[:space:]\"'<>]*@#\\1${R}@#Ig" \
+        -e "s#(/usr|/\\.?local)/share/#\\1${SH}#g" \
+        -e "s#/(share|s)/[^]/[:space:]?&\"'\\<>)]+#/\\1/${R}#g" -e "s#${SH}#/share/#g" \
+        -e "s/([?&](key|slug|password|token)=)[^&[:space:]\"']+/\\1${R}/Ig" \
+        -e "s/(${key}\\\\?[\"']?[[:space:]]*[=:][[:space:]]*)(\\\\\"[^\"]*\\\\\"|\"([^\"\\]|\\\\.)*\"|'([^'\\]|\\\\.)*')/\\1${R}/Ig" \
+        -e "s/(${key}\\\\?[\"'][[:space:]]*[=:][[:space:]]*)[^][{}\"',\\[:space:]${R}]+/\\1${R}/Ig" \
+        -e "s/((password|passwd|passphrase|secret|authorization|cookie)[[:space:]]*[=:][[:space:]]*)[^[:space:]${R}].*/\\1${R}/I" \
+        -e "s/((token|key|slug)[[:space:]]*[=:][[:space:]]*)[^[:space:]${R}]+/\\1${R}/Ig" \
+        -e "s/(--?(password|passwd|token|api-?key|key)[[:space:]]+)[^[:space:]${R}]+/\\1${R}/Ig" \
+        -e "s/(Bearer|x-api-key:?)[[:space:]]+[A-Za-z0-9._~+\\/=-]+/\\1 ${R}/Ig" \
+        -e "s/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+/<email>/g" \
+        -e "s/[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*\\.ts\\.net/<tailnet-host>/Ig" \
+        -e ':v4' -e "s/(^|[^0-9.])127\\.0\\.0\\.1([^0-9.]|\$)/\\1${LO}\\2/; s/(^|[^0-9.])0\\.0\\.0\\.0([^0-9.]|\$)/\\1${ANY}\\2/; t v4" \
+        -e 's/(^|[^0-9.])100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.[0-9]{1,3}\.[0-9]{1,3}/\1<tailscale-ip>/g' \
         -e 's/(^|[^0-9.v])[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}/\1<ip>/g' \
-        -e 's/@LOOP@/127.0.0.1/g; s/@ANY@/0.0.0.0/g'
+        -e ':v6' -e "s/${b}::1((:[0-9]{1,5}|:\\*)?([^0-9A-Fa-f:.]|\$))/\\1${LO6}\\2/; t v6" \
+        -e "s/${b}${h}(:${h}){0,6}::(${h}(:${h}){0,6})?/\\1<ipv6-or-mac>/g" \
+        -e "s/${b}::${h}(:${h}){1,6}/\\1<ipv6-or-mac>/g" \
+        -e "s/(${h}:){3,7}(:?${h}){1,5}/<ipv6-or-mac>/g" \
+        -e "s/${LO}/127.0.0.1/g; s/${ANY}/0.0.0.0/g; s/${LO6}/::1/g; s/${R}/<redacted>/g"
 }
 
 module_diagnostics() {
@@ -7419,8 +7898,8 @@ upgrade_generated_scripts() {
             echo "⚠️  $(t 'Không xác định được ổ sao lưu cũ — hãy thiết lập lại sao lưu' 'Could not identify the old backup disk — please set up backup again')"
         fi
     fi
-    if [ -f "$FW_SNAP/compose.yml" ] && [ -f /usr/local/bin/izz-firewall-rollback.sh ] \
-       && ! grep -q "Generated by izz-immich ${VERSION} " /usr/local/bin/izz-firewall-rollback.sh; then
+    if [ -f "$FW_SNAP/compose.yml" ] && [ -f "$FW_ROLLBACK_SCRIPT" ] \
+       && ! grep -q "Generated by izz-immich ${VERSION} " "$FW_ROLLBACK_SCRIPT"; then
         APP_DIR="$app" write_fw_rollback
     fi
     return 0

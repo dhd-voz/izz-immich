@@ -1,0 +1,3 @@
+echo "== a bad Docker signing key removes nothing"
+fresh; o=$(run 'docker_inventory(){ DK_WORKS=false; DK_SNAP=false; DK_OTHER=0; }; ensure_docker_running(){ return 1; }; docker_pkg_broken(){ return 0; }; apt_mutation_allowed(){ return 0; }
+apt_install(){ :; }; pkg_installed(){ return 0; }; apt_get(){ echo "APT $*" >> "$TT/apt.log"; }; curl(){ :; }; apt_key_is(){ return 1; }; install(){ :; }; install_docker_ce; echo rc=$?'); has "wrong key stops the installation" "rc=1" "$o"; has "the key is named as the cause" "vân tay" "$o"; hasnt "no package was removed" "remove" "$(cat "$TT/apt.log" 2>/dev/null)"
