@@ -102,7 +102,30 @@ LANG_UI="vi"
 t() { if [ "$LANG_UI" = "en" ]; then printf '%s' "$2"; else printf '%s' "$1"; fi; }
 
 BACKTITLE="izz-immich v${VERSION} | DHD@VOZ | ${PROJECT_URL}"
-FOOTER_MSG="⚠️  Sao lưu dữ liệu trước khi bắt đầu / Back up your data before starting"
+footer_msg() { printf '⚠️  %s' "$(t 'Sao lưu dữ liệu trước khi bắt đầu' 'Back up your data before starting')"; }
+
+# The language before anybody has chosen one: Vietnamese when the person's own
+# session is Vietnamese, else English. Under sudo that is the session behind it,
+# because sudo may hand over only a part of the environment.
+LOCALE_FILE="/etc/default/locale"
+lang_default() {
+    local l="" pid="$$" i uid
+    if [ -n "${SUDO_UID:-}" ]; then
+        for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+            pid=$(awk '/^PPid:/{print $2; exit}' "$PROC_DIR/$pid/status" 2>/dev/null)
+            [[ "$pid" =~ ^[0-9]+$ ]] && [ "$pid" -gt 1 ] || break
+            uid=$(awk '/^Uid:/{print $2; exit}' "$PROC_DIR/$pid/status" 2>/dev/null)
+            [ "$uid" = "$SUDO_UID" ] || continue
+            l=$({ tr '\0' '\n' < "$PROC_DIR/$pid/environ"; } 2>/dev/null | lang_of_env)
+            break
+        done
+    fi
+    [ -n "$l" ] || l="${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}"
+    [ -n "$l" ] || l=$({ tr -d "\"'" < "$LOCALE_FILE"; } 2>/dev/null | lang_of_env)
+    case "$l" in vi|vi[_.@-]*) echo vi ;; *) echo en ;; esac
+}
+# stdin: NAME=value lines; the first that is set wins, as in the C library.
+lang_of_env() { awk -F= '/^(LC_ALL|LC_MESSAGES|LANG)=/{v[$1]=$2} END{print (v["LC_ALL"] != "" ? v["LC_ALL"] : v["LC_MESSAGES"] != "" ? v["LC_MESSAGES"] : v["LANG"])}'; }
 
 # -----------------------------------------------------------------------------
 # Logging and terminal output
@@ -2006,7 +2029,7 @@ setup_wizard() {
         local c
         c=$(whiptail --backtitle "$BACKTITLE" --title "$(t 'ĐÃ CÓ CÀI ĐẶT' 'EXISTING INSTALLATION')" --menu \
 "$(t "Phát hiện Immich tại ${APP_DIR}. Khuyến nghị dùng Sửa lỗi." \
-    "Immich already exists at ${APP_DIR}. Repair is recommended.")\n\n$FOOTER_MSG" 16 80 3 \
+    "Immich already exists at ${APP_DIR}. Repair is recommended.")\n\n$(footer_msg)" 16 80 3 \
             "1" "🔄 $(t 'Sửa lỗi (khuyến nghị)' 'Repair (recommended)')" \
             "2" "♻️  $(t 'Cài lại — GIỮ cấu hình, đường dẫn dữ liệu, cổng, phiên bản' 'Reinstall — KEEP config, data paths, port, version')" \
             "0" "$(t 'Huỷ' 'Cancel')" 3>&1 1>&2 2>&3) || return
@@ -2031,10 +2054,10 @@ Better choose No, reconnect it and restart the computer.
 
 Install a NEW, empty Immich somewhere else anyway?")" 14 76 || return 1
         fi
-        m=$(whiptail --backtitle "$BACKTITLE" --title "CHẾ ĐỘ CÀI ĐẶT / SETUP MODE" \
-            --menu "$(t 'Chọn chế độ cài đặt' 'Choose a setup mode'):\n\n$FOOTER_MSG" 16 78 2 \
-            "1" "⚡ Nhanh — mặc định / Quick — defaults (${DEFAULT_APP_DIR}, :${DEFAULT_PORT})" \
-            "2" "⚙️  Tuỳ chỉnh / Custom (thư mục, cổng / folder, port)" 3>&1 1>&2 2>&3) || return
+        m=$(whiptail --backtitle "$BACKTITLE" --title "$(t 'CHẾ ĐỘ CÀI ĐẶT' 'SETUP MODE')" \
+            --menu "$(t 'Chọn chế độ cài đặt' 'Choose a setup mode'):\n\n$(footer_msg)" 16 78 2 \
+            "1" "⚡ $(t 'Nhanh, theo mặc định' 'Quick, with defaults') (${DEFAULT_APP_DIR}, :${DEFAULT_PORT})" \
+            "2" "⚙️  $(t 'Tuỳ chỉnh (thư mục, cổng)' 'Custom (folder, port)')" 3>&1 1>&2 2>&3) || return
         if [ "$m" = "2" ]; then
             local in
             in=$(whiptail --backtitle "$BACKTITLE" --inputbox "$(t 'Thư mục cài đặt (dành riêng cho Immich):' 'Install directory (dedicated to Immich):')" 10 70 "$dir" 3>&1 1>&2 2>&3) || return
@@ -2891,7 +2914,7 @@ do_one_import() {
 
     local dir
     dir=$(whiptail --backtitle "$BACKTITLE" --title "$(t 'CHỌN NGUỒN' 'SELECT SOURCE')" \
-        --menu "$(t 'Các nguồn sẵn sàng (số file đã quét):' 'Ready sources (media counts pre-scanned):')\n\n$FOOTER_MSG" 20 84 8 \
+        --menu "$(t 'Các nguồn sẵn sàng (số file đã quét):' 'Ready sources (media counts pre-scanned):')\n\n$(footer_msg)" 20 84 8 \
         "${SRC_ITEMS[@]}" "MANUAL" "✏️  $(t 'Nhập đường dẫn thủ công' 'Enter a path manually')" 3>&1 1>&2 2>&3) || return
     if [ "$dir" = "MANUAL" ]; then
         dir=$(whiptail --backtitle "$BACKTITLE" --inputbox "$(t 'Đường dẫn thư mục' 'Directory path'):" 10 72 "" 3>&1 1>&2 2>&3) || return
@@ -2908,7 +2931,7 @@ do_one_import() {
     if [ ${#sub_items[@]} -gt 0 ]; then
         local pick
         pick=$(whiptail --backtitle "$BACKTITLE" --title "$(t 'THU HẸP PHẠM VI' 'NARROW DOWN')" \
-            --menu "$(t 'Chọn thư mục con hoặc lấy toàn bộ:' 'Pick a subfolder or take everything:')\n\n$FOOTER_MSG" 20 84 8 \
+            --menu "$(t 'Chọn thư mục con hoặc lấy toàn bộ:' 'Pick a subfolder or take everything:')\n\n$(footer_msg)" 20 84 8 \
             "$dir" "★ $(t 'TOÀN BỘ' 'EVERYTHING') ($(media_count_cached "$dir") media)" \
             "${sub_items[@]}" 3>&1 1>&2 2>&3) && dir="$pick"
     fi
@@ -3036,7 +3059,7 @@ Continue?')" 19 76; then
 Mount và kết quả quét được GIỮ giữa các lần nhập." \
                         "Session mounts: ${#MOUNTED_LIST[@]}  |  RAID: ${#ACTIVATED_MD[@]}  |  LVM: ${#ACTIVATED_VG[@]}  |  Immich :$port
 
-Mounts and scan results are KEPT between imports.")\n\n$FOOTER_MSG" 21 80 7 \
+Mounts and scan results are KEPT between imports.")\n\n$(footer_msg)" 21 80 7 \
             "1" "📥 $(t 'Nhập một thư mục' 'Import a folder')" \
             "2" "🔄 $(t 'Quét lại số liệu' 'Rescan counts')" \
             "3" "💽 $(t 'Mount thêm ổ vừa cắm' 'Mount newly attached disks')" \
@@ -3122,10 +3145,9 @@ flock -n 7 || { echo "another izz-immich operation is running — skipped"; exit
 # file is only searched, never sourced. A skip leaves the last status as it is.
 if [ -e "\$STATE_FILE" ]; then
     MARK=\$(grep -m1 '^RESTORE_IN_PROGRESS=' "\$STATE_FILE"); rc=\$?
-    [ "\$rc" -le 1 ] || { echo "Không đọc được / cannot read \$STATE_FILE"; exit 1; }
+    [ "\$rc" -le 1 ] || { echo "$(t 'Không đọc được' 'Cannot read') \$STATE_FILE"; exit 1; }
     if [ "\${MARK#*=}" = 1 ]; then
-        echo "Bỏ qua sao lưu: lần KHÔI PHỤC trước bị ngắt giữa chừng, database chưa đúng. Hãy mở izz-immich và vào Sửa lỗi."
-        echo "Backup skipped: a previous RESTORE was interrupted and the database is not right. Open izz-immich and run Repair."
+        echo "$(t 'Bỏ qua sao lưu: lần KHÔI PHỤC trước bị ngắt giữa chừng, database chưa đúng. Hãy mở izz-immich và vào Sửa lỗi.' 'Backup skipped: a previous RESTORE was interrupted and the database is not right. Open izz-immich and run Repair.')"
         exit 75
     fi
 fi
@@ -3744,7 +3766,7 @@ After a disconnect, log in again and type:  tmux attach -t izz")" 19 78
     local set
     set=$(whiptail --backtitle "$BACKTITLE" --title "$(t 'CHỌN BỘ SAO LƯU' 'SELECT BACKUP SET')" \
         --menu "$(t 'Mỗi bộ gồm database + cấu hình + phiên bản cùng thời điểm.' \
-                    'Each set holds database + config + version from the same moment.')\n\n$FOOTER_MSG" 20 84 8 \
+                    'Each set holds database + config + version from the same moment.')\n\n$(footer_msg)" 20 84 8 \
         "${RS_ITEMS[@]}" 3>&1 1>&2 2>&3) || return
 
     local dump="$set/immich-db.sql.gz" cfgdir="$set/config" ver want_n dbu dbn hdr
@@ -4150,9 +4172,9 @@ Data was restored to the new target at $(best_immich_url "$port").")" 16 76
 module_backup() {
     [ -f "${APP_DIR}/.env" ] || { msg "$(t 'Chưa cài Immich' 'Immich is not installed')" 8 62; return; }
     local c
-    c=$(whiptail --backtitle "$BACKTITLE" --title "$(t 'SAO LƯU' 'BACKUP') / BACKUP" \
+    c=$(whiptail --backtitle "$BACKTITLE" --title "$(t 'SAO LƯU' 'BACKUP')" \
         --menu "$(t 'Database + thư viện ảnh + cấu hình, theo từng bộ cùng thời điểm.' \
-                    'Database + library + config, as sets taken at the same moment.')\n\n$FOOTER_MSG" 18 78 5 \
+                    'Database + library + config, as sets taken at the same moment.')\n\n$(footer_msg)" 18 78 5 \
         "1" "⚙️  $(t 'Thiết lập sao lưu hằng ngày' 'Set up daily backup')" \
         "2" "▶️  $(t 'Chạy sao lưu ngay' 'Run a backup now')" \
         "3" "📋 $(t 'Trạng thái & nhật ký' 'Status & log')" \
@@ -4292,7 +4314,7 @@ safe_purge() {
 module_cleanup() {
     local c
     c=$(whiptail --backtitle "$BACKTITLE" --title "$(t 'DỌN DẸP' 'CLEANUP')" \
-        --menu "$(t 'Mặc định là RÀ SOÁT — chỉ xem, không xoá gì.' 'The default is AUDIT — read-only.')\n\n$FOOTER_MSG" 18 78 4 \
+        --menu "$(t 'Mặc định là RÀ SOÁT — chỉ xem, không xoá gì.' 'The default is AUDIT — read-only.')\n\n$(footer_msg)" 18 78 4 \
         "1" "👁  $(t 'Rà soát dung lượng (chỉ đọc)' 'Audit disk usage (read-only)')" \
         "2" "🧹 $(t 'Dọn an toàn: cache Docker, apt, log' 'Safe clean: Docker cache, apt, logs')" \
         "3" "📦 $(t 'Gỡ dịch vụ không dùng (có giải thích)' 'Remove unused services (explained)')" \
@@ -4405,7 +4427,7 @@ Enable MagicDNS + HTTPS Certificates at:
     fi
     local host="$TS_HOST" c
     c=$(whiptail --backtitle "$BACKTITLE" --title "$(t 'TRUY CẬP TỪ XA' 'REMOTE ACCESS')" \
-        --menu "$(t "Tên máy trong tailnet: $host" "Tailnet hostname: $host")\n\n$FOOTER_MSG" 19 80 5 \
+        --menu "$(t "Tên máy trong tailnet: $host" "Tailnet hostname: $host")\n\n$(footer_msg)" 19 80 5 \
         "1" "📋 $(t 'Xem các dịch vụ đã mở' 'List published services')" \
         "2" "➕ $(t 'Mở một dịch vụ qua cổng HTTPS riêng' 'Publish a service on its own HTTPS port')" \
         "3" "🧪 $(t 'Thử truy cập tất cả' 'Test all endpoints')" \
@@ -5511,7 +5533,7 @@ module_security() {
     local port c
     port=$(get_current_port "$APP_DIR")
     c=$(whiptail --backtitle "$BACKTITLE" --title "$(t 'BẢO MẬT MẠNG' 'NETWORK SECURITY')" \
-        --menu "Tailscale: ${TS_IP}  |  Immich: :${port}  |  $(t 'chế độ' 'mode'): $(fw_mode_label)\n\n$FOOTER_MSG" 20 80 5 \
+        --menu "Tailscale: ${TS_IP}  |  Immich: :${port}  |  $(t 'chế độ' 'mode'): $(fw_mode_label)\n\n$(footer_msg)" 20 80 5 \
         "1" "👁  $(t 'Xem trạng thái (không sửa gì)' 'Show status (read-only)')" \
         "2" "🔒 $(t 'Chỉ cho truy cập qua Tailscale' 'Allow access only via Tailscale')" \
         "3" "↩️  $(t 'Hoàn tác về trạng thái trước đó' 'Undo — restore the previous state')" \
@@ -5903,7 +5925,7 @@ Immich v$((IMMICH_MAX_MAJOR + 1)) trở lên CHƯA được hỗ trợ trong b�
                     "Running: $current
 ${floor_note}
 Only an exact version such as v3.4.3 is accepted.
-Immich v$((IMMICH_MAX_MAJOR + 1)) and later are NOT supported by this izz-immich release.")\n\n$FOOTER_MSG" 20 82 $((${#items[@]} / 2)) \
+Immich v$((IMMICH_MAX_MAJOR + 1)) and later are NOT supported by this izz-immich release.")\n\n$(footer_msg)" 20 82 $((${#items[@]} / 2)) \
         "${items[@]}" 3>&1 1>&2 2>&3) || return
 
     case "$choice" in
@@ -5919,7 +5941,7 @@ Immich v$((IMMICH_MAX_MAJOR + 1)) and later are NOT supported by this izz-immich
         4) pg19_upgrade; return ;;
         2)
             input_ver=$(whiptail --backtitle "$BACKTITLE" --title "$(t 'PHIÊN BẢN MỤC TIÊU' 'TARGET VERSION')" \
-                --inputbox "$(t 'Nhập ví dụ: v3.4.3' 'Example: v3.4.3')\n\n$FOOTER_MSG" 11 70 "" 3>&1 1>&2 2>&3) || return
+                --inputbox "$(t 'Nhập ví dụ: v3.4.3' 'Example: v3.4.3')\n\n$(footer_msg)" 11 70 "" 3>&1 1>&2 2>&3) || return
             target="$input_ver"; [[ "$target" == v* ]] || target="v${target}"
             ;;
         *) return ;;
@@ -6199,7 +6221,7 @@ select_esp() {
 module_migrate() {
     local c
     c=$(whiptail --backtitle "$BACKTITLE" --title "$(t 'CHUYỂN PHẦN CỨNG' 'HARDWARE MIGRATION')" \
-        --menu "$(t 'Dùng khi mang ổ đĩa đã cài sang một máy khác.' 'For moving an installed disk to a different machine.')\n\n$FOOTER_MSG" 18 80 3 \
+        --menu "$(t 'Dùng khi mang ổ đĩa đã cài sang một máy khác.' 'For moving an installed disk to a different machine.')\n\n$(footer_msg)" 18 80 3 \
         "1" "📤 $(t 'A. Chuẩn bị TRƯỚC khi rút ổ' 'A. Prepare BEFORE removing the disk')" \
         "2" "📥 $(t 'B. Khôi phục SAU khi lắp máy mới' 'B. Recover AFTER installing in the new machine')" \
         "3" "📄 $(t 'Xem hồ sơ phần cứng đã lưu' 'Show the saved hardware profile')" 3>&1 1>&2 2>&3) || return
@@ -6223,9 +6245,9 @@ generate_homepage() {
     [ "$TS_OK" = true ] && host="$TS_HOST"
     mkdir -p "$(dirname "$HOMEPAGE_FILE")"
     {
+        printf '<!DOCTYPE html>\n<html lang="%s">' "$LANG_UI"
         cat <<'HTMLHEAD'
-<!DOCTYPE html>
-<html lang="vi"><head><meta charset="utf-8">
+<head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>izz-immich</title>
 <style>
@@ -6247,25 +6269,23 @@ footer{margin-top:32px;padding-top:20px;border-top:1px solid var(--line);color:v
 footer a{color:var(--accent);text-decoration:none}
 </style></head><body><div class="wrap">
 <h1>izz-immich</h1>
-<p class="sub">Máy chủ ảnh cá nhân / Personal photo server</p>
 HTMLHEAD
-        card "http://localhost:${port}" "🖼️" "Immich" "http://localhost:${port} — Ảnh &amp; video / Photos &amp; videos"
-        [ -n "$host" ] && card "https://${host}" "🔐" "Immich (Tailscale)" "https://${host} — Truy cập từ xa có mã hoá / Encrypted remote access"
+        printf '<p class="sub">%s</p>\n' "$(t 'Máy chủ ảnh cá nhân' 'Personal photo server')"
+        card "http://localhost:${port}" "🖼️" "Immich" "http://localhost:${port} — $(t 'Ảnh &amp; video' 'Photos &amp; videos')"
+        [ -n "$host" ] && card "https://${host}" "🔐" "Immich (Tailscale)" "https://${host} — $(t 'Truy cập từ xa có mã hoá' 'Encrypted remote access')"
         for p in 8888 3000; do
             ss -Htln "sport = :${p}" 2>/dev/null | grep -q . || continue
             case "$p" in
-                8888) card "http://localhost:8888" "📊" "Beszel" "http://localhost:8888 — Giám sát máy chủ / Server monitoring" ;;
-                3000) card "http://localhost:3000" "🐳" "Dockhand" "http://localhost:3000 — Quản lý Docker / Docker management" ;;
+                8888) card "http://localhost:8888" "📊" "Beszel" "http://localhost:8888 — $(t 'Giám sát máy chủ' 'Server monitoring')" ;;
+                3000) card "http://localhost:3000" "🐳" "Dockhand" "http://localhost:3000 — $(t 'Quản lý Docker' 'Docker management')" ;;
             esac
         done
-        [ "$TS_OK" = true ] && card "https://login.tailscale.com/admin/machines" "🔗" "Tailscale Admin" "Quản lý thiết bị / Manage devices (trang ngoài / external site)"
+        [ "$TS_OK" = true ] && card "https://login.tailscale.com/admin/machines" "🔗" "Tailscale Admin" "$(t 'Quản lý thiết bị (trang ngoài)' 'Manage devices (external site)')"
         cat <<HTMLFOOT
 <footer>
-Trang này được tạo trên máy của bạn và không tải tài nguyên bên ngoài nào.
-Chỉ khi bạn bấm vào liên kết "Tailscale Admin" hoặc trang dự án thì trình duyệt mới kết nối ra ngoài.<br>
-Generated on your machine and loads no external resources. Your browser only
-connects out when you follow the "Tailscale Admin" or project links.<br><br>
-izz-immich v${VERSION} &middot; <a href="${PROJECT_URL}">Trang chủ / Home</a> &middot;
+$(t 'Trang này được tạo trên máy của bạn và không tải tài nguyên bên ngoài nào. Chỉ khi bạn bấm vào liên kết "Tailscale Admin" hoặc trang dự án thì trình duyệt mới kết nối ra ngoài.' \
+    'This page was made on your machine and loads nothing from outside. Your browser only connects out when you follow the "Tailscale Admin" or project links.')<br><br>
+izz-immich v${VERSION} &middot; <a href="${PROJECT_URL}">$(t 'Trang chủ' 'Home')</a> &middot;
 <a href="${REPO_URL}">GitHub</a> &middot; DHD@VOZ
 </footer>
 </div></body></html>
@@ -6310,15 +6330,15 @@ write_as_user() {
 module_shortcuts() {
     local c
     c=$(whiptail --backtitle "$BACKTITLE" --title "$(t 'LỐI TẮT' 'SHORTCUTS')" \
-        --menu "$(t 'Tạo lối tắt để mở nhanh các dịch vụ.' 'Create shortcuts to your services.')\n\n$FOOTER_MSG" 17 78 3 \
+        --menu "$(t 'Tạo lối tắt để mở nhanh các dịch vụ.' 'Create shortcuts to your services.')\n\n$(footer_msg)" 17 78 3 \
         "1" "🏠 $(t 'Tạo trang chủ cục bộ + lối tắt' 'Create local homepage + shortcut')" \
         "2" "🌐 $(t 'Lối tắt tới trang chủ dự án' 'Shortcut to the project website')" \
         "3" "👁  $(t 'Mở trang chủ cục bộ ngay' 'Open the local homepage now')" 3>&1 1>&2 2>&3) || return
     clear
     case "$c" in
       1) generate_homepage; say_ok "$HOMEPAGE_FILE"
-         make_desktop_link "izz-immich" "file://${HOMEPAGE_FILE}" "izz-immich" "Open your services / Mở các dịch vụ" ;;
-      2) make_desktop_link "izz-immich-web" "$PROJECT_URL" "izz-immich (Web)" "Project homepage / Trang chủ dự án" ;;
+         make_desktop_link "izz-immich" "file://${HOMEPAGE_FILE}" "izz-immich" "$(t 'Mở các dịch vụ' 'Open your services')" ;;
+      2) make_desktop_link "izz-immich-web" "$PROJECT_URL" "izz-immich (Web)" "$(t 'Trang chủ dự án' 'Project homepage')" ;;
       3) [ -f "$HOMEPAGE_FILE" ] || generate_homepage
          open_url "file://${HOMEPAGE_FILE}" "$(t 'Trang chủ cục bộ' 'Local homepage')" ;;
     esac
@@ -6408,7 +6428,7 @@ redact_report() {
 module_diagnostics() {
     local c
     c=$(whiptail --backtitle "$BACKTITLE" --title "$(t 'CHẨN ĐOÁN' 'DIAGNOSTICS')" \
-        --menu "$FOOTER_MSG" 15 76 3 \
+        --menu "$(footer_msg)" 15 76 3 \
         "1" "🔍 $(t 'Kiểm tra toàn hệ thống' 'Full system check')" \
         "2" "📄 $(t 'Xuất báo cáo để gửi kèm khi báo lỗi' 'Export a report for bug reports')" \
         "3" "📜 $(t 'Xem nhật ký công cụ' 'View the tool log')" 3>&1 1>&2 2>&3) || return
@@ -6890,7 +6910,7 @@ menu_simple() {
             care=("7" "🚀 $(t 'Cài đặt lần đầu' 'Initial setup')")
         fi
         [ "$IMMICH_INSTALLED" = true ] && care+=("8" "🩺 $(t 'Kiểm tra bản sao lưu' 'Check the backup')")
-        menu_fit 32 86 $((6 + (${#care[@]} + ${#extra[@]}) / 2))
+        menu_fit 33 86 $((7 + (${#care[@]} + ${#extra[@]}) / 2))
         c=$(whiptail --backtitle "$BACKTITLE" --title "izz-immich v${VERSION}" \
             --menu "${MF_TEXT}\n" "$MF_H" "$MF_W" "$MF_N" \
             ${extra[@]+"${extra[@]}"} \
@@ -6900,6 +6920,7 @@ menu_simple() {
             "4" "🔍 $(t 'Kiểm tra tình trạng máy' 'Check machine health')" \
             "${care[@]}" \
             "W" "🖥  $(t 'Trang điều khiển, cảnh báo, cập nhật công cụ' 'Control page, alerts, tool update')" \
+            "L" "🌏 Đổi ngôn ngữ / Change language" \
             "9" "⚙️  $(t 'Chuyển sang chế độ nâng cao' 'Switch to advanced mode')" 3>&1 1>&2 2>&3) || { clear; exit 0; }
         case "$c" in
             R) run_locked resume_pending ;;
@@ -6925,6 +6946,7 @@ menu_simple() {
             7) run_locked setup_wizard ;;
             8) module_backup_care ;;
             W) module_more ;;
+            L) switch_language ;;
             9) if ask "$(t 'Chế độ nâng cao có các chức năng có thể làm hỏng hệ thống nếu dùng sai
 (cài lại, đổi tường lửa, khôi phục dữ liệu).
 
@@ -6980,8 +7002,7 @@ menu_advanced() {
             13) run_locked setup_wizard ;;
             14) run_locked module_repair ;;
             15) module_migrate ;;
-            16) if [ "$LANG_UI" = "vi" ]; then LANG_UI="en"; else LANG_UI="vi"; fi
-                state_set LANG_UI "$LANG_UI" ;;
+            16) switch_language ;;
             17) state_set UI_MODE simple; UI_MODE=simple; return ;;
             *) : ;;
         esac
@@ -7024,15 +7045,21 @@ first_run_notice() {
     state_set ACCEPTED_TERMS "$TERMS_VERSION"
 }
 
+switch_language() {
+    if [ "$LANG_UI" = vi ]; then LANG_UI=en; else LANG_UI=vi; fi
+    state_set LANG_UI "$LANG_UI"
+}
+
 choose_language() {
     local saved c
     saved=$(state_get LANG_UI)
     if [ -n "$saved" ]; then LANG_UI="$saved"; return; fi
+    LANG_UI=$(lang_default)
     echo ""
     echo "  1) Tiếng Việt"
     echo "  2) English"
-    read -rp "  Chọn ngôn ngữ / Choose language [1]: " c < /dev/tty
-    case "$c" in 2|en|EN) LANG_UI="en" ;; *) LANG_UI="vi" ;; esac
+    read -rp "  Chọn ngôn ngữ / Choose language [$(t 1 2)]: " c < /dev/tty
+    case "$c" in 1|vi|VI) LANG_UI="vi" ;; 2|en|EN) LANG_UI="en" ;; esac
     state_set LANG_UI "$LANG_UI"
 }
 
@@ -7759,7 +7786,7 @@ Format the disk with the Disks app, then try again.")" 16 76
 
     local uuid fstype opts fbak cur prev old_mounted=false tx="$WORK_DIR/backup-setup-txn"
     uuid=$(whiptail --backtitle "$BACKTITLE" --title "$(t 'CHỌN Ổ SAO LƯU' 'SELECT BACKUP DISK')" \
-        --menu "$(t 'Chỉ liệt kê ổ vật lý KHÁC ổ hệ thống và ổ dữ liệu Immich.' 'Only disks physically separate from system and Immich data are listed.')\n\n$FOOTER_MSG" 20 80 8 \
+        --menu "$(t 'Chỉ liệt kê ổ vật lý KHÁC ổ hệ thống và ổ dữ liệu Immich.' 'Only disks physically separate from system and Immich data are listed.')\n\n$(footer_msg)" 20 80 8 \
         "${BK_ITEMS[@]}" 3>&1 1>&2 2>&3) || return 1
     fstype=$(lsblk -no FSTYPE "/dev/disk/by-uuid/$uuid" 2>/dev/null | head -1)
     case "$fstype" in ext4|xfs|btrfs) ;; *) msg "$(t 'Filesystem không hỗ trợ' 'Unsupported filesystem'): $fstype" 8 60; return 1 ;; esac
@@ -8491,7 +8518,8 @@ main() {
     exec < /dev/tty
     if [ "$EUID" -ne 0 ]; then
         echo "izz-immich v${VERSION}"
-        echo "❌ Cần quyền root / Requires root. Dùng / use: sudo $0"
+        LANG_UI=$(lang_default)      # the saved choice is readable by root only
+        echo "❌ $(t 'Cần quyền root. Dùng' 'Root rights are needed. Use'): sudo $0"
         exit 1
     fi
     # Only local, private bookkeeping happens before consent: the state

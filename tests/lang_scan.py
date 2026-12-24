@@ -11,7 +11,8 @@ import re
 import sys
 
 VI = re.compile("[àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]", re.I)
-ALLOWED = ("Tiếng Việt", "Đổi ngôn ngữ / Change language", "Chọn ngôn ngữ / Choose language")
+ALLOWED = ("Tiếng Việt", "Đổi ngôn ngữ / Change language", "Chọn ngôn ngữ / Choose language",
+           "chưa từng có ảnh")      # an answer the tool accepts, not a text it shows
 # Between a Vietnamese text and its English twin.
 GAP = re.compile(r"""(?:\s|\\\n|,|\)|\(|\bif\b[^"']{0,40}\belse\b|\bf(?=["']))*["']""")
 # x_vi="..."; x_en="..."  (also +=, and with something short in between)

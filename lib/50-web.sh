@@ -63,13 +63,15 @@ USAGE
 web_main() {
     local verb="${1:-help}" rc
     [ $# -gt 0 ] && shift
+    # For the messages that come before the saved choice can be read.
+    LANG_UI=$(state_get LANG_UI); LANG_UI="${LANG_UI:-$(lang_default)}"
     case "$verb" in
         self-check) web_files_check; return $? ;;   # used by the build and before an update: no root, no traces
         help|-h|--help) web_usage; return 0 ;;
         install|upgrade|pair|status|off|on|tailscale|pin-reset|remove) ;;
         *) echo "❌ $(t 'Không có lệnh này' 'Unknown command'): web $verb"; web_usage; return 2 ;;
     esac
-    [ "$EUID" -eq 0 ] || { echo "❌ Cần quyền root / Requires root: sudo izz-immich web $verb"; return 1; }
+    [ "$EUID" -eq 0 ] || { echo "❌ $(t 'Cần quyền root' 'Root rights are needed'): sudo izz-immich web $verb"; return 1; }
     mkdir -p "$STATE_DIR" && chmod 700 "$STATE_DIR" || return 1
     touch "$LOG_FILE" && chmod 600 "$LOG_FILE" || return 1
     WORK_DIR=$(mktemp -d /tmp/izz-immich.XXXXXX) || return 1
@@ -80,7 +82,7 @@ web_main() {
     [ -r /etc/os-release ] && [ "$(. /etc/os-release && echo "${ID:-}${VERSION_ID:-}")" = "ubuntu24.04" ] && PLATFORM_CAN_MUTATE=true
     LANG_UI=$(state_get LANG_UI)
     if [ -z "$LANG_UI" ]; then
-        LANG_UI="vi"
+        LANG_UI=$(lang_default)
         [ "$verb" = install ] && web_has_tty && choose_language
     fi
     log "web $verb $*"

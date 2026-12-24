@@ -383,7 +383,8 @@ v4_api_plan() {
     flow_args_only version && flow_update_check "$1" full || { api_refuse "$FLOW_CODE" "$FLOW_VI" "$FLOW_EN"; return 1; }
     cur=$(get_running_version "$APP_DIR") || cur=""
     if ! v4_preflight "$cur" "$1"; then
-        api_refuse V4_NOT_READY "Chưa lên v4 được:"$'\n'"$(LANG_UI="vi" v4_notes block)" "Cannot move to v4 yet:"$'\n'"$(LANG_UI="en" v4_notes block)"; return 1
+        local why_vi="Chưa lên v4 được:" why_en="Cannot move to v4 yet:"
+        api_refuse V4_NOT_READY "$why_vi"$'\n'"$(LANG_UI="vi" v4_notes block)" "$why_en"$'\n'"$(LANG_UI="en" v4_notes block)"; return 1
     fi
     api_plan_json immich.update "Nâng Immich lên $1" "Move Immich to $1" "$(v4_notes_json change)" "$(v4_notes_json warn)" 30
 }

@@ -734,7 +734,7 @@ act_stop_immich() {
     [ ! -f "$APP_DIR/docker-compose.yml" ] || [ -z "$(cd "$APP_DIR" && docker compose ps --status running --services 2>/dev/null)" ]
 }
 act_data_mount() {
-    local i mp opts out="$WORK_DIR/mount.log" dv="" de=""
+    local i mp opts out="$WORK_DIR/mount.log" d_vi="" d_en=""
     ev_step check run
     act_data_mount_pre || { act_stop check; return 1; }
     ev_step check ok; ev_step stop run
@@ -765,10 +765,10 @@ act_data_mount() {
     act_bring_up start 60 || return 1
     ev_step verify ok
     if [ ${#ACT_SHADOW[@]} -gt 0 ]; then
-        dv=" Có tệp ghi nhầm lúc ổ chưa gắn, vẫn còn nguyên bên dưới ${ACT_SHADOW[*]}."
-        de=" Files written while the disk was missing are still there, underneath ${ACT_SHADOW[*]}."
+        d_vi=" Có tệp ghi nhầm lúc ổ chưa gắn, vẫn còn nguyên bên dưới ${ACT_SHADOW[*]}."
+        d_en=" Files written while the disk was missing are still there, underneath ${ACT_SHADOW[*]}."
     fi
-    ev_result succeeded "Đã gắn ổ dữ liệu, Immich đang chạy" "Data disk mounted, Immich is running" "Phiên bản $ACT_VER.$dv" "Version $ACT_VER.$de"
+    ev_result succeeded "Đã gắn ổ dữ liệu, Immich đang chạy" "Data disk mounted, Immich is running" "Phiên bản $ACT_VER.$d_vi" "Version $ACT_VER.$d_en"
 }
 
 # =============================================================================

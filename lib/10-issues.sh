@@ -431,6 +431,11 @@ def T(vi, en):
     return {"vi": vi, "en": en}
 
 
+def V(vi, en):
+    """A measured value has one text only: in the language of the tool."""
+    return en if LANG == "en" else vi
+
+
 def many(n):
     s = f"{n:,}"
     return s.replace(",", ".") if LANG != "en" else s
@@ -535,7 +540,7 @@ if installed:
         issue("DOCKER_DOWN", "critical", "immich", T("Docker đang tắt", "Docker is stopped"),
               T("Immich chạy trong Docker nên cũng dừng theo.", "Immich runs inside Docker, so it stopped too."),
               T("Docker tắt không có nghĩa là mất ảnh.", "A stopped Docker does not mean photos are gone."),
-              [ev("Docker", "Docker", "không trả lời / no answer")], act("docker.start", "Khởi động Docker", "Start Docker"), tech=fact("docker_err") or "")
+              [ev("Docker", "Docker", V("không trả lời", "no answer"))], act("docker.start", "Khởi động Docker", "Start Docker"), tech=fact("docker_err") or "")
     elif docker == "unknown":
         unknown("DOCKER_DOWN", "immich", "Docker có chạy không", "whether Docker runs", "Docker không trả lời kịp.", "Docker did not answer in time.")
 
@@ -552,8 +557,8 @@ if installed:
         immich = "unknown"
 
     count = [ev("Dịch vụ đang chạy", "Services running", f"{running} / {required}")] if required and running is not None else []
-    answer = [ev("Immich trả lời", "Immich answers", {"yes": "có / yes", "no": "không / no"}.get(ping, "?"))]
-    work = [ev("Việc khác đang chạy", "Another operation is running", "có / yes")] if busy else []
+    answer = [ev("Immich trả lời", "Immich answers", {"yes": V("có", "yes"), "no": V("không", "no")}.get(ping, "?"))]
+    work = [ev("Việc khác đang chạy", "Another operation is running", V("có", "yes"))] if busy else []
     start = act("immich.start", "Khởi động Immich", "Start Immich")
     if immich == "down":
         issue("IMMICH_DOWN", "critical", "immich", T("Immich đã dừng", "Immich is stopped"),
@@ -658,8 +663,8 @@ if installed:
         gone[fact("db_state_at")] = ""
     if gone or wrong or lost:
         evid = [ev("Chưa gắn", "Not mounted", f"{mp} (UUID {u or '?'})") for mp, u in gone.items()]
-        evid += [ev("Sai ổ", "Wrong disk", f"{mp}: {b}, cần / expected {a}") for mp, (a, b) in wrong.items()]
-        evid += [{"label": names[k], "value": f"{fact('path_' + k)}: không thấy / not found"} for k in lost]
+        evid += [ev("Sai ổ", "Wrong disk", f"{mp}: {b}, " + V("cần", "expected") + f" {a}") for mp, (a, b) in wrong.items()]
+        evid += [{"label": names[k], "value": f"{fact('path_' + k)}: " + V("không thấy", "not found")} for k in lost]
         issue("DATA_MOUNT_MISSING", "critical", "disk", T("Ổ dữ liệu chưa được gắn", "The data disk is not mounted"),
               T("Máy không thấy nơi chứa dữ liệu Immich.", "The server cannot see where Immich keeps its data."),
               T("Nếu Immich chạy lúc này, nó có thể ghi vào nhầm ổ hoặc hiện như chưa có ảnh. Đừng tạo tài khoản mới.",
@@ -694,7 +699,7 @@ if installed:
                   T("Database giữ danh sách ảnh, album và tài khoản. Nếu Immich khởi động lúc này, nó sẽ tạo một database trống.",
                     "The database holds the list of photos, albums and accounts. If Immich starts now, it creates an empty one."),
                   [ev("Thư mục database", "Database folder", fact("db_state_at"))]
-                  + ([ev("Còn tệp ảnh trên ổ", "Photo files on disk", "có / yes")] if fact("originals") == "yes" else []), guide_=never)
+                  + ([ev("Còn tệp ảnh trên ổ", "Photo files on disk", V("có", "yes"))] if fact("originals") == "yes" else []), guide_=never)
         elif db_state in (None, "", "unknown"):
             unknown("DB_MISSING", "disk", "tệp database còn không", "whether the database files exist", "Không đọc được thư mục database.", "The database folder could not be read.")
     if users or first == "true":
@@ -707,7 +712,7 @@ if installed:
                   T("Đừng tạo tài khoản mới.", "Do not create a new account."),
                   T("Máy này đã từng có dữ liệu, nhưng Immich đang mở một database trống. Thường do ổ dữ liệu chưa gắn hoặc khôi phục dở dang.",
                     "This server had data before, but Immich has opened an empty database. The usual cause is a missing data disk or an unfinished restore."),
-                  [ev("Tài khoản trong database", "Accounts in the database", 0 if users == 0 else "0?"), ev("Còn tệp ảnh trên ổ", "Photo files on disk", {"yes": "có / yes", "no": "không / no"}.get(fact("originals"), "?"))],
+                  [ev("Tài khoản trong database", "Accounts in the database", 0 if users == 0 else "0?"), ev("Còn tệp ảnh trên ổ", "Photo files on disk", {"yes": V("có", "yes"), "no": V("không", "no")}.get(fact("originals"), "?"))],
                   guide_=never)
     elif not has("DB_MISSING"):
         unknown("DB_LOOKS_EMPTY", "immich", "database có dữ liệu không", "whether the database holds data", "Immich hoặc database không trả lời.", "Immich or its database did not answer.")
@@ -782,7 +787,7 @@ def set_time(s):
 
 
 last_ok = num(status.get("time")) if status.get("result") == "ok" and status.get("uuid", bk_uuid) == bk_uuid else (set_time(good[0]) if good else None)
-last_ev = [ev("Bản tốt gần nhất", "Last good backup", stamp(last_ok) if last_ok else ("chưa có / none" if right else "?"))]
+last_ev = [ev("Bản tốt gần nhất", "Last good backup", stamp(last_ok) if last_ok else (V("chưa có", "none") if right else "?"))]
 run_now = act("backup.run", "Sao lưu ngay", "Back up now")
 bk_on = {"yes": True, "no": False}.get(enabled)
 disk_rows = load(f"{DIR}/f/disks", {}).get("blockdevices", [])
@@ -806,7 +811,7 @@ if installed:
         issue("BACKUP_DISK_OFFLINE", "warning", "backup", T("Không thấy ổ sao lưu", "The backup disk is not there"),
               T("Các đêm tới sẽ không sao lưu được.", "The next nights cannot be backed up."),
               T("Máy thấy ổ nhưng chưa gắn." if here else "Thường do lỏng dây USB hoặc ổ mất nguồn.", "The disk is connected but not mounted." if here else "Usually a loose USB cable or a disk without power."),
-              [ev("Ổ đã đăng ký", "Registered disk", bk_uuid), ev("Máy thấy ổ này", "The server sees it", "có / yes" if here else "không / no")],
+              [ev("Ổ đã đăng ký", "Registered disk", bk_uuid), ev("Máy thấy ổ này", "The server sees it", V("có", "yes") if here else V("không", "no"))],
               act("backup.mount", "Gắn lại ổ sao lưu", "Mount the backup disk") if here else None,
               guide("Kiểm tra dây và nguồn của ổ, cắm lại rồi đợi 1 phút.", "Check the cable and power of the disk, plug it in again and wait a minute.", "") if not here else None)
     else:
@@ -877,7 +882,7 @@ if installed and enabled == "no" and bk_uuid == "":
     spare = [d for d in disks if d["use"] == "free" and "backup" in d["ok_for"]]
     issue("BACKUP_OFF", "warning", "backup", T("Chưa bật sao lưu", "Backup is off"), T("Hỏng ổ chính là mất ảnh.", "If the main disk fails, the photos are gone."),
           T("Ảnh mới có một bản. Cần một ổ khác để giữ bản thứ hai.", "The photos exist only once. A second disk is needed for the second copy."),
-          [ev("Ổ dùng được", "Usable disks", ", ".join(d["label"] for d in spare) or "không có / none")],
+          [ev("Ổ dùng được", "Usable disks", ", ".join(d["label"] for d in spare) or V("không có", "none"))],
           act("backup.setup", f"Sao lưu vào ổ {spare[0]['label']}", f"Back up to {spare[0]['label']}", disk=spare[0]["uuid"]) if len(spare) == 1 else None,
           guide("Cắm một ổ khác đã định dạng ext4, rồi mở công cụ và chọn Sao lưu.", "Connect another disk formatted as ext4, then open the tool and choose Backup."))
 
@@ -901,7 +906,7 @@ if ts != "missing":
         issue("TAILSCALE_DOWN", "warning", "net", T("Tailscale mất kết nối", "Tailscale is not connected"),
               T("Không vào được máy từ xa.", "The server cannot be reached from outside."),
               T("Trong nhà có thể vẫn dùng được. Thường cần đăng nhập lại Tailscale.", "It may still work at home. Usually Tailscale needs a new sign-in."),
-              [ev("Trạng thái", "State", "dịch vụ không chạy / service not running" if ts == "no" else state + ("" if me.get("Online", True) else ", offline"))],
+              [ev("Trạng thái", "State", V("dịch vụ không chạy", "service not running") if ts == "no" else state + ("" if me.get("Online", True) else ", offline"))],
               act("tailscale.up", "Kết nối lại Tailscale", "Reconnect Tailscale"),
               guide("Chạy lệnh này rồi mở liên kết đăng nhập được in ra.", "Run this command and open the sign-in link it prints.", "sudo tailscale up"))
     else:
@@ -936,7 +941,7 @@ if installed:
         issue("SERVE_MISMATCH", "warning", "phone", T("Điện thoại chưa có địa chỉ để vào Immich", "Phones have no address for Immich"),
               T("Địa chỉ Tailscale đang trỏ sang chỗ khác." if serve else "Chưa mở địa chỉ Tailscale cho Immich.", "The Tailscale address leads somewhere else." if serve else "No Tailscale address is open for Immich."),
               T("Immich chỉ nhận kết nối trong chính máy chủ, nên điện thoại cần địa chỉ Tailscale.", "Immich only accepts connections on the server itself, so phones need the Tailscale address."),
-              [ev("Cổng Immich", "Immich port", port), ev("Địa chỉ đang trỏ tới", "The address leads to", taken[1] if taken else "không có / none")],
+              [ev("Cổng Immich", "Immich port", port), ev("Địa chỉ đang trỏ tới", "The address leads to", taken[1] if taken else V("không có", "none"))],
               act("tailscale.serve", "Mở địa chỉ cho Immich", "Open the address for Immich"))
     if lan == "yes":
         issue("LAN_EXPOSED", "warning", "net", T("Immich mở ra cả mạng trong nhà", "Immich is open to the whole home network"),
@@ -947,7 +952,7 @@ if installed:
         unknown("LAN_EXPOSED", "net", "Immich có mở ra mạng trong nhà không", "whether Immich is open to the home network")
     if fact("s_FW_MODE") == "tailscale-only":
         if "no" in fw:
-            word = {"yes": "đúng / right", "no": "sai / wrong"}
+            word = {"yes": V("đúng", "right"), "no": V("sai", "wrong")}
             issue("FIREWALL_DRIFT", "warning", "net", T("Tường lửa không còn như đã đặt", "The firewall is no longer as you set it"),
                   T("Máy có thể đang mở nhiều hơn bạn nghĩ.", "The server may be more open than you think."),
                   T("Bạn đã chọn chỉ cho vào qua Tailscale. Tường lửa tắt, hoặc luật chưa theo kịp mạng Docker.", "You chose access through Tailscale only. The firewall is off, or its rules do not match the Docker networks."),
@@ -965,7 +970,7 @@ if installed:
         else:
             issue("GPU_UNAVAILABLE", "warning", "system", T("Không dùng được GPU", "The GPU cannot be used"), T("Xử lý video và nhận diện ảnh sẽ chậm hoặc lỗi.", "Video and image recognition will be slow or fail."),
                   T("Immich được đặt để dùng GPU nhưng máy chưa thấy driver hoặc GPU.", "Immich is set to use a GPU, but the driver or the GPU is not found."),
-                  [ev("GPU", "GPU", "không thấy / not found" if gpu == "NONE" else gpu)], guide_=guide("Khởi động lại máy một lần. Nếu vẫn vậy, mở công cụ và chọn Sửa lỗi.", "Restart the server once. If it stays, open the tool and choose Repair."))
+                  [ev("GPU", "GPU", V("không thấy", "not found") if gpu == "NONE" else gpu)], guide_=guide("Khởi động lại máy một lần. Nếu vẫn vậy, mở công cụ và chọn Sửa lỗi.", "Restart the server once. If it stays, open the tool and choose Repair."))
 
 # ---- Other modules -----------------------------------------------------------------------
 SHAPE = {"summary": None, "why": None, "evidence": [], "blocked_by": [], "action": None, "guide": None, "security": False, "tech": ""}
@@ -1175,7 +1180,7 @@ inst = re.findall(r"^Inst (\S+)(?: \[[^\]]*\])? \((\S+) ([^)]*)", pk, re.M)
 apt = pkv.get("apt") == "yes"
 groups = {"docker": ("docker-ce", "docker.io"), "tailscale": ("tailscale",)}
 rest = [x for x in inst if not any(x[0] in g for g in groups.values())]
-waiting = T(f"{len(rest)} bản vá", f"{len(rest)} patches")["en" if LANG == "en" else "vi"]
+waiting = V(f"{len(rest)} bản vá", f"{len(rest)} patches")
 if installed and fact("s_UPDATE_IN_PROGRESS") == "1" and ver(fact("s_UPDATE_TARGET_VERSION")):
     # The unfinished target is the only version that may be asked for now.
     up_immich.update(available=fact("s_UPDATE_TARGET_VERSION"), action="immich.update" if open_ok and "immich.update" in ACTIONS else None)
