@@ -219,6 +219,10 @@ is "no button for it" 'I["DB_LOOKS_EMPTY"]["action"]' None
 iss_box; rm "$TT/app/library/upload/u1/a.jpg"; printf 'db=ok\nassets=0\n' > "$TT/bk/sets/20261222-031700/manifest"; st; no DB_LOOKS_EMPTY "a brand-new installation"; is "and it has no administrator" 's["immich"]["admin_exists"]' False
 echo db=ok > "$TT/bk/sets/20261222-031700/manifest"; st; hit DB_LOOKS_EMPTY "a backup that may hold photos"
 export S_BKUUID=""; st; hit DB_LOOKS_EMPTY "backups cannot be read"; unset S_BKUUID
+newbox() { iss_box; rm "$TT/app/library/upload/u1/a.jpg"; printf 'db=ok\nassets=0\n' > "$TT/bk/sets/20261222-031700/manifest"; }
+newbox; rm "$TT/bk/sets/20261222-031700/manifest"; touch "$TT/bk/sets/20261222-031700/immich-db.sql.gz"; st; hit DB_LOOKS_EMPTY "a dump without a readable note"
+newbox; mkdir -p "$TT/bk/library/upload"; touch "$TT/bk/library/upload/.immich"; st; no DB_LOOKS_EMPTY "only marker files in the copy"; touch "$TT/bk/library/upload/a.jpg"; st; hit DB_LOOKS_EMPTY "photos in the backup copy"
+newbox; cp -r "$TT/app/postgres" "$TT/app/postgres.old"; st; hit DB_LOOKS_EMPTY "an older database next to it"
 unset S_INIT S_USERS S_ASSETS; iss_box; rm "$TT/app/library/upload/u1/a.jpg" "$TT/bk/sets/20261222-031700/manifest"; st; sleep 0.5
 export S_INIT=false S_USERS=0; st; hit DB_LOOKS_EMPTY "it had accounts earlier"
 sed -i 's/^DB_PASSWORD=.*/DB_PASSWORD=other/' "$TT/app/.env"; st; no DB_LOOKS_EMPTY "reinstalled from scratch"; unset S_USERS
@@ -243,6 +247,10 @@ iss_box; printf 'UPDATE_IN_PROGRESS=1\nUPDATE_FROM_VERSION=v3.3.5\nUPDATE_TARGET
 is "verify that version, do not restart" '(I["UPDATE_UNVERIFIED"]["action"]["id"], I["UPDATE_UNVERIFIED"]["action"]["args"], s["updates"][0]["available"])' "('immich.update', {'version': 'v3.4.3'}, 'v3.4.3')"
 printf 'SETUP_STAGE=reboot\nSETUP_DISK=f-1\nSETUP_BACKUP=later\nSETUP_REMOTE=none\n' >> "$TT/state/state"; st; is "unfinished setup keeps its answers" 's["pending"]' "{'workflow': 'setup', 'needs_reboot': True, 'SETUP_DISK': 'f-1', 'SETUP_BACKUP': 'later', 'SETUP_REMOTE': 'none'}"
 exec 8>"$TT/op.lock"; flock 8; st; hit UPDATE_UNVERIFIED_UNKNOWN "update still running"; exec 8>&-
+upd() { iss_box; printf 'UPDATE_IN_PROGRESS=1\nUPDATE_FROM_VERSION=v3.3.5\nUPDATE_TARGET_VERSION=v3.4.3\nUPDATE_STAGE=%s\n' "$1" >> "$TT/state/state"; printf 'immich_3=v3.4.4\n' > "$TT/state/updates.cache"; }
+export S_VERSION=v3.3.5; upd prepared; st; is "not started yet: every button names the open version" '({i["action"]["args"]["version"] for i in I.values() if i["action"] and i["action"]["id"]=="immich.update"}, s["updates"][0]["available"])' "({'v3.4.3'}, 'v3.4.3')"
+is "not started yet: it is no mere check" 'I["UPDATE_UNVERIFIED"]["action"]["label"]["en"]' "Update to v3.4.3"
+upd starting; st; is "the old version still runs after the start: Repair in the terminal, no button that is refused" '([i["code"] for i in I.values() if i["action"] and i["action"]["id"]=="immich.update"], bool(I["UPDATE_UNVERIFIED"]["guide"]), s["updates"][0]["action"])' "([], True, None)"; unset S_VERSION
 
 export S_VERSION=v3.3.5; iss_box; st; hit UPDATE_SECURITY "old version"; is "security flag" 'I["UPDATE_SECURITY"]["security"]' True
 for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$TT/state/updates.cache" ] && break; sleep 0.5; done; st
@@ -302,3 +310,14 @@ iss_box; J=$(S_FREE=1 run "$ISS_LOAD status_json"); is "an action that does not 
 iss_box; st 'su_latest_version(){ echo 9.9.9; }; su_available(){ return 1; };'; for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$TT/state/updates.cache" ] && break; sleep 0.5; done; st
 is "a tool update that cannot be offered is not called up to date" '[(u["available"], u["checked"], u["action"]) for u in s["updates"] if u["id"]=="tool"]' "[(None, False, None)]"
 iss_box; o=$(run "$ISS_LOAD"'status_json >/dev/null; [ -z "$(ls -d "$TT"/w.*/status* 2>/dev/null)" ] && echo clean'); has "temporary facts are removed" clean "$o"
+o=$(python3 -I - "$HERE/.." 2>&1 <<'P'
+import re, sys, pathlib
+root = pathlib.Path(sys.argv[1]); sys.path.insert(0, str(root / "web"))
+import collector
+codes = set(re.findall(r"\b[A-Z]+(?:_[A-Z]+)+", re.search(r"^Codes: (.*)", (root / "docs/CONTRACT.md").read_text(), re.M)[1]))
+src = "".join(p.read_text() for p in (root / "lib").glob("*.sh"))
+used = set(re.findall(r'\b(?:issue|unknown)\("([A-Z_]+)"', src)) | set(re.findall(r'(?:bk_issue|sec_issue|headless_issue) ([A-Z_]+)', src))
+used = {c.removesuffix("_UNKNOWN") for c in used}
+print("contract lacks", sorted(used - codes), "alerts lack", sorted(codes - set(collector.SENTENCES)))
+P
+); has "every code is in the contract and has an alert sentence" "contract lacks [] alerts lack []" "$o"

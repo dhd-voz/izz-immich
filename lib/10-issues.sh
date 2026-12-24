@@ -185,6 +185,10 @@ iss_probe_paths() {
             if [ -n "$k" ]; then iss_put originals yes; else iss_put originals no; fi
         fi
     fi
+    # Older data of this machine that is not in use now. "Could not look" counts as a trace.
+    for k in "$db"?*; do
+        [ -n "$db" ] && declare -F db_dir_has_cluster >/dev/null && db_dir_has_cluster "$k" && iss_put traces "$k"
+    done
     # Identity of this installation: a fresh one has another database password.
     iss_put install_id "$(printf '%s|%s' "$db" "$(env_get DB_PASSWORD "$APP_DIR/.env")" | sha256sum | cut -c1-24)"
     if base_compose_has_accel "$APP_DIR" || compose_files "$APP_DIR/.env" 2>/dev/null | grep -qxF "$HWACCEL_FILE"; then iss_put accel yes; else iss_put accel no; fi
@@ -203,7 +207,7 @@ iss_probe_health() {
 }
 
 iss_probe_backup() {
-    local uuid have s next
+    local uuid have s f next
     iss_ask bk_enabled systemctl is-enabled --quiet izz-immich-backup.timer
     uuid=$(state_get BACKUP_UUID); [ -n "$uuid" ] || return 0
     have=$(findmnt -no UUID "$BACKUP_MOUNT"); iss_put bk_mount_read "$(iss_word $?)"
@@ -215,7 +219,12 @@ iss_probe_backup() {
     iss_put bk_status "$(cat "$BACKUP_MOUNT/.izz-last-status")"
     iss_put bk_log "$(tail -8 "$BACKUP_MOUNT/backup.log" | redact_report | cut -c1-240)"
     iss_put bk_sets "$(ls -1 "$BACKUP_MOUNT/sets" | grep -E '^[0-9]{8}-[0-9]{6}$' | sort -r | sed -n 1,30p | while read -r s; do
-        echo "#$s"; cat "$BACKUP_MOUNT/sets/$s/manifest" 2>/dev/null; echo; done)"
+        echo "#$s"; for f in "$BACKUP_MOUNT/sets/$s"/immich-db.sql.gz*; do [ -e "$f" ] && echo dump=yes; done
+        cat "$BACKUP_MOUNT/sets/$s/manifest" 2>/dev/null; echo; done)"
+    if [ -d "$BACKUP_MOUNT/library" ]; then
+        f=$(timeout 1.5 find "$BACKUP_MOUNT/library" -type f ! -name .immich -print -quit 2>/dev/null) || f="$BACKUP_MOUNT/library"
+        [ -z "$f" ] || iss_put bk_photos yes
+    fi
 }
 
 iss_probe_net() {
@@ -673,9 +682,10 @@ if installed:
 
     # Was this installation ever used? Needed before "empty" can mean "lost".
     # Only positive evidence makes it "new": no photo file, and no backup that
-    # holds or may hold photos. In doubt it counts as used.
+    # holds or may hold photos, and no older database. In doubt it counts as used.
     used = (fact("originals") != "no" or bool(fact("s_IMMICH_SEEN_USERS")) and fact("s_IMMICH_SEEN_USERS") == fact("install_id")
-            or any(s.get("db") == "ok" and num(s.get("assets")) != 0 for s in sets) or (bool(fact("s_BACKUP_UUID")) and fact("bk_right_disk") != "yes"))
+            or any(s.get("db", "ok" if "dump" in s else "") == "ok" and num(s.get("assets")) != 0 for s in sets)
+            or bool(fact("traces")) or bool(fact("bk_photos")) or (bool(fact("s_BACKUP_UUID")) and fact("bk_right_disk") != "yes"))
     never = guide("Đừng tạo tài khoản, đừng cài lại. Mở công cụ, chọn Sao lưu và khôi phục.", "Do not create an account and do not reinstall. Open the tool and choose Backup and restore.")
     if not (assets or users):
         if db_state == "missing" and used:
@@ -704,19 +714,24 @@ if installed:
 
     # ---- Immich version -------------------------------------------------------------
     admin = {"true": True, "false": False}.get(first, None if users is None else users > 0)
-    marker = fact("s_UPDATE_IN_PROGRESS")
+    marker, target = fact("s_UPDATE_IN_PROGRESS"), fact("s_UPDATE_TARGET_VERSION") or "?"
+    # What immich.update accepts for an open update (flow_update_check): anything
+    # else would only be refused, so it gets no button.
+    undone = fact("s_UPDATE_STAGE") == "prepared" and version is not None and version == fact("s_UPDATE_FROM_VERSION")
+    open_ok = bool(ver(target)) and (undone or version in (None, target))
     if marker is None or fact("state_readable") != "yes" or (marker == "1" and busy):
         unknown("UPDATE_UNVERIFIED", "immich", "lần cập nhật đã xong chưa", "whether an update has finished",
                 "Đang có việc khác chạy, hoặc chưa đọc được dấu trạng thái.", "Another operation is running, or the state could not be read.")
     elif marker == "1":
-        target = fact("s_UPDATE_TARGET_VERSION") or "?"
         issue("UPDATE_UNVERIFIED", "warning" if immich == "ok" else "critical", "immich", T("Cập nhật chưa xác minh được", "The update is not verified"),
               T(f"Lần cập nhật lên {target} chưa xong.", f"The update to {target} has not finished."),
               T("Database có thể vẫn đang chuyển sang bản mới. Đừng khởi động lại và đừng đổi về bản cũ.",
                 "The database may still be converting. Do not restart, and do not switch back."),
               [ev("Từ", "From", fact("s_UPDATE_FROM_VERSION") or "?"), ev("Lên", "To", target), ev("Bước dừng lại", "Stopped at", fact("s_UPDATE_STAGE") or "?")],
-              # Not a repair: the database may still be converting. This only checks.
-              act("immich.update", f"Xác minh bản {target}", f"Verify {target}", version=target) if ver(target) else None, tech=tech)
+              # Not a repair: the database may still be converting. This only checks,
+              # or updates again when the new version was never started.
+              act("immich.update", *((f"Cập nhật lên {target}", f"Update to {target}") if undone else (f"Xác minh bản {target}", f"Verify {target}")), version=target) if open_ok else None,
+              guide("Mở công cụ và chọn Sửa lỗi.", "Open the tool and choose Repair."), tech=tech)
 
 
 cache_path = f"{STATE}/updates.cache"
@@ -740,8 +755,10 @@ if installed:
               T("Nên cập nhật hôm nay.", "Update today."),
               T(f"Bản {version} có lỗi bảo mật nghiêm trọng đã được công bố. Cần từ {FLOOR} trở lên.", f"Version {version} has a published, serious security flaw. {FLOOR} or later is needed."),
               [ev("Đang chạy", "Running", version), ev("Đã vá từ", "Fixed in", FLOOR)],
-              act("immich.update", f"Cập nhật lên {offer}", f"Update to {offer}", version=offer) if offer else None,
-              guide("Mở công cụ và chọn Cập nhật Immich.", "Open the tool and choose Update Immich."), security=True)
+              # The open update comes first; another version would be refused.
+              act("immich.update", f"Cập nhật lên {offer}", f"Update to {offer}", version=offer) if offer and marker == "" else None,
+              guide("Hoàn tất lần cập nhật đang dở trước.", "Finish the open update first.") if marker == "1"
+              else guide("Mở công cụ và chọn Cập nhật Immich.", "Open the tool and choose Update Immich."), security=True)
     elif cur is None:
         unknown("UPDATE_SECURITY", "immich", "phiên bản Immich đang chạy", "which Immich version runs", "Không đọc được phiên bản của dịch vụ.", "The version of the service could not be read.")
     elif (cache_age is None and os.path.exists(f"{STATE}/updates.fail")) or (cache_age or 0) > 7 * 86400:
@@ -1161,7 +1178,9 @@ rest = [x for x in inst if not any(x[0] in g for g in groups.values())]
 waiting = T(f"{len(rest)} bản vá", f"{len(rest)} patches")["en" if LANG == "en" else "vi"]
 if installed and fact("s_UPDATE_IN_PROGRESS") == "1" and ver(fact("s_UPDATE_TARGET_VERSION")):
     # The unfinished target is the only version that may be asked for now.
-    up_immich.update(available=fact("s_UPDATE_TARGET_VERSION"), action="immich.update" if "immich.update" in ACTIONS else None)
+    up_immich.update(available=fact("s_UPDATE_TARGET_VERSION"), action="immich.update" if open_ok and "immich.update" in ACTIONS else None)
+if present & {*DATA, "DB_LOOKS_EMPTY"}:
+    up_immich["action"] = None          # as for the issues: never start over missing data
 updates = [up_immich, {"id": "ubuntu", "current": osr.get("VERSION_ID", "").strip('"'), "available": waiting if rest else None, "checked": apt,
                        "security": any("-security" in x[2] for x in rest), "action": None}]
 for g, names_ in groups.items():

@@ -50,7 +50,7 @@ Text shown to people is always `{"vi": "...", "en": "..."}` (written **T** below
 `updates` always has the five entries. `available:null` means no newer version, but only when `checked` is `true`; `checked:false` means it could not be measured. `current:null` with `checked:true`: not installed. `action:null`: shown, no button (for example an Immich major this tool does not support yet). For `ubuntu`, `available` is a phrase in the tool's language ("4 bản vá").
 `pending`: `null` or `{"workflow":"setup|repair|migrate","needs_reboot":true,"SETUP_DISK":"","SETUP_BACKUP":"","SETUP_REMOTE":""}`; the last three are the saved answers of an unfinished setup, or `null`.
 `disks`: on the system disk only the `/` entry has `ok_for:["data"]` (the choice `system`); its other partitions have none.
-While an update is unverified, `updates[immich].available` is its target and `UPDATE_UNVERIFIED` offers `immich.update` with that version, which only verifies.
+While an update is unverified, `updates[immich].available` is its target and `UPDATE_UNVERIFIED` offers `immich.update` with that version: it only verifies, or updates again when the new version was never started (stage `prepared`). When the running version fits neither, there is a guide to Repair and `updates[immich].action` is `null`; it is also `null` while data is missing.
 A value that could not be measured is `null`, never 0. `overall` is `unknown` when Docker or Immich state could not be measured.
 
 **Issue**
@@ -62,7 +62,7 @@ A value that could not be measured is `null`, never 0. `overall` is `unknown` wh
  "guide":{"text":T,"command":"sudo izz-immich"},
  "security":false,"tech":"raw lines"}
 ```
-`action` or `guide` may be null, not both. A root cause is listed before what it causes. A detector that cannot measure returns an issue with `severity:"info"` and code suffix `_UNKNOWN`; it never stays silent.
+`action` or `guide` may be null, not both. Values in `args` are always strings. A root cause is listed before what it causes. A detector that cannot measure returns an issue with `severity:"info"` and code suffix `_UNKNOWN`; it never stays silent.
 
 Codes: DOCKER_DOWN, IMMICH_DOWN, IMMICH_PARTIAL, IMMICH_NO_ANSWER, RESTART_LOOP, DISK_FULL (<5 GB), DISK_LOW (<20 GB), DB_LOOKS_EMPTY, DB_MISSING, DATA_MOUNT_MISSING, RESTORE_INTERRUPTED, UPDATE_UNVERIFIED, UPDATE_SECURITY, BACKUP_OFF, BACKUP_DISK_OFFLINE, BACKUP_FAILED, BACKUP_PARTIAL, BACKUP_STALE, BACKUP_TIMER_OFF, BACKUP_DISK_LOW, BACKUP_SUSPECT, BACKUP_CORRUPT, BACKUP_OFFLINE_OLD, LAN_EXPOSED, FIREWALL_DRIFT, TAILSCALE_DOWN, TAILSCALE_KEY_EXPIRING, SERVE_MISMATCH, GPU_UNAVAILABLE, REBOOT_REQUIRED, PATCHES_PENDING, SIGNS_OF_INTRUSION.
 

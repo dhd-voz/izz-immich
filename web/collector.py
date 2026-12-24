@@ -326,6 +326,7 @@ SENTENCES = {
     "BACKUP_DISK_LOW": ("Ổ sao lưu sắp đầy.", "Backup disk is nearly full."),
     "BACKUP_SUSPECT": ("Bản sao lưu có dấu hiệu bất thường.", "The backup looks unusual."),
     "BACKUP_CORRUPT": ("Bản sao lưu bị hỏng.", "The backup is damaged."),
+    "BACKUP_OFFLINE_OLD": ("Bản sao rút khỏi máy đã cũ.", "The unplugged copy is old."),
     "LAN_EXPOSED": ("Máy đang mở ra mạng nội bộ.", "Open to the local network."),
     "FIREWALL_DRIFT": ("Tường lửa đã bị đổi.", "Firewall has changed."),
     "TAILSCALE_DOWN": ("Tailscale không chạy.", "Tailscale is down."),
