@@ -386,7 +386,7 @@ iss_status() {
         if [ -s "$ISS_DIR/seen" ]; then ( state_set IMMICH_SEEN_USERS "$(cat "$ISS_DIR/seen")" ) </dev/null >/dev/null 2>&1 3>&-; fi
     else
         log "status: $(tail -c 1000 "$ISS_DIR/err")"
-        api_refuse STATUS_FAILED "Không ghép được kết quả đo. Xem nhật ký." "The measurements could not be put together. See the log."; i=1
+        api_refuse STATUS_FAILED "Không ghép được kết quả đo. Xem nhật ký." "The measurements could not be combined. See the log."; i=1
     fi
     rm -rf -- "$ISS_DIR"
     return "$i"
@@ -495,8 +495,8 @@ def issue(code, severity, part, title, summary, why, evidence=(), action=None, g
 
 def unknown(code, part, vi, en, why_vi="Lệnh đo không trả lời hoặc báo lỗi.", why_en="The measuring command failed or did not answer.", tech=""):
     issue(code + "_UNKNOWN", "info", part, T(f"Không rõ: {vi}", f"Not known: {en}"),
-          T("Chưa đo được, nên không thể nói là ổn.", "It could not be measured, so it cannot be called fine."),
-          T(why_vi, why_en), guide_=guide("Đợi 1 phút. Nếu vẫn vậy, mở công cụ và chọn Chẩn đoán.", "Wait a minute. If it stays, open the tool and choose Diagnostics."), tech=tech)
+          T("Chưa đo được, nên không thể nói là ổn.", "It could not be measured, so it cannot be called healthy."),
+          T(why_vi, why_en), guide_=guide("Đợi 1 phút. Nếu vẫn vậy, mở công cụ và chọn Chẩn đoán.", "Wait a minute. If the problem remains, open the tool and choose Diagnostics."), tech=tech)
 
 
 def has(*codes):
@@ -580,9 +580,9 @@ if installed:
         issue("IMMICH_NO_ANSWER", "warning" if young else "critical", "immich", T("Immich không trả lời", "Immich does not answer"),
               T("Vừa khởi động, có thể cần thêm vài phút.", "It just started and may need a few minutes.") if young
               else T("Các dịch vụ đang chạy nhưng Immich không trả lời.", "The services run, but Immich does not answer."),
-              T("Có thể Immich đang chuyển đổi database, hoặc đã treo.", "Immich may be converting its database, or it hangs."),
+              T("Có thể Immich đang chuyển đổi database, hoặc đã treo.", "Immich may be converting its database, or it may be stuck."),
               count + answer + work, None if young else act("immich.repair", "Tạo lại dịch vụ, giữ phiên bản", "Recreate the services, same version"),
-              guide("Đợi vài phút rồi xem lại. Đừng tắt máy lúc này.", "Wait a few minutes and look again. Do not switch the machine off now.", "") if young else None, tech=tech)
+              guide("Đợi vài phút rồi xem lại. Đừng tắt máy lúc này.", "Wait a few minutes and look again. Do not turn the machine off now.", "") if young else None, tech=tech)
     elif immich == "unknown":
         code = "IMMICH_NO_ANSWER" if docker == "up" and listed else "IMMICH_DOWN"
         unknown(code, "immich", "Immich có chạy đủ không", "whether Immich fully runs", tech=tech)
@@ -621,7 +621,7 @@ if free is None:
     total = None
 if free is not None and free < 20:
     full = free < 5
-    clean = act("disk.clean", "Dọn image cũ, nhật ký, cache", "Clear old images, logs, cache", items="images,journal,apt") \
+    clean = act("disk.clean", "Dọn image cũ, nhật ký, cache", "Clear old images, logs and cache", items="images,journal,apt") \
         if where in lines("clean_spots") else None
     issue("DISK_FULL" if full else "DISK_LOW", "critical" if full else "warning", "disk",
           T(f"Ổ đĩa chỉ còn {free} GB", f"Only {free} GB of disk space left"),
@@ -629,7 +629,7 @@ if free is not None and free < 20:
           T("Khi hết chỗ, database của Immich dừng và Immich dừng theo.", "With no space left, the Immich database stops, and Immich with it."),
           [ev("Còn trống", "Free", f"{free} / {total} GB" if total else f"{free} GB"), ev("Vị trí", "Location", where), ev("Nên có ít nhất", "Keep at least", "20 GB")],
           clean, guide("Ổ này chứa ảnh, nên dọn tệp hệ thống không giúp được. Hãy xoá bớt trong Immich, dọn thùng rác, hoặc chuyển sang ổ lớn hơn.",
-                       "This disk holds photos, so clearing system files does not help. Delete some in Immich, empty its trash, or move to a larger disk.")
+                       "This disk holds your photos, so clearing system files does not help. Delete some photos in Immich, empty its trash, or move to a larger disk.")
           if where not in lines("clean_spots") else guide("Mở công cụ và chọn Dọn dẹp.", "Open the tool and choose Cleanup."))
 elif free is None or df_bad:
     unknown("DISK_FULL", "disk", "ổ đĩa còn bao nhiêu chỗ", "how much disk space is left", tech="\n".join(c[2] for c in df_bad))
@@ -683,7 +683,7 @@ if installed:
         issue("RESTORE_INTERRUPTED", "critical", "immich", T("Lần khôi phục trước bị ngắt giữa chừng", "The last restore was interrupted"),
               T("Database chưa ở đúng chỗ. Đừng tạo tài khoản mới.", "The database is not in place. Do not create a new account."),
               T("Immich có thể hiện trang tạo tài khoản như máy mới. Trang đó không có nghĩa là mất ảnh.",
-                "Immich may show a create-account page like a new server. That page does not mean photos are gone."),
+                "Immich may show a create-account page, as if this were a new server. That page does not mean photos are gone."),
               guide_=guide("Mở công cụ và chọn Sửa lỗi. Công cụ sẽ hỏi trước khi đưa database cũ về chỗ.", "Open the tool and choose Repair. It asks before it puts the old database back."))
 
     # Was this installation ever used? Needed before "empty" can mean "lost".
@@ -763,7 +763,7 @@ if installed:
               [ev("Đang chạy", "Running", version), ev("Đã vá từ", "Fixed in", FLOOR)],
               # The open update comes first; another version would be refused.
               act("immich.update", f"Cập nhật lên {offer}", f"Update to {offer}", version=offer) if offer and marker == "" else None,
-              guide("Hoàn tất lần cập nhật đang dở trước.", "Finish the open update first.") if marker == "1"
+              guide("Hoàn tất lần cập nhật đang dở trước.", "Finish the pending update first.") if marker == "1"
               else guide("Mở công cụ và chọn Cập nhật Immich.", "Open the tool and choose Update Immich."), security=True)
     elif cur is None:
         unknown("UPDATE_SECURITY", "immich", "phiên bản Immich đang chạy", "which Immich version runs", "Không đọc được phiên bản của dịch vụ.", "The version of the service could not be read.")
@@ -802,15 +802,15 @@ if installed:
         bk_on = False
         issue("BACKUP_TIMER_OFF", "warning", "backup", T("Lịch sao lưu đang tắt", "The backup schedule is off"),
               T("Máy không tự sao lưu mỗi đêm nữa.", "The server no longer backs up every night."),
-              T("Ảnh thêm từ nay chỉ có một bản.", "Photos added from now on exist only once."), last_ev, act("backup.timer", "Bật lại lịch", "Turn the schedule on"))
+              T("Ảnh thêm từ nay chỉ có một bản.", "Photos added from now on have no second copy."), last_ev, act("backup.timer", "Bật lại lịch", "Turn the schedule on"))
     elif h is None:
         unknown("BACKUP_FAILED", "backup", "lần sao lưu gần nhất ra sao", "how the last backup went")
     elif not right and fact("bk_mount_read") not in ("yes", "no"):
         unknown("BACKUP_DISK_OFFLINE", "backup", "ổ sao lưu có đang gắn không", "whether the backup disk is mounted")
     elif h == "offline":
         here = fact("bk_plugged") == "yes"
-        issue("BACKUP_DISK_OFFLINE", "warning", "backup", T("Không thấy ổ sao lưu", "The backup disk is not there"),
-              T("Các đêm tới sẽ không sao lưu được.", "The next nights cannot be backed up."),
+        issue("BACKUP_DISK_OFFLINE", "warning", "backup", T("Không thấy ổ sao lưu", "The backup disk is missing"),
+              T("Các đêm tới sẽ không sao lưu được.", "The coming nightly backups cannot run."),
               T("Máy thấy ổ nhưng chưa gắn." if here else "Thường do lỏng dây USB hoặc ổ mất nguồn.", "The disk is connected but not mounted." if here else "Usually a loose USB cable or a disk without power."),
               [ev("Ổ đã đăng ký", "Registered disk", bk_uuid), ev("Máy thấy ổ này", "The server sees it", V("có", "yes") if here else V("không", "no"))],
               act("backup.mount", "Gắn lại ổ sao lưu", "Mount the backup disk") if here else None,
@@ -832,8 +832,8 @@ if installed:
         elif h == "stale" or (h == "unknown" and not status.get("result")):
             age = num(fact("bk_age"))
             issue("BACKUP_STALE", "warning", "backup", T(f"Đã {age // 24} ngày chưa sao lưu được" if age else "Chưa có bản sao lưu nào", f"No backup for {age // 24} days" if age else "There is no backup yet"),
-                  T("Ảnh thêm gần đây chỉ có một bản.", "Recent photos exist only once."),
-                  T("Lịch có bật nhưng chưa ra bản mới. Có thể máy tắt vào ban đêm.", "The schedule is on but made no new backup. The server may be off at night."), last_ev, run_now, tech=log)
+                  T("Ảnh thêm gần đây chỉ có một bản.", "Recent photos have no second copy."),
+                  T("Lịch có bật nhưng chưa ra bản mới. Có thể máy tắt vào ban đêm.", "The schedule is on, but there is no new backup. The server may be off at night."), last_ev, run_now, tech=log)
         elif h != "ok":
             unknown("BACKUP_FAILED", "backup", "lần sao lưu gần nhất ra sao", "how the last backup went", "Ghi chú trên ổ không thuộc ổ sao lưu đã đăng ký.", "The note on the disk does not belong to the registered backup disk.")
         if bk_free is None:
@@ -882,7 +882,7 @@ for row in disk_rows:
 if installed and enabled == "no" and bk_uuid == "":
     spare = [d for d in disks if d["use"] == "free" and "backup" in d["ok_for"]]
     issue("BACKUP_OFF", "warning", "backup", T("Chưa bật sao lưu", "Backup is off"), T("Hỏng ổ chính là mất ảnh.", "If the main disk fails, the photos are gone."),
-          T("Ảnh mới có một bản. Cần một ổ khác để giữ bản thứ hai.", "The photos exist only once. A second disk is needed for the second copy."),
+          T("Ảnh mới có một bản. Cần một ổ khác để giữ bản thứ hai.", "There is only one copy of your photos. A second copy needs a second disk."),
           [ev("Ổ dùng được", "Usable disks", ", ".join(d["label"] for d in spare) or V("không có", "none"))],
           act("backup.setup", f"Sao lưu vào ổ {spare[0]['label']}", f"Back up to {spare[0]['label']}", disk=spare[0]["uuid"]) if len(spare) == 1 else None,
           guide("Cắm một ổ khác đã định dạng ext4, rồi mở công cụ và chọn Sao lưu.", "Connect another disk formatted as ext4, then open the tool and choose Backup."))
@@ -971,7 +971,7 @@ if installed:
         else:
             issue("GPU_UNAVAILABLE", "warning", "system", T("Không dùng được GPU", "The GPU cannot be used"), T("Xử lý video và nhận diện ảnh sẽ chậm hoặc lỗi.", "Video and image recognition will be slow or fail."),
                   T("Immich được đặt để dùng GPU nhưng máy chưa thấy driver hoặc GPU.", "Immich is set to use a GPU, but the driver or the GPU is not found."),
-                  [ev("GPU", "GPU", V("không thấy", "not found") if gpu == "NONE" else gpu)], guide_=guide("Khởi động lại máy một lần. Nếu vẫn vậy, mở công cụ và chọn Sửa lỗi.", "Restart the server once. If it stays, open the tool and choose Repair."))
+                  [ev("GPU", "GPU", V("không thấy", "not found") if gpu == "NONE" else gpu)], guide_=guide("Khởi động lại máy một lần. Nếu vẫn vậy, mở công cụ và chọn Sửa lỗi.", "Restart the server once. If the problem remains, open the tool and choose Repair."))
 
 # ---- Other modules -----------------------------------------------------------------------
 SHAPE = {"summary": None, "why": None, "evidence": [], "blocked_by": [], "action": None, "guide": None, "security": False, "tech": ""}
@@ -997,7 +997,7 @@ def foreign(text):
 
 
 for name, code, vi, en in (("bk_issues_json", "BACKUP_CORRUPT", "bản sao lưu có bị hỏng không", "whether the backup is damaged"),
-                           ("bk_offline_issue_json", "BACKUP_OFFLINE_OLD", "bản sao rút khỏi máy còn mới không", "whether the unplugged copy is recent")):
+                           ("bk_offline_issue_json", "BACKUP_OFFLINE_OLD", "bản sao rút khỏi máy còn mới không", "whether the offline copy is recent")):
     text = fact("mod_" + name)
     if not installed or text is None:
         continue

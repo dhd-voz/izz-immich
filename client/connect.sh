@@ -170,8 +170,8 @@ case $rc in
   20) die "$(t "Máy chủ không tải được công cụ. Kiểm tra Internet của máy chủ. CHƯA cài gì." "The server could not download the tool. Check its internet connection. NOTHING was installed.")" ;;
   21) die "$(t "Tệp tải về SAI mã SHA-256. CHƯA cài gì. Đừng chạy lại cho tới khi hỏi người hỗ trợ." "Checksum mismatch: the downloaded file is not the right one. NOTHING was installed. Ask for help before you run this again.")" ;;
   22) die "$(t "Không cài được tệp vào máy chủ (sai mật khẩu sudo?)." "Could not install the file on the server (wrong sudo password?).")" ;;
-  23) die "$(t "Cài trang điều khiển thất bại, xem thông báo ở trên. Vẫn dùng được menu: ssh -t -F \"$CONF\" izz-immich sudo izz-immich" "Installing the control page failed, see the message above. The menu still works: ssh -t -F \"$CONF\" izz-immich sudo izz-immich")" ;;
-  24) die "$(t "Trang điều khiển trên máy chủ không trả lời." "The control page on the server does not answer.")" ;;
+  23) die "$(t "Cài trang điều khiển thất bại, xem thông báo ở trên. Vẫn dùng được menu: ssh -t -F \"$CONF\" izz-immich sudo izz-immich" "Installing the control panel failed, see the message above. The menu still works: ssh -t -F \"$CONF\" izz-immich sudo izz-immich")" ;;
+  24) die "$(t "Trang điều khiển trên máy chủ không trả lời." "The control panel on the server does not answer.")" ;;
   255) die "$(t "Mất kết nối SSH. Chạy lại khối này." "SSH connection lost. Run this block again.")" ;;
   *) die "$(t "Bước cài trên máy chủ lỗi, mã $rc" "The installation step on the server failed, code $rc")" ;;
 esac
@@ -213,7 +213,7 @@ while :; do
     fi
     wait "$pid"
   else
-    [ "$opened" = yes ] || die "$(t "Không mở được đường hầm tới trang điều khiển" "Could not open the tunnel to the control page")"
+    [ "$opened" = yes ] || die "$(t "Không mở được đường hầm tới trang điều khiển" "Could not open the tunnel to the control panel")"
   fi
   stop_tunnel
   echo "$(t "Mất kết nối. Thử lại sau $delay giây." "Connection lost. Trying again in $delay seconds.")"

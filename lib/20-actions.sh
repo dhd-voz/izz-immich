@@ -376,7 +376,7 @@ act_no_migration() {
             "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() AND backend_type = 'client backend' AND state <> 'idle'" 2>>"$LOG_FILE") || n=""
         if [ "$n" != 0 ]; then
             act_no MIGRATION_RUNNING "Lần cập nhật lên $ACT_VER chưa xong, database có thể còn đang chuyển đổi. Đừng tắt máy. Hãy dùng Cập nhật Immich, đúng phiên bản $ACT_VER, để theo dõi tới khi xong." \
-                                     "The update to $ACT_VER is not finished and the database may still be converting. Do not switch off the machine. Use Update Immich with the same version $ACT_VER, which follows it to the end."
+                                     "The update to $ACT_VER is not finished and the database may still be converting. Do not turn the machine off. Use Update Immich with the same version $ACT_VER, which follows it to the end."
             return 1
         fi
         [ "$i" -eq 3 ] || sleep 2
@@ -553,7 +553,7 @@ api_plan_disk_clean() {
         case "$i" in
             images)
                 if [ "$(act_docker_state)" != up ]; then w+=("Docker đang tắt nên chưa dọn được image" "Docker is stopped, so images cannot be cleaned"); continue; fi
-                if ! list=$(act_unused_images); then w+=("Không xác định được image nào cần giữ, nên sẽ không xoá image nào" "The images to keep are not known, so no image will be deleted"); continue; fi
+                if ! list=$(act_unused_images); then w+=("Không xác định được image nào cần giữ, nên sẽ không xoá image nào" "It is not known which images to keep, so none will be deleted"); continue; fi
                 n=$(count_matches . <<< "$list")
                 [ "$n" -gt 0 ] || { c+=("Image Docker: không có gì để xoá" "Docker images: nothing to delete"); continue; }
                 mb=$(awk -F'|' '{ s += $2 } END { printf "%d", s / 1048576 }' <<< "$list")
@@ -562,7 +562,7 @@ api_plan_disk_clean() {
                 c+=("Xoá $n image Docker không container nào dùng, tối đa $(act_gb "$mb") GB: $names" "Delete $n Docker images no container uses, up to $(act_gb "$mb") GB: $names") ;;
             journal)
                 mb=$(act_journal_mb)
-                c+=("Rút nhật ký hệ thống còn $ACT_JOURNAL_KEEP_MB MB, đang là ${mb:-?} MB" "Shrink the system log to $ACT_JOURNAL_KEEP_MB MB, now ${mb:-?} MB")
+                c+=("Rút nhật ký hệ thống còn $ACT_JOURNAL_KEEP_MB MB, đang là ${mb:-?} MB" "Trim the system log to $ACT_JOURNAL_KEEP_MB MB, now ${mb:-?} MB")
                 w+=("Nhật ký cũ sẽ mất. Nếu bạn đang nghi máy bị xâm nhập, hãy giữ lại nhật ký." "Old log entries will be gone. Keep them if you suspect a break-in.") ;;
             apt) c+=("Xoá bộ đệm cài đặt gói, $(act_apt_mb) MB" "Delete the package cache, $(act_apt_mb) MB") ;;
         esac
@@ -576,8 +576,8 @@ api_run_disk_clean() {
     if act_disk_clean_pre; then
         for i in "${ACT_ITEMS[@]}"; do
             case "$i" in
-                images)  s+=(images "Xoá image Docker không dùng" "Delete unused Docker images" "Không còn image thừa, image của Immich còn đủ" "No unused image left, the Immich images are still there") ;;
-                journal) s+=(journal "Rút gọn nhật ký hệ thống" "Shrink the system log" "Nhật ký còn khoảng $ACT_JOURNAL_KEEP_MB MB" "The log is down to about $ACT_JOURNAL_KEEP_MB MB") ;;
+                images)  s+=(images "Xoá image Docker không dùng" "Delete unused Docker images" "Không còn image thừa, image của Immich còn đủ" "No unused images are left, and the Immich images are still there") ;;
+                journal) s+=(journal "Rút gọn nhật ký hệ thống" "Trim the system log" "Nhật ký còn khoảng $ACT_JOURNAL_KEEP_MB MB" "The log is trimmed to about $ACT_JOURNAL_KEEP_MB MB") ;;
                 apt)     s+=(apt "Xoá bộ đệm gói" "Delete the package cache" "Không còn tệp .deb trong bộ đệm" "No .deb file left in the cache") ;;
             esac
         done
@@ -588,7 +588,7 @@ api_run_disk_clean() {
 act_clean_images() {
     local list id refs r out="$WORK_DIR/rmi.log" left
     [ "$(act_docker_state)" = up ] || { ev_log "$(t 'Docker đang tắt: chưa dọn image' 'Docker is stopped: images not cleaned')"; return 1; }
-    list=$(act_unused_images) || { ev_log "$(t 'Không rõ image nào cần giữ: không xoá gì' 'Images to keep are not known: nothing deleted')"; return 1; }
+    list=$(act_unused_images) || { ev_log "$(t 'Không rõ image nào cần giữ: không xoá gì' 'It is not known which images to keep: nothing was deleted')"; return 1; }
     [ -n "$list" ] || return 0
     : > "$out"
     # Never with -f: Docker then refuses by itself when a container needs one.
@@ -892,7 +892,7 @@ api_plan_backup_run() {
     act_backup_run_pre || { act_refuse; return 1; }
     api_plan_json backup.run "Sao lưu ngay" "Back up now" \
         "$(act_arr "Chép database, ảnh mới và cấu hình sang ổ sao lưu" "Copy the database, new photos and settings to the backup disk" \
-                   "Immich vẫn dùng được trong lúc sao lưu" "Immich can be used during the backup" \
+                   "Immich vẫn dùng được trong lúc sao lưu" "You can keep using Immich during the backup" \
                    "Xoá bộ sao lưu cũ hơn 14 ngày, luôn giữ ít nhất $MIN_OK_SETS bộ tốt mới nhất" "Delete backup sets older than 14 days, always keeping at least the $MIN_OK_SETS newest good ones")" "[]" 10
 }
 api_run_backup_run() {
@@ -900,7 +900,7 @@ api_run_backup_run() {
         database "Sao lưu database" "Back up the database" "Tệp sao lưu đọc được" "The backup file is readable" \
         library "Chép ảnh" "Copy the photos" "Chép xong không lỗi" "Copied without errors" \
         config "Chép cấu hình" "Copy the settings" "Bản chép giống bản gốc" "The copy equals the original" \
-        verify "Kiểm lại bản sao lưu" "Check the backup again" "Database đọc được tới cuối, không thiếu tệp ảnh nào" "The database reads to its end, no photo is missing"
+        verify "Kiểm lại bản sao lưu" "Check the backup again" "Database đọc được tới cuối, không thiếu tệp ảnh nào" "The database can be read to the end and no photo is missing"
     act_backup_run
 }
 
@@ -1107,7 +1107,7 @@ act_tailscale_up() {
         kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
         if ! act_ts_online; then
             [ -z "$last" ] && act_tail_log "$out"
-            if [ -n "$last" ]; then act_fail login failed "Chưa đăng nhập xong" "Not signed in yet" "Đã hết 10 phút hoặc đăng nhập bị từ chối. Bấm lại để có đường dẫn mới." "The 10 minutes are over, or the sign-in was refused. Try again to get a new link."
+            if [ -n "$last" ]; then act_fail login failed "Chưa đăng nhập xong" "Not signed in yet" "Đã hết 10 phút hoặc đăng nhập bị từ chối. Bấm lại để có đường dẫn mới." "The 10 minutes are up, or the sign-in was refused. Try again to get a new link."
             else act_fail login failed "Chưa kết nối được Tailscale" "Tailscale could not connect" "Trạng thái: ${TSS_STATE:-không rõ}. Kiểm tra mạng của máy." "State: ${TSS_STATE:-unknown}. Check the network of this machine."; fi
             return 1
         fi

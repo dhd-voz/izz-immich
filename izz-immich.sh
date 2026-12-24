@@ -6489,7 +6489,7 @@ module_diagnostics() {
 }
 
 # =============================================================================
-#  MODULE: CONTROL PAGE, PHONE ALERTS, UNUSUAL SIGNS, CHECKS OF THE BACKUP
+#  MODULE: CONTROL PANEL, PHONE ALERTS, UNUSUAL SIGNS, CHECKS OF THE BACKUP
 #
 #  Menus only. The work is done by lib/*.sh and web/collector.py, which carry
 #  the checks: the page, the command line and these menus cannot disagree.
@@ -6517,7 +6517,7 @@ run_apart() {
 module_web() {
     need_parts web_main web_installed web_enabled || return 1
     local c sw state; state="$(t 'chưa cài' 'not installed')"
-    local -a items=("1" "🚀 $(t 'Cài trang điều khiển' 'Install the control page')")
+    local -a items=("1" "🚀 $(t 'Cài trang điều khiển' 'Install the control panel')")
     if web_installed; then
         if web_enabled; then sw="$(t 'Tắt trang (sao lưu và cảnh báo vẫn chạy)' 'Turn the page off (backup and alerts keep running)')"; state="$(t 'đang bật' 'on')"
         else sw="$(t 'Bật trang' 'Turn the page on')"; state="$(t 'đang tắt' 'off')"; fi
@@ -6528,7 +6528,7 @@ module_web() {
                "5" "🔢 $(t 'Đặt lại mã PIN' 'Reset the PIN')" \
                "6" "🗑  $(t 'Gỡ trang (giữ ảnh, sao lưu, lịch sử)' 'Remove the page (keeps photos, backups, history)')")
     fi
-    c=$(whiptail --backtitle "$BACKTITLE" --title "$(t 'TRANG ĐIỀU KHIỂN' 'CONTROL PAGE')" \
+    c=$(whiptail --backtitle "$BACKTITLE" --title "$(t 'TRANG ĐIỀU KHIỂN' 'CONTROL PANEL')" \
         --menu "$(t "Xem và sửa máy chủ bằng trình duyệt. Trang $state." "Check and repair the server from a browser. Page: $state.")" \
         16 78 6 "${items[@]}" 3>&1 1>&2 2>&3) || return
     clear
@@ -6597,7 +6597,7 @@ module_alerts() {
     need_parts web_main web_installed telegram_menu tele_enabled || return 1
     if ! web_installed || [ ! -f "$WEB_ROOT/web/collector.py" ]; then
         msg "$(t 'Chưa cài trang điều khiển.\n\nPhần gửi cảnh báo đi kèm trang đó. Hãy cài ở mục Trang điều khiển, rồi quay lại đây.' \
-                 'The control page is not installed.\n\nAlerts are sent by a service that comes with it. Install it under Control page, then come back.')" 11 74
+                 'The control panel is not installed.\n\nAlerts are sent by a service that comes with it. Install it under Control panel, then come back.')" 11 74
         return 1
     fi
     local state c x a b tele note=""
@@ -6605,7 +6605,7 @@ module_alerts() {
         msg "$(t "Tệp cấu hình cảnh báo bị hỏng. Công cụ không sửa tệp này:\n$STATE_DIR/alerts.json" \
                  "The alert settings file is damaged. The tool leaves it untouched:\n$STATE_DIR/alerts.json")" 10 74; return 1; }
     systemctl is-active --quiet izz-immich-collector.service 2>/dev/null \
-        || note="\n⚠️  $(t 'Dịch vụ gửi cảnh báo KHÔNG chạy. Xem mục Trang điều khiển.' 'The alert service is NOT running. See Control page.')"
+        || note="\n⚠️  $(t 'Dịch vụ gửi cảnh báo KHÔNG chạy. Xem mục Trang điều khiển.' 'The alert service is NOT running. See Control panel.')"
     if ! tele_has_token; then tele="$(t 'chưa nối' 'not connected')"
     elif tele_enabled; then tele="$(t 'đang bật' 'on')"; else tele="$(t 'đang tắt' 'off')"; fi
     c=$(whiptail --backtitle "$BACKTITLE" --title "$(t 'CẢNH BÁO RA ĐIỆN THOẠI' 'PHONE ALERTS')" \
@@ -6800,9 +6800,9 @@ module_backup_care() {
 # The simple menu keeps these behind one entry.
 module_more() {
     local c
-    c=$(whiptail --backtitle "$BACKTITLE" --title "$(t 'TRANG ĐIỀU KHIỂN & THEO DÕI' 'CONTROL PAGE & MONITORING')" \
+    c=$(whiptail --backtitle "$BACKTITLE" --title "$(t 'TRANG ĐIỀU KHIỂN & THEO DÕI' 'CONTROL PANEL & MONITORING')" \
         --menu "$(t 'Chọn một việc:' 'Choose an item:')" 13 78 4 \
-        "1" "🖥  $(t 'Trang điều khiển trên trình duyệt' 'Control page in the browser')" \
+        "1" "🖥  $(t 'Trang điều khiển trên trình duyệt' 'Control panel in the browser')" \
         "2" "📱 $(t 'Cảnh báo ra điện thoại' 'Phone alerts')" \
         "3" "🔎 $(t 'Kiểm tra dấu hiệu bất thường' 'Check for unusual signs')" \
         "4" "⬆️  $(t 'Cập nhật công cụ izz-immich' 'Update the izz-immich tool')" 3>&1 1>&2 2>&3) || return
@@ -6911,7 +6911,7 @@ menu_simple() {
             "3" "💾 $(t 'Sao lưu ngay' 'Back up now')" \
             "4" "🔍 $(t 'Kiểm tra tình trạng máy' 'Check machine health')" \
             "${care[@]}" \
-            "W" "🖥  $(t 'Trang điều khiển, cảnh báo, bảo mật, cập nhật' 'Control page, alerts, security, tool update')" \
+            "W" "🖥  $(t 'Trang điều khiển, cảnh báo, bảo mật, cập nhật' 'Control panel, alerts, security, tool update')" \
             "L" "🌏 Đổi ngôn ngữ / Change language" \
             "9" "⚙️  $(t 'Chuyển sang chế độ nâng cao' 'Switch to advanced mode')" 3>&1 1>&2 2>&3) || { clear; exit 0; }
         case "$c" in
@@ -6973,8 +6973,8 @@ menu_advanced() {
             "6" "🌐 $(t 'Truy cập từ xa (Tailscale)' 'Remote access (Tailscale)')" \
             "7" "🛡  $(t 'Bảo mật mạng' 'Network security')" \
             "8" "⬆️  $(t 'Cập nhật Immich' 'Update Immich')" \
-            "" "── 🖥  $(t 'TRANG ĐIỀU KHIỂN & THEO DÕI' 'CONTROL PAGE & MONITORING') ──" \
-            "9" "🖥  $(t 'Trang điều khiển trên trình duyệt' 'Control page in the browser')" \
+            "" "── 🖥  $(t 'TRANG ĐIỀU KHIỂN & THEO DÕI' 'CONTROL PANEL & MONITORING') ──" \
+            "9" "🖥  $(t 'Trang điều khiển trên trình duyệt' 'Control panel in the browser')" \
             "10" "📱 $(t 'Cảnh báo ra điện thoại' 'Phone alerts')" \
             "11" "🔎 $(t 'Kiểm tra dấu hiệu bất thường' 'Check for unusual signs')" \
             "12" "⬆️  $(t 'Cập nhật công cụ izz-immich' 'Update the izz-immich tool')" \

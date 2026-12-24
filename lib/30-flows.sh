@@ -264,12 +264,12 @@ flow_update_check() {   # flow_update_check <target> <mode>
 
     tmaj=$(immich_major "$target"); cmaj=$(immich_major "$cur")
     if [ "$tmaj" -gt "$IMMICH_MAX_MAJOR" ] || [ "$cmaj" -gt "$IMMICH_MAX_MAJOR" ]; then
-        flow_err MAJOR_NOT_SUPPORTED "Bản izz-immich này mới được thử tới Immich v${IMMICH_MAX_MAJOR}. Hãy cập nhật izz-immich trước." "This izz-immich release is only tested up to Immich v${IMMICH_MAX_MAJOR}. Update izz-immich first."; return 1
+        flow_err MAJOR_NOT_SUPPORTED "Bản izz-immich này mới được thử tới Immich v${IMMICH_MAX_MAJOR}. Hãy cập nhật izz-immich trước." "This izz-immich release has only been tested up to Immich v${IMMICH_MAX_MAJOR}. Update izz-immich first."; return 1
     fi
     rel=$(version_target_relation "$cur" "$target")
     case "$rel" in
         newer) ;;
-        same)  flow_err ALREADY_CURRENT "Immich đã là $target." "Immich already is $target."; return 1 ;;
+        same)  flow_err ALREADY_CURRENT "Immich đã là $target." "Immich is already at $target."; return 1 ;;
         older) flow_err DOWNGRADE_REFUSED "$target cũ hơn bản đang chạy ($cur). Immich không hỗ trợ hạ phiên bản." "$target is older than the running version ($cur). Immich does not support downgrades."; return 1 ;;
         *)     flow_err VERSION_UNKNOWN "Không so sánh được phiên bản." "The versions could not be compared."; return 1 ;;
     esac
@@ -309,10 +309,10 @@ api_plan_immich_update() {
         return 0
     fi
     if v4_is_move "$FU_CURRENT" "$target"; then v4_api_plan "$target"; return; fi
-    flow_change "Sao lưu đầy đủ một lần trước khi làm. Sao lưu lỗi thì dừng, không cập nhật." "Take one complete backup first. If the backup fails, there is no update."
+    flow_change "Sao lưu đầy đủ một lần trước khi làm. Sao lưu lỗi thì dừng, không cập nhật." "Make one complete backup first. If the backup fails, the update does not start."
     flow_change "Tải Immich $target." "Download Immich $target."
-    flow_change "Chuyển Immich từ $FU_CURRENT lên $target. Immich tạm ngừng trong lúc này." "Move Immich from $FU_CURRENT to $target. Immich is unavailable meanwhile."
-    flow_warn "Database có thể được nâng cấp một chiều. Muốn quay lại bản cũ thì phải khôi phục bản sao lưu." "The database may be upgraded one way. Going back means restoring the backup."
+    flow_change "Chuyển Immich từ $FU_CURRENT lên $target. Immich tạm ngừng trong lúc này." "Update Immich from $FU_CURRENT to $target. Immich is unavailable in the meantime."
+    flow_warn "Database có thể được nâng cấp một chiều. Muốn quay lại bản cũ thì phải khôi phục bản sao lưu." "The database upgrade cannot be undone. Going back means restoring the backup."
     flow_warn "Hãy cập nhật ứng dụng Immich trên điện thoại trước." "Update the Immich app on your phones first."
     [ "$(immich_major "$target")" != "$(immich_major "$FU_CURRENT")" ] \
         && flow_warn "Đây là thế hệ mới của Immich. Hãy đọc những thay đổi trước: ${IMMICH_UPSTREAM_REPO}/releases/tag/${target}" "This is a new generation of Immich. Read the changes first: ${IMMICH_UPSTREAM_REPO}/releases/tag/${target}"
@@ -320,7 +320,7 @@ api_plan_immich_update() {
         && flow_warn "$target vẫn thiếu bản vá bảo mật nghiêm trọng, có từ $IMMICH_SECURITY_FLOOR." "$target still lacks a critical security fix, available from $IMMICH_SECURITY_FLOOR."
     n=$(flow_assets)
     if [ -n "$n" ] && [ "$n" -gt 100000 ]; then
-        flow_warn "Thư viện lớn ($n ảnh): nâng cấp database có thể mất nhiều giờ. Đừng tắt máy." "Large library ($n items): the database upgrade can take hours. Do not switch the machine off."
+        flow_warn "Thư viện lớn ($n ảnh): nâng cấp database có thể mất nhiều giờ. Đừng tắt máy." "Large library ($n items): the database upgrade can take hours. Do not turn the machine off."
     fi
     api_plan_json immich.update "Cập nhật Immich lên $target" "Update Immich to $target" "$(flow_list "${FLOW_CHANGES[@]}")" "$(flow_list "${FLOW_WARNINGS[@]}")" 20
 }
@@ -330,7 +330,7 @@ api_run_immich_update() {
     mode=$(flow_update_mode "$target")
     if [ "$mode" != verify ] && [ "$IMMICH_MAX_MAJOR" -ge 4 ] && v4_is_move "$(get_running_version "$APP_DIR" 2>/dev/null)" "$target"; then v4_api_run "$target"; return; fi
     if [ "$mode" = verify ]; then
-        ev_steps check "Kiểm tra trước" "Check first" "Đúng lần cập nhật đang dở" "It is the update that is still open" \
+        ev_steps check "Kiểm tra trước" "Check first" "Đúng lần cập nhật đang dở" "It is the update that is still pending" \
                  verify "Đợi Immich và đo lại" "Wait for Immich and measure again" "Trả lời, đúng phiên bản, đủ ảnh" "It answers, right version, all photos"
     else
         ev_steps check  "Kiểm tra trước" "Check first" "Immich khoẻ, ổ sao lưu đã gắn, đủ chỗ trống" "Immich healthy, backup disk mounted, enough space" \
@@ -509,7 +509,7 @@ FD_PATH=""; FD_FSTYPE=""; FD_SIZE=""; FD_LABEL=""; FD_DISKS=""
 flow_disk_check() {
     local uuid="$1" out line p t sys d n=0
     FD_PATH=""; FD_FSTYPE=""; FD_SIZE=""; FD_LABEL=""; FD_DISKS=""
-    [[ "$uuid" =~ ^[A-Za-z0-9-]{4,64}$ ]] || { flow_err BAD_ARGUMENT "Mã ổ đĩa không hợp lệ." "The disk id is not valid."; return 1; }
+    [[ "$uuid" =~ ^[A-Za-z0-9-]{4,64}$ ]] || { flow_err BAD_ARGUMENT "Mã ổ đĩa không hợp lệ." "The disk ID is not valid."; return 1; }
     out=$(lsblk -P -o PATH,SIZE,FSTYPE,UUID,TYPE,LABEL 2>/dev/null) || { flow_err DISK_UNKNOWN "Không đọc được danh sách ổ đĩa." "The list of disks could not be read."; return 1; }
     while IFS= read -r line; do
         [ "$(lsblk_field "$line" UUID)" = "$uuid" ] || continue
@@ -524,7 +524,7 @@ flow_disk_check() {
     # A cloned disk carries the same UUID: mounting by UUID would then pick one
     # of the two at random. (btrfs over several disks shares one on purpose.)
     if [ "$n" -gt 1 ] && [ "$FD_FSTYPE" != btrfs ]; then
-        flow_err DISK_AMBIGUOUS "Có $n ổ mang cùng một mã, có thể do nhân bản ổ. Hãy rút bớt một ổ." "$n disks carry the same id, perhaps because one was cloned. Unplug one of them."; return 1
+        flow_err DISK_AMBIGUOUS "Có $n ổ mang cùng một mã, có thể do nhân bản ổ. Hãy rút bớt một ổ." "$n disks have the same ID, perhaps because one was cloned. Unplug one of them."; return 1
     fi
     FD_DISKS=$(parent_disks "$FD_PATH"); sys=$(system_disks)
     if [ -z "$FD_DISKS" ] || [ -z "$sys" ]; then
@@ -667,7 +667,7 @@ flow_backup_check() {   # flow_backup_check <uuid>
     data=$(data_disks)
     [ -n "$data" ] || { flow_err DISK_UNKNOWN "Không xác định được ổ nào đang chứa ảnh nên không dám chọn ổ sao lưu." "It is not clear which disk holds the photos, so no backup disk is chosen."; return 1; }
     for d in $FD_DISKS; do
-        grep -qx "$d" <<< "$data" && { flow_err DISK_HAS_DATA "Ổ này đang chứa ảnh hoặc database. Ổ hỏng thì mất cả bản gốc lẫn bản sao." "This disk holds the photos or the database. If it fails, original and copy are both lost."; return 1; }
+        grep -qx "$d" <<< "$data" && { flow_err DISK_HAS_DATA "Ổ này đang chứa ảnh hoặc database. Ổ hỏng thì mất cả bản gốc lẫn bản sao." "This disk holds the photos or the database. If it fails, you lose both the original and the copy."; return 1; }
     done
     return 0
 }
@@ -766,7 +766,7 @@ flow_backup_measure() {
     if ! systemctl is-enabled --quiet izz-immich-backup.timer 2>/dev/null || ! systemctl is-active --quiet izz-immich-backup.timer 2>/dev/null; then
         flow_err BACKUP_TIMER_OFF "Lịch sao lưu hằng đêm chưa hoạt động." "The nightly backup schedule is not active."; return 1
     fi
-    [ "$(state_get BACKUP_UUID)" = "$1" ] || { flow_err STATE_WRITE "Không ghi nhớ được ổ sao lưu." "The backup disk could not be remembered."; return 1; }
+    [ "$(state_get BACKUP_UUID)" = "$1" ] || { flow_err STATE_WRITE "Không ghi nhớ được ổ sao lưu." "The backup disk could not be saved."; return 1; }
 }
 
 api_plan_backup_setup() {
@@ -823,7 +823,7 @@ flow_setup_args() {
     FS_REMOTE="${API_ARG[remote]:-$(state_get SETUP_REMOTE)}"; FS_REMOTE="${FS_REMOTE:-none}"
     [ -n "$FS_DISK" ] || { flow_err MISSING_DISK "Chưa chọn ổ chứa ảnh." "No disk was chosen for the photos."; return 1; }
     for v in "$FS_DISK" "$FS_BACKUP"; do
-        [[ "$v" =~ ^[A-Za-z0-9-]{4,64}$ ]] || { flow_err BAD_ARGUMENT "Mã ổ đĩa không hợp lệ." "The disk id is not valid."; return 1; }
+        [[ "$v" =~ ^[A-Za-z0-9-]{4,64}$ ]] || { flow_err BAD_ARGUMENT "Mã ổ đĩa không hợp lệ." "The disk ID is not valid."; return 1; }
     done
     case "$FS_REMOTE" in tailscale|none) ;; *) flow_err BAD_ARGUMENT "Lựa chọn truy cập từ xa không hợp lệ." "The remote access choice is not valid."; return 1 ;; esac
     # Once the configuration names a folder on one disk, another choice would
@@ -849,7 +849,7 @@ flow_setup_check() {   # read-only
     fi
     if [ -z "$stage" ]; then
         if [ -f "$APP_DIR/.env" ] || [ -f "$FS_DIR/.env" ] || [ -n "$(docker ps -aq -f 'name=^immich_server$' 2>/dev/null)" ]; then
-            flow_err ALREADY_INSTALLED "Máy này đã có Immich. Không cài đè lên." "Immich is already on this machine. It is not installed over."; return 1
+            flow_err ALREADY_INSTALLED "Máy này đã có Immich. Không cài đè lên." "Immich is already on this machine. It will not be installed over it."; return 1
         fi
         if [ -e "$FS_DIR" ] && [ -n "$(ls -A "$FS_DIR" 2>/dev/null)" ]; then
             flow_err FOLDER_NOT_EMPTY "Thư mục $FS_DIR đang có dữ liệu khác. Hãy xem và chuyển đi trước." "The folder $FS_DIR contains other data. Look at it and move it first."; return 1
@@ -891,7 +891,7 @@ flow_gpu_waiting() { [ "$GPU_TYPE" = NVIDIA ] && [ "$GPU_READY" != true ]; }
 api_plan_immich_setup() {
     local min=20
     flow_setup_args && flow_setup_check || { api_refuse "$FLOW_CODE" "$FLOW_VI" "$FLOW_EN"; return 1; }
-    [ -n "$(state_get SETUP_STAGE)" ] && flow_change "Tiếp tục lần cài đang dở. Phần đã xong được giữ lại." "Continue the unfinished setup. What is done is kept."
+    [ -n "$(state_get SETUP_STAGE)" ] && flow_change "Tiếp tục lần cài đang dở. Phần đã xong được giữ lại." "Continue the unfinished setup. What is already done is kept."
     if [ "$(state_get SETUP_STAGE)" != finish ]; then
     chk_docker_ok || flow_change "Cài Docker từ kho chính thức của Docker." "Install Docker from Docker's official repository."
     if [ "$FS_DISK" = system ]; then
@@ -901,11 +901,11 @@ api_plan_immich_setup() {
         flow_change "Gắn ổ $(flow_disk_text) vào $FLOW_DATA_MOUNT và lưu ảnh trong đó. Không định dạng, không xoá gì trên ổ." "Mount the disk $(flow_disk_text) at $FLOW_DATA_MOUNT and keep the photos there. It is not formatted and nothing on it is deleted."
         disk_is_external "$(head -1 <<< "$FD_DISKS")" && flow_warn "Đây là ổ cắm ngoài. Rút ổ khi máy đang chạy thì Immich dừng." "This is an external disk. Immich stops if it is unplugged while running."
     fi
-    flow_change "Tải và khởi động Immich, chỉ mở trong chính máy này (127.0.0.1:$FS_PORT)." "Download and start Immich, reachable only on this machine (127.0.0.1:$FS_PORT)."
+    flow_change "Tải và khởi động Immich, chỉ mở trong chính máy này (127.0.0.1:$FS_PORT)." "Download and start Immich, reachable only from this machine (127.0.0.1:$FS_PORT)."
     if flow_gpu_waiting; then
         min=35
         flow_change "Cài driver NVIDIA." "Install the NVIDIA driver."
-        flow_warn "Máy cần khởi động lại một lần giữa chừng. Sau đó bấm cài tiếp." "The machine needs one restart in the middle. Afterwards continue the setup."
+        flow_warn "Máy cần khởi động lại một lần giữa chừng. Sau đó bấm cài tiếp." "The machine needs one restart partway through. Then continue the setup."
     fi
     fi
     if [ "$FS_BACKUP" = later ]; then
@@ -964,7 +964,7 @@ api_run_immich_setup() {
     fi
     ev_result succeeded "Đã cài xong Immich" "Immich is installed" \
         "Đã đo lại: Immich trả lời và chỉ mở trong chính máy này. Việc tiếp theo: tạo tài khoản quản trị đầu tiên.${rest_vi}${FLOW_NOTES_VI}" \
-        "Measured again: Immich answers and is reachable only on this machine. Next: create the first administrator account.${rest_en}${FLOW_NOTES_EN}"
+        "Measured again: Immich answers and is reachable only from this machine. Next: create the first administrator account.${rest_en}${FLOW_NOTES_EN}"
 }
 
 flow_setup_run() {   # holds the operation lock; returns 0 only when Immich is verified
@@ -1080,7 +1080,7 @@ flow_setup_disk() {
     flow_mount_disk "$FS_DISK" "$FLOW_DATA_MOUNT" "$FD_FSTYPE" "defaults,nofail,nosuid,nodev,x-systemd.device-timeout=30s,x-systemd.before=docker.service" "$(state_get DATA_UUID)" data || return 1
     flow_need_space "$FLOW_DATA_MOUNT" "$FLOW_NEED_GB" "ổ chứa ảnh" "the photo disk" || { flow_mount_undo; return 1; }
     state_write_pairs DATA_UUID "$FS_DISK" DATA_MOUNT "$FLOW_DATA_MOUNT" \
-        || { flow_err STATE_WRITE "Không ghi nhớ được ổ chứa ảnh." "The photo disk could not be remembered."; flow_mount_undo; return 1; }
+        || { flow_err STATE_WRITE "Không ghi nhớ được ổ chứa ảnh." "The photo disk could not be saved."; flow_mount_undo; return 1; }
 }
 
 # The configuration of an earlier run of THIS setup, complete and unchanged.

@@ -52,7 +52,7 @@ headless_issues_json() {
     cmd="sudo lvextend -r -l +100%FREE /dev/${vg}/${lv}"
     headless_issue DISK_LOW \
         "$(j_t "Ổ hệ thống còn ${gb} GB chưa được dùng" "${gb} GB of the system disk is not used")" \
-        "$(j_t 'Ubuntu mới cấp một phần ổ cho hệ thống. Phần còn lại đang bỏ trống.' 'Ubuntu gave the system only part of the disk. The rest is empty.')" \
+        "$(j_t 'Ubuntu mới cấp một phần ổ cho hệ thống. Phần còn lại đang bỏ trống.' 'Ubuntu uses only part of the disk for the system. The rest is empty.')" \
         "$(j_t 'Bộ cài Ubuntu Server thường chỉ cấp khoảng 100 GB, nên ổ có thể báo đầy sớm.' 'The Ubuntu Server installer often gives only about 100 GB, so the disk can fill up early.')" \
         "[{\"label\":$(j_t 'Còn trống trong nhóm ổ' 'Free in the volume group'),\"value\":\"${gb} GB (${vg})\"}]" \
         "{\"text\":$(j_t 'Hãy sao lưu trước. Sau đó chạy lệnh này trong terminal để nới ổ. Công cụ không tự làm.' 'Back up first. Then run this command in a terminal to grow the disk. The tool does not do it for you.'),\"command\":$(j_str "$cmd")}" \

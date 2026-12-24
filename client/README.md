@@ -2,7 +2,7 @@
 
 [Tiếng Việt](README.vi.md)
 
-After installation the Ubuntu server needs no screen. You paste one block on your own computer and the control page opens.
+After installation the Ubuntu server needs no screen. You paste one block on your own computer and the control panel opens.
 
 ## Once, at the server
 

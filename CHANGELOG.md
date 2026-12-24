@@ -33,14 +33,14 @@
 ### English
 
 **New**
-- A control page in the browser: `sudo izz-immich web install`. Devices pair with a one-time code, a 6-digit PIN set in the terminal, `web off` and `web on`, access through Tailscale.
+- A control panel in the browser: `sudo izz-immich web install`. Devices pair with a one-time code, a 6-digit PIN set in the terminal, `web off` and `web on`, access through Tailscale.
 - Blocks for Windows and macOS to connect and copy photos (`client/`), and to turn SSH password login off with an automatic rollback.
 - Fix buttons on the page, showing the changes first and measuring afterwards.
 - Installing Immich, updating it and setting up backup can be done from the page.
 - Backup 2.0: old copies of changed files are kept, cleanup stops on unusual changes, hash checks, a monthly restore test, a copy to an unplugged disk.
 - A Telegram bot: tells you about problems and answers questions about status, backups, disk space and updates. It only looks, speaks English and Vietnamese, and each person is paired with a one-time code: `sudo izz-immich telegram setup`.
 - Phone alerts through ntfy. Off by default, set up in the menu or by command.
-- New in the terminal menu: control page, alerts, check for unusual signs with a saved baseline, tool update, backup check, restore test, offline copy. The main screen shows damaged files, a failed restore test and unusual changes.
+- New in the terminal menu: control panel, alerts, check for unusual signs with a saved baseline, tool update, backup check, restore test, offline copy. The main screen shows damaged files, a failed restore test and unusual changes.
 - The first language follows the one of the user. In English, the tool and the connect blocks no longer mix in Vietnamese.
 - A check for unusual signs and waiting updates. Finding nothing does not mean the machine is clean.
 - Unused LVM space is reported.
@@ -53,7 +53,7 @@
 - Hard-to-undo actions and removing another device need the PIN.
 
 **Coming from v3.x**
-- Open the new menu once (`sudo izz-immich`, or `sudo bash izz-immich.sh` without the control page) so that the backup job is replaced.
+- Open the new menu once (`sudo izz-immich`, or `sudo bash izz-immich.sh` without the control panel) so that the backup job is replaced.
 - Install with `izz-immich.sh` from the release. The file in the repository root is now source code only.
 
 **Not yet:** self-update (no signing key), turning alerts on from the page.

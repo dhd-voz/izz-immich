@@ -7,7 +7,7 @@
 
 `izz-immich` installs, backs up, updates and repairs an Immich photo server. One tool, two ways in:
 
-- **A control page** in your browser, for everyday work.
+- **A control panel** in your browser, for everyday work.
 - **A terminal menu** (`sudo izz-immich`), for everything, restore included.
 
 It runs as root and can destroy data when misused. Have a backup before any big step.
@@ -16,14 +16,14 @@ It runs as root and can destroy data when misused. Have a backup before any big 
 
 - Ubuntu 24.04 LTS and `sudo`.
 - Internet access to download Docker, Immich and packages.
-- For the control page: Python 3.12 or newer (Ubuntu 24.04 has it) and a browser with WebCrypto.
+- For the control panel: Python 3.12 or newer (Ubuntu 24.04 has it) and a browser with WebCrypto.
 - A separate disk for backups is strongly advised.
 
 On other `apt` systems the tool runs in Safe Mode: it installs and removes no packages and leaves drivers alone.
 
 ## Install
 
-Download the release, check the file, then install the control page:
+Download the release, check the file, then install the control panel:
 
 ```bash
 curl -fsSLO https://github.com/dhd-voz/izz-immich/releases/download/v4.0.0/izz-immich.sh
@@ -42,9 +42,9 @@ The last command then:
 4. Asks for a 6-digit PIN.
 5. Prints a pairing code and the `ssh` line that opens the page.
 
-For the menu only, run `sudo bash izz-immich.sh`. Without the control page installed, run `sudo bash izz-immich.sh` wherever this document says `sudo izz-immich`.
+For the menu only, run `sudo bash izz-immich.sh`. Without the control panel installed, run `sudo bash izz-immich.sh` wherever this document says `sudo izz-immich`.
 
-Note: `izz-immich.sh` in the root of the repository is source code and cannot install the control page. Use the file from the release, or build it with `build/build.sh` and run `dist/izz-immich.sh`.
+Note: `izz-immich.sh` in the root of the repository is source code and cannot install the control panel. Use the file from the release, or build it with `build/build.sh` and run `dist/izz-immich.sh`.
 
 ## Open the page from Windows or macOS
 
@@ -110,7 +110,7 @@ The first installation of Immich can also be done from the page.
 
 ## Phone alerts
 
-**Off by default.** They need the control page installed. The easiest way: `sudo izz-immich`, choose **Control page, alerts, security, tool update**, then **Phone alerts**. There you set up ntfy, send a test, mute it or turn it off, and open the menu of the Telegram bot. The page shows the state of the Telegram bot under Settings; it cannot change either.
+**Off by default.** They need the control panel installed. The easiest way: `sudo izz-immich`, choose **Control panel, alerts, security, tool update**, then **Phone alerts**. There you set up ntfy, send a test, mute it or turn it off, and open the menu of the Telegram bot. The page shows the state of the Telegram bot under Settings; it cannot change either.
 
 ### Telegram bot
 
@@ -163,7 +163,7 @@ Each run holds the database, the photos and videos, and the configuration.
 - **Old copies are kept:** a photo deleted in Immich stays on the backup disk. When a file changes, the old copy moves to `versions/` before the new one is written. Old original photos are never deleted automatically. Database sets older than 14 days are cleaned up, always keeping the 3 newest good ones.
 - **Unusual changes:** if more than 20 originals changed or vanished, or the number of photos or users drops sharply, everything is kept, nothing is deleted and you are told. If you did it yourself: open **Check the backup** in the menu and accept (or run `sudo /usr/local/bin/izz-immich-backup.sh accept`). If not, do not accept and delete nothing.
 - **Hash checks:** part of the backup disk is read back every night (about 20 minutes). To read all of it, verify the backup on the page or in the menu.
-- **Restore test:** monthly, the newest database copy is loaded into a throw-away database without network, then photos and users are counted and photo files looked up. Without enough space it is skipped and reported. The page and the menu can start it at once. A failed test, damaged files and unusual changes are shown on the main screen of the menu.
+- **Restore test:** monthly, the newest database copy is loaded into a temporary database without network, then photos and users are counted and photo files looked up. Without enough space it is skipped and reported. The page and the menu can start it at once. A failed test, damaged files and unusual changes are shown on the main screen of the menu.
 - **Unplugged copy:** connect a third disk, open **Check the backup** in the menu and choose the offline copy (or run the first command below to see its UUID, then again with the UUID), then unplug the disk and keep it elsewhere. No disk is formatted. You are reminded after 35 days.
 
 ```bash
@@ -196,7 +196,7 @@ Switch to advanced mode, "Backup & restore", "Restore from a backup set". The ol
 
 ## Immich v4: experimental only
 
-**Off** by default, and it cannot be turned on from the control page. To enable it for one menu session:
+**Off** by default, and it cannot be turned on from the control panel. To enable it for one menu session:
 
 ```bash
 sudo IZZ_ENABLE_V4=1 izz-immich
@@ -210,13 +210,13 @@ The tool looks at a few common footholds: extra accounts with root rights, `ld.s
 
 **Finding nothing does not mean the machine is clean.** An intruder with root can hide.
 
-With suspicious signs the control page is not installed.
+With suspicious signs the control panel is not installed.
 
 **Baseline:** without one the tool cannot tell which SSH keys, services or ports are new, so the page says "Check incomplete" and installation asks you to look first. To save one, choose **Check for unusual signs** in the menu, read the result and type `save`. Do this only on a machine you trust. On a suspicious machine it is refused unless you type a separate confirmation. After you add services or keys yourself, or update the tool, review again and save a new baseline.
 
 ## The terminal menu
 
-`sudo izz-immich` has a simple and an advanced mode, in Vietnamese and English. The language can be changed at **Đổi ngôn ngữ / Change language**. It also installs, opens, closes and removes the control page, makes pairing codes, imports photos from external disks (APFS, NTFS, exFAT, ext4, btrfs, Synology disks; read-only), configures GPUs (NVIDIA, Intel, AMD), limits Immich to Tailscale access, repairs, migrates to another machine and runs diagnostics.
+`sudo izz-immich` has a simple and an advanced mode, in Vietnamese and English. The language can be changed at **Đổi ngôn ngữ / Change language**. It also installs, opens, closes and removes the control panel, makes pairing codes, imports photos from external disks (APFS, NTFS, exFAT, ext4, btrfs, Synology disks; read-only), configures GPUs (NVIDIA, Intel, AMD), limits Immich to Tailscale access, repairs, migrates to another machine and runs diagnostics.
 
 ## Known limits
 
@@ -224,7 +224,7 @@ With suspicious signs the control page is not installed.
 - No self-update yet (no signing key).
 - Alerts are set up in the menu or by command. The page does not say whether ntfy is on.
 - ntfy messages are written in both languages.
-- No restore from the control page.
+- No restore from the control panel.
 - The page runs one job at a time.
 - Immich v4 is experimental.
 - "Undo" of Tailscale-only mode puts back the earlier copy of `docker-compose.yml`, so later edits to it are lost.
@@ -237,7 +237,7 @@ With suspicious signs the control page is not installed.
 | Tool state | `/var/lib/izz-immich` |
 | Log | `/var/log/izz-immich.log` |
 | Backup disk | `/mnt/immich-backup` |
-| Control page | `/opt/izz-immich` |
+| Control panel | `/opt/izz-immich` |
 
 ## License
 

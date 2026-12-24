@@ -6,7 +6,7 @@
 > **Document version:** 4.0.0  
 > **Applies to:** izz-immich v4.0.0  
 > **Last updated:** 2026-12-24  
-> **Implementation:** one Bash tool run as root (interactive menu) with an optional local control page written in Python
+> **Implementation:** one Bash tool run as root (interactive menu) with an optional local control panel written in Python
 
 ## 1. Purpose and scope
 
@@ -654,7 +654,7 @@ It evaluates, among other things:
 - managed firewall state;
 - an incomplete/unverified Immich Update recovery marker.
 
-The control page gets the same kind of information as JSON from `izz-immich api status`; a value that cannot be measured is `null`, never 0. Unused space in the data LVM volume group is reported with the command to extend it; the tool does not run it.
+The control panel gets the same kind of information as JSON from `izz-immich api status`; a value that cannot be measured is `null`, never 0. Unused space in the data LVM volume group is reported with the command to extend it; the tool does not run it.
 
 The dashboard converts these into user-facing action items such as low disk space, missing/stale/partial backups, partially running Immich services, or an Update that requires Repair/Restore attention.
 
@@ -697,14 +697,14 @@ The TUI uses `whiptail` after the initial language/consent stage.
 
 Language selection is available in Vietnamese and English and can be changed in both modes. The first question suggests Vietnamese when the locale of the user (under sudo, of the session behind it) starts with `vi`, else English; without a saved choice the API and `web` follow the same rule. Programs asked before any action (`lspci`, `lsblk`, `nvidia-smi`, `tailscale`) have time limits; an unanswered Tailscale Serve query is "unknown", never "free". Menus are structured into:
 
-- Simple mode: routine use, checks of the backup, control page, alerts, security check, tool update;
+- Simple mode: routine use, checks of the backup, control panel, alerts, security check, tool update;
 - Advanced mode: administration, backup/restore, controlled Immich Update, security, setup/repair, migration.
 
 Advanced mode contains operations with larger blast radius and is intentionally separated from common daily tasks.
 
-The control page (sections 23 and 24) is a second interface in the same two languages. Restore and network security changes stay in the terminal.
+The control panel (sections 23 and 24) is a second interface in the same two languages. Restore and network security changes stay in the terminal.
 
-## 23. Control page (web panel)
+## 23. Control panel (web panel)
 
 ### 23.1 Processes and rights
 
@@ -752,7 +752,7 @@ Commands: `web install [--port N]`, `pair`, `status`, `off`, `on`, `tailscale [o
 - The PIN is required for actions of risk `high` and for removing another device. Whoever holds an unlocked paired device can view everything and start low and medium risk actions.
 - Every POST requires a matching `Origin` and, except pairing and session, a CSRF header. Unknown `Host` values are refused. Cookies are `HttpOnly`, `SameSite=Strict`. Answers pass a secret redaction rule; addresses and host names are not removed.
 
-## 24. Actions of the control page
+## 24. Actions of the control panel
 
 | Action | Risk |
 |---|---|
@@ -805,7 +805,7 @@ The tool accepts a release only when `izz-immich.sh.sig` verifies with `ssh-keyg
 
 ## 29. Build and clients
 
-`build/build.sh` joins the script, `lib/*.sh` and the web files into `dist/izz-immich.sh`; `build/sign.sh` signs it offline. The build also writes `dist/client/`: the connect blocks with the version, the SHA-256 of that very file and its GitHub release address filled in. It stops when a field is left unfilled or a `.ps1` file has lost its byte order mark. The file in the repository root alone does not carry the control page.
+`build/build.sh` joins the script, `lib/*.sh` and the web files into `dist/izz-immich.sh`; `build/sign.sh` signs it offline. The build also writes `dist/client/`: the connect blocks with the version, the SHA-256 of that very file and its GitHub release address filled in. It stops when a field is left unfilled or a `.ps1` file has lost its byte order mark. The file in the repository root alone does not carry the control panel.
 
 `client/` holds blocks for Windows PowerShell and macOS or Linux terminals: connect through an SSH tunnel (the server fingerprint is checked), install only a file with the expected SHA-256, copy photos to `~/izz-inbox/` with hash comparison, and turn SSH password login off with a 10-minute rollback.
 
@@ -850,7 +850,7 @@ The recovery marker covers a killed process or a power cut. Returning to the old
 ### 30.10 Not yet available
 
 - Self-update: no signing key in this version.
-- Alerts cannot be set up or viewed from the control page.
+- Alerts cannot be set up or viewed from the control panel.
 - "Undo" of Tailscale-only mode restores the earlier Compose snapshot, so later Compose edits are lost.
 - Parts of 4.0.0 have been exercised by automated tests only, not on real hardware.
 

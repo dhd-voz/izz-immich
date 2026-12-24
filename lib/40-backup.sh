@@ -8,7 +8,7 @@
 #    nightly            backup, then a slice of the integrity check, then the
 #                       monthly restore test when it is due (used by the timer)
 #    verify             read and hash everything on the backup disk
-#    restoretest        load the newest dump into a throw-away database
+#    restoretest        load the newest dump into a temporary database
 #    accept             "I made these changes myself": end the suspicious state
 #    offline [UUID]     copy the backup to a disk that is normally unplugged
 #
@@ -1175,7 +1175,7 @@ api_run_backup_verify() {
 api_plan_backup_restoretest() {
     bk_pre restoretest || { api_refuse "$BK_WHY_CODE" "$BK_WHY_VI" "$BK_WHY_EN"; return 1; }
     api_plan_json backup.restoretest "Khôi phục thử" "Test the restore" \
-        "[$(j_t "Nạp bản sao database mới nhất vào một database tạm, không có mạng" "Load the newest database copy into a throw-away database without network"),$(j_t "Đếm ảnh, người dùng và tìm tệp ảnh tương ứng trên ổ sao lưu" "Count photos and users and look for their files on the backup disk"),$(j_t "Xoá database tạm" "Remove the throw-away database")]" \
+        "[$(j_t "Nạp bản sao database mới nhất vào một database tạm, không có mạng" "Load the newest database copy into a temporary database without network"),$(j_t "Đếm ảnh, người dùng và tìm tệp ảnh tương ứng trên ổ sao lưu" "Count photos and users and look for their files on the backup disk"),$(j_t "Xoá database tạm" "Remove the temporary database")]" \
         "[$(j_t "Cần chỗ trống tạm thời trên ổ của Docker. Thiếu chỗ thì công cụ không làm" "Needs temporary space on the Docker disk. Without it nothing is started")]" 15
 }
 bk_test_reason() {   # why the last restore test did not succeed -> BK_F_VI, BK_F_EN
@@ -1191,18 +1191,18 @@ bk_test_reason() {   # why the last restore test did not succeed -> BK_F_VI, BK_
         files)      BK_F_VI="$(bk_num .izz-restoretest missing) ảnh có trong database nhưng thiếu tệp trên ổ sao lưu"; BK_F_EN="$(bk_num .izz-restoretest missing) photos in the database have no file on the backup disk" ;;
         content)    BK_F_VI="Có tệp ảnh trên ổ sao lưu khác với lúc tải lên"; BK_F_EN="Some photo files on the backup disk differ from what was uploaded" ;;
         lost)       BK_F_VI="$(bk_num .izz-restoretest lost) ảnh không còn tệp ở cả máy chủ và ổ sao lưu"; BK_F_EN="$(bk_num .izz-restoretest lost) photos have no file on the server or on the backup disk" ;;
-        *)          BK_F_VI="Database tạm không chạy được"; BK_F_EN="The throw-away database could not be used" ;;
+        *)          BK_F_VI="Database tạm không chạy được"; BK_F_EN="The temporary database could not be used" ;;
     esac
 }
 api_run_backup_restoretest() {
     local start rc lost vi en
-    ev_steps set "Đọc bản sao mới nhất" "Read the newest copy" "Bản sao giải nén được và có người dùng" "The copy unpacks and holds users" \
-        space "Đo chỗ trống" "Measure free space" "Đủ chỗ mà vẫn chừa phần cho Immich" "Enough space with a reserve for Immich" \
-        start "Mở database tạm" "Start a throw-away database" "Database tạm trả lời và không có mạng" "It answers and has no network" \
-        load "Nạp dữ liệu" "Load the data" "Nạp tới cuối, không có lỗi lạ" "Loaded to the end without unexpected errors" \
-        count "Đếm ảnh và người dùng" "Count photos and users" "Bằng đúng số trong bản sao" "Equal to the numbers in the copy" \
+    ev_steps set "Đọc bản sao mới nhất" "Read the newest copy" "Bản sao giải nén được và có người dùng" "The copy can be unpacked and contains users" \
+        space "Đo chỗ trống" "Measure free space" "Đủ chỗ mà vẫn chừa phần cho Immich" "Enough space, with a reserve for Immich" \
+        start "Mở database tạm" "Start a temporary database" "Database tạm trả lời và không có mạng" "It answers and has no network" \
+        load "Nạp dữ liệu" "Load the data" "Nạp tới cuối, không có lỗi lạ" "Loaded completely, without unexpected errors" \
+        count "Đếm ảnh và người dùng" "Count photos and users" "Bằng đúng số trong bản sao" "The same numbers as in the copy" \
         files "Tìm tệp ảnh" "Look for the photo files" "Ảnh trong database có tệp trên ổ sao lưu" "Photos in the database have files on the backup disk" \
-        clean "Dọn database tạm" "Remove the throw-away database" "Database tạm không còn" "It is gone"
+        clean "Dọn database tạm" "Remove the temporary database" "Database tạm không còn" "It is gone"
     if ! bk_pre restoretest; then ev_step set fail; ev_result failed "Chưa khôi phục thử được" "Not tested" "$BK_WHY_VI" "$BK_WHY_EN"; return 1; fi
     if ! bk_engine_current; then ev_step set fail; ev_result failed "Chưa khôi phục thử được" "Not tested" "Không cập nhật được tác vụ sao lưu" "The backup job could not be upgraded"; return 1; fi
     start=$(date +%s)
@@ -1216,7 +1216,7 @@ api_run_backup_restoretest() {
     fi
     [ -z "$BK_STEP" ] || ev_step "$BK_STEP" fail
     if [ "$rc" -eq 75 ]; then ev_result failed "Chưa khôi phục thử được" "Not tested" "Đang có việc khác chạy, hoặc lần khôi phục trước còn dở." "Another operation is running, or a restore was interrupted."; return 1; fi
-    if [ "$(bk_num .izz-restoretest time)" -lt "$start" ]; then ev_result failed "Khôi phục thử bị ngắt" "The test was cut off" "Chưa có kết quả. Xem nhật ký." "There is no result. See the log."; return 1; fi
+    if [ "$(bk_num .izz-restoretest time)" -lt "$start" ]; then ev_result failed "Khôi phục thử bị ngắt" "The test was interrupted" "Chưa có kết quả. Xem nhật ký." "There is no result. See the log."; return 1; fi
     bk_test_reason
     if [ "$(bk_kv .izz-restoretest result)" = failed ]; then ev_result verify_failed "Khôi phục thử không đạt" "The restore test failed" "$BK_F_VI" "$BK_F_EN"
     else ev_result failed "Chưa khôi phục thử được" "Not tested" "$BK_F_VI" "$BK_F_EN"; fi
@@ -1230,7 +1230,7 @@ bk_findings() {   # what the last integrity check found -> BK_F_VI, BK_F_EN
     n=$(bk_num $f damaged);        [ "$n" -gt 0 ] && { BK_F_VI="$BK_F_VI, $n tệp hỏng trên ổ sao lưu"; BK_F_EN="$BK_F_EN, $n damaged files on the backup disk"; }
     n=$(bk_num $f missing);        [ "$n" -gt 0 ] && { BK_F_VI="$BK_F_VI, $n tệp biến mất khỏi ổ sao lưu"; BK_F_EN="$BK_F_EN, $n files gone from the backup disk"; }
     n=$(bk_num $f source_damaged); [ "$n" -gt 0 ] && { BK_F_VI="$BK_F_VI, $n ảnh gốc hỏng trên máy chủ, bản sao lưu còn tốt"; BK_F_EN="$BK_F_EN, $n originals damaged on the server while the backup is good"; }
-    n=$(bk_num $f differs);        [ "$n" -gt 0 ] && { BK_F_VI="$BK_F_VI, $n tệp khác nhau mà chưa rõ bên nào đúng"; BK_F_EN="$BK_F_EN, $n files differ and it is unclear which side is right"; }
+    n=$(bk_num $f differs);        [ "$n" -gt 0 ] && { BK_F_VI="$BK_F_VI, $n tệp khác nhau mà chưa rõ bên nào đúng"; BK_F_EN="$BK_F_EN, $n files differ and it is unclear which copy is right"; }
     BK_F_VI="${BK_F_VI#, }"; BK_F_EN="${BK_F_EN#, }"
 }
 bk_ev() { printf '{"label":%s,"value":%s}' "$(j_t "$1" "$2")" "$(j_str "$3")"; }
@@ -1265,7 +1265,7 @@ bk_issues_json() {   # -> JSON array of Issue
             "Công cụ đang giữ mọi bản cũ và không xoá gì." "Every old version is being kept and nothing is deleted." \
             "Ảnh gốc gần như không bao giờ thay đổi. Có thể do mã độc, ổ hỏng, database trống, hoặc do chính bạn." "Originals almost never change. The cause can be ransomware, a failing disk, an empty database, or you." \
             "$ev" "" "$(bk_guide "Mở vài ảnh cũ trong Immich để xem còn đúng không. Chỉ chạy lệnh này nếu chính bạn đã đổi hoặc xoá ảnh. Nếu không phải bạn, đừng chạy và đừng xoá gì." \
-                                 "Open some old photos in Immich and see if they are right. Run this only if you changed or deleted them yourself. If not, do not run it and delete nothing." "sudo $BK_SCRIPT accept")" \
+                                 "Open some old photos in Immich and check that they look right. Run this only if you changed or deleted them yourself. If not, do not run it and delete nothing." "sudo $BK_SCRIPT accept")" \
             "$([[ "$r" =~ changed|vanished ]] && echo true || echo false)" "[]" "$r")"
     fi
 
@@ -1274,8 +1274,8 @@ bk_issues_json() {   # -> JSON array of Issue
     ev="$(bk_ev "Lần kiểm tra gần nhất" "Last check" "$(bk_day "$check_at")"),$(bk_ev "Lần khôi phục thử đạt gần nhất" "Last successful restore test" "$(bk_day "$ok_at")")"
     if [ -n "$BK_F_VI" ]; then
         out="$out,$(bk_issue BACKUP_CORRUPT critical "Có tệp hỏng trong bản sao lưu hoặc ảnh gốc" "Damaged files in the backup or the originals" \
-            "$BK_F_VI." "$BK_F_EN." "Ổ đĩa có thể đang hỏng dần. Công cụ không chép đè khi chưa chắc bên nào đúng." "A disk may be failing. Nothing is overwritten while it is unclear which side is right." \
-            "$ev" "" "$(bk_guide "Xem danh sách tệp bằng lệnh này. Đừng xoá bên nào. Nên chuẩn bị một ổ sao lưu mới." "This lists the files. Delete neither side. Prepare a new backup disk." "sudo cat $BACKUP_MOUNT/catalog/problems.txt")" \
+            "$BK_F_VI." "$BK_F_EN." "Ổ đĩa có thể đang hỏng dần. Công cụ không chép đè khi chưa chắc bên nào đúng." "A disk may be failing. Nothing is overwritten while it is unclear which copy is right." \
+            "$ev" "" "$(bk_guide "Xem danh sách tệp bằng lệnh này. Đừng xoá bên nào. Nên chuẩn bị một ổ sao lưu mới." "This lists the files. Do not delete either copy. Get a new backup disk ready." "sudo cat $BACKUP_MOUNT/catalog/problems.txt")" \
             false "[]" "$(head -5 "${BACKUP_MOUNT}/catalog/problems.txt" 2>/dev/null)")"
     elif [ "$t_res" = failed ]; then
         bk_test_reason
@@ -1288,8 +1288,8 @@ bk_issues_json() {   # -> JSON array of Issue
             "Ổ sao lưu có thể sắp hỏng." "The backup disk may be failing." "$ev" "$(bk_action backup.verify "Kiểm tra toàn bộ" "Verify everything")" "")"
     elif [ $((now - check_at)) -gt $((BK_CHECK_STALE_DAYS * 86400)) ]; then
         out="$out,$(bk_issue BACKUP_CORRUPT_UNKNOWN info "Chưa biết bản sao lưu có hỏng không" "Unknown whether the backup is damaged" \
-            "Gần đây chưa đọc lại tệp trên ổ sao lưu." "The files on the backup disk were not read back recently." \
-            "Tệp có thể hỏng âm thầm trên ổ." "Files can go bad on a disk without a sign." "$ev" "$(bk_action backup.verify "Kiểm tra bộ sao lưu" "Verify the backup")" "")"
+            "Gần đây chưa đọc lại tệp trên ổ sao lưu." "The files on the backup disk have not been checked recently." \
+            "Tệp có thể hỏng âm thầm trên ổ." "Files on a disk can go bad without any warning." "$ev" "$(bk_action backup.verify "Kiểm tra bộ sao lưu" "Verify the backup")" "")"
     elif [ $((now - ok_at)) -gt $((BK_TEST_STALE_DAYS * 86400)) ]; then
         out="$out,$(bk_issue BACKUP_CORRUPT_UNKNOWN info "Chưa khôi phục thử gần đây" "No recent restore test" \
             "Chưa chắc bản sao lưu khôi phục được." "It is not certain that the backup can be restored." \
@@ -1304,7 +1304,7 @@ bk_offline_issue_json() {   # -> one Issue, or nothing when the copy is recent
     local at; bk_disk_ok || return 0
     at=$(bk_num .izz-offline-status time)
     [ $(( $(date +%s) - at )) -gt $((BK_OFFLINE_STALE_DAYS * 86400)) ] || return 0
-    bk_issue BACKUP_OFFLINE_OLD info "Nên có một bản sao rút khỏi máy" "Keep one copy unplugged" \
+    bk_issue BACKUP_OFFLINE_OLD info "Nên có một bản sao rút khỏi máy" "Keep one copy offline" \
         "Mã độc hoặc sét có thể phá cả máy lẫn ổ đang cắm." "Ransomware or lightning can destroy the server and every connected disk." \
         "Một ổ khác, mỗi tháng cắm vào chép rồi rút ra, vẫn an toàn." "Another disk, plugged in once a month and removed again, stays safe." \
         "$(bk_ev "Lần chép gần nhất" "Last copy" "$(bk_day "$at")")" "" \

@@ -147,7 +147,7 @@ anything.
 Before you start: messages pass through Telegram and are stored on its servers,
 and chats with bots are not end-to-end encrypted. They contain states, numbers,
 versions, names of tasks and, if you have set one up, the Tailscale address of
-the control page. They never contain photos, file names, e-mail addresses, IP
+the control panel. They never contain photos, file names, e-mail addresses, IP
 addresses, passwords or logs.'
     echo; echo
     plain_yes "$(t "  Gõ 'dongy' để tiếp tục (Enter để thôi):" "  Type 'ok' to go on (Enter to stop):")" "$(t dongy ok)" || { say_info "$(t 'Không thay đổi gì.' 'Nothing changed.')"; return 1; }
@@ -322,7 +322,7 @@ tele_notify() {
     echo "$(t 'Dùng: telegram notify <loại> on|off' 'Usage: telegram notify <kind> on|off')"
     echo "  backup    $(t 'sao lưu đêm đã xong' 'the nightly backup is complete')"
     echo "  security  $(t 'Immich cần vá bảo mật' 'Immich needs a security update')"
-    echo "  jobs      $(t 'việc từ trang điều khiển đã xong hoặc hỏng' 'a task from the control page finished or failed')"
+    echo "  jobs      $(t 'việc từ trang điều khiển đã xong hoặc hỏng' 'a task from the control panel finished or failed')"
     return 2
 }
 
@@ -416,10 +416,10 @@ tele_menu_notify() {
     local out k conf
     conf=$(tele_py settings) || return 1
     tele_onoff() { grep -qx "$1=on" <<< "$conf" && echo ON || echo OFF; }
-    out=$(whiptail --backtitle "$BACKTITLE" --separate-output --checklist "$(t 'Cảnh báo có vấn đề và đã hết vấn đề luôn được gửi. Chọn thêm:' 'Problems and their end are always reported. Also tell me when:')" 14 78 3 \
+    out=$(whiptail --backtitle "$BACKTITLE" --separate-output --checklist "$(t 'Cảnh báo có vấn đề và đã hết vấn đề luôn được gửi. Chọn thêm:' 'Problems and recoveries are always reported. Also tell me when:')" 14 78 3 \
         "backup" "$(t 'Sao lưu đêm đã xong' 'The nightly backup is complete')" "$(tele_onoff backup)" \
         "security" "$(t 'Immich cần vá bảo mật' 'Immich needs a security update')" "$(tele_onoff security)" \
-        "jobs" "$(t 'Việc từ trang điều khiển đã xong hoặc hỏng' 'A task from the control page finished or failed')" "$(tele_onoff jobs)" 3>&1 1>&2 2>&3) || return 0
+        "jobs" "$(t 'Việc từ trang điều khiển đã xong hoặc hỏng' 'A task from the control panel finished or failed')" "$(tele_onoff jobs)" 3>&1 1>&2 2>&3) || return 0
     for k in backup security jobs; do
         if grep -qx "$k" <<< "$out"; then tele_py set "$k" on; else tele_py set "$k" off; fi \
             || { msg "$(t 'Không lưu được' 'Could not save')" 8 50; return 1; }

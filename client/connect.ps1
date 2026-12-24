@@ -178,8 +178,8 @@ exit 0
     20  { throw (T 'Máy chủ không tải được công cụ. Kiểm tra Internet của máy chủ. CHƯA cài gì.' 'The server could not download the tool. Check its internet connection. NOTHING was installed.') }
     21  { throw (T 'Tệp tải về SAI mã SHA-256. CHƯA cài gì. Đừng chạy lại cho tới khi hỏi người hỗ trợ.' 'Checksum mismatch: the downloaded file is not the right one. NOTHING was installed. Ask for help before you run this again.') }
     22  { throw (T 'Không cài được tệp vào máy chủ (sai mật khẩu sudo?).' 'Could not install the file on the server (wrong sudo password?).') }
-    23  { throw (T "Cài trang điều khiển thất bại, xem thông báo ở trên. Vẫn dùng được menu: ssh -t -F `"$conf`" izz-immich sudo izz-immich" "Installing the control page failed, see the message above. The menu still works: ssh -t -F `"$conf`" izz-immich sudo izz-immich") }
-    24  { throw (T 'Trang điều khiển trên máy chủ không trả lời.' 'The control page on the server does not answer.') }
+    23  { throw (T "Cài trang điều khiển thất bại, xem thông báo ở trên. Vẫn dùng được menu: ssh -t -F `"$conf`" izz-immich sudo izz-immich" "Installing the control panel failed, see the message above. The menu still works: ssh -t -F `"$conf`" izz-immich sudo izz-immich") }
+    24  { throw (T 'Trang điều khiển trên máy chủ không trả lời.' 'The control panel on the server does not answer.') }
     255 { throw (T 'Mất kết nối SSH. Dán lại khối này.' 'SSH connection lost. Paste this block again.') }
     default { throw (T "Bước cài trên máy chủ lỗi, mã $LASTEXITCODE" "The installation step on the server failed, code $LASTEXITCODE") }
   }
@@ -220,7 +220,7 @@ exit 0
         } else { Write-Host (T 'Đã kết nối lại' 'The connection is back (reconnected)') -ForegroundColor Green }
         while (-not $p.HasExited) { Start-Sleep -Seconds 1 }
       } else {
-        if (-not $opened) { throw (T 'Không mở được đường hầm tới trang điều khiển' 'Could not open the tunnel to the control page') }
+        if (-not $opened) { throw (T 'Không mở được đường hầm tới trang điều khiển' 'Could not open the tunnel to the control panel') }
         if (-not $p.HasExited) { $p.Kill() }
       }
       Write-Host (T "Mất kết nối. Thử lại sau $delay giây." "Connection lost. Trying again in $delay seconds.")

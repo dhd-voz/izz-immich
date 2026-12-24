@@ -325,7 +325,7 @@ SENTENCES = {
     "BACKUP_DISK_LOW": ("Ổ sao lưu sắp đầy.", "Backup disk is nearly full."),
     "BACKUP_SUSPECT": ("Bản sao lưu có dấu hiệu bất thường.", "The backup looks unusual."),
     "BACKUP_CORRUPT": ("Bản sao lưu bị hỏng.", "The backup is damaged."),
-    "BACKUP_OFFLINE_OLD": ("Bản sao rút khỏi máy đã cũ.", "The unplugged copy is old."),
+    "BACKUP_OFFLINE_OLD": ("Bản sao rút khỏi máy đã cũ.", "The offline copy is old."),
     "LAN_EXPOSED": ("Máy đang mở ra mạng nội bộ.", "Open to the local network."),
     "FIREWALL_DRIFT": ("Tường lửa đã bị đổi.", "Firewall has changed."),
     "TAILSCALE_DOWN": ("Tailscale không chạy.", "Tailscale is down."),
@@ -584,7 +584,7 @@ def main(argv=None):
         cfg["enabled"] = False
     else:
         if not 0 <= a.mute <= 24 * 30:
-            say("Số giờ từ 0 đến 720.", "Hours must be 0 to 720.")
+            say("Số giờ từ 0 đến 720.", "The number of hours must be between 0 and 720.")
             return 1
         cfg["mute_until"] = int(time.time() + a.mute * 3600) if a.mute else 0
     save_json(a.alerts, cfg)
