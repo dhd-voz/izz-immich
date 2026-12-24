@@ -8,6 +8,7 @@
 #    off | on             close / open the page (backup and alerts keep running)
 #    tailscale [off]      https://<machine>.<tailnet>:10443
 #    pin-reset            set or replace the 6-digit PIN
+#    review               look at unusual signs, remember the machine as it is now
 #    remove               take the page off this machine, keep its history
 #
 #  /opt/izz-immich/releases/<version>/{web,units}   one folder per release
@@ -53,6 +54,7 @@ izz-immich v${VERSION}: $(t 'trang điều khiển' 'control panel')
   sudo izz-immich web off | on    $(t 'tắt hoặc bật trang' 'close or open the page')
   sudo izz-immich web tailscale   $(t 'mở trang qua Tailscale (HTTPS)' 'open the page through Tailscale (HTTPS)')
   sudo izz-immich web pin-reset   $(t 'đặt mã PIN, hoặc đặt lại khi quên' 'set the PIN, or replace a forgotten one')
+  sudo izz-immich web review      $(t 'xem dấu hiệu bất thường, ghi nhớ máy hiện tại làm mốc' 'look at unusual signs, remember the machine as it is now')
   sudo izz-immich web remove      $(t 'gỡ trang khỏi máy, giữ lịch sử' 'remove the page, keep its history')
 
 $(t "Cổng mặc định là ${WEB_PORT_DEFAULT}. Đổi cổng: web install --port 8687" "The default port is ${WEB_PORT_DEFAULT}. Another port: web install --port 8687")
@@ -66,7 +68,7 @@ web_main() {
     case "$verb" in
         self-check) web_files_check; return $? ;;   # used by the build and before an update: no root, no traces
         help|-h|--help) web_usage; return 0 ;;
-        install|upgrade|pair|status|off|on|tailscale|pin-reset|remove) ;;
+        install|upgrade|pair|status|off|on|tailscale|pin-reset|review|remove) ;;
         *) echo "❌ $(t 'Không có lệnh này' 'Unknown command'): web $verb"; web_usage; return 2 ;;
     esac
     [ "$EUID" -eq 0 ] || { echo "❌ Cần quyền root / Requires root: sudo izz-immich web $verb"; return 1; }
@@ -84,6 +86,7 @@ web_main() {
         [ "$verb" = install ] && web_has_tty && choose_language
     fi
     log "web $verb $*"
+    case "$verb" in install|upgrade|off|on|tailscale) sec_own_begin ;; esac
     case "$verb" in
         status)          web_status ;;
         install|upgrade) web_locked web_install "$verb" "$@" ;;
@@ -92,9 +95,11 @@ web_main() {
         tailscale)       web_locked web_tailscale "$@" ;;
         off)             web_locked web_off ;;
         on)              web_locked web_on ;;
+        review)          web_locked web_review ;;
         remove)          web_locked web_remove ;;
     esac
     rc=$?
+    sec_own_end || log "security baseline: our own changes could not be recorded"
     return "$rc"
 }
 
@@ -310,15 +315,23 @@ web_need_port() {
 
 # A page with repair buttons has no place on a machine that may be controlled by
 # somebody else. No check, or an unreadable answer, is never taken for "normal".
-web_sec_gate() {
-    local json verdict detail
+WEB_REVIEWED=false            # a person looked at the list and accepted it
+web_sec_gate() {   # web_sec_gate [review]
+    local json verdict detail no word do
+    # One check, two questions: install the page, or remember the machine as it is.
+    if [ "${1:-}" = review ]; then
+        no=$(t 'Chưa ghi nhớ gì.' 'Nothing was recorded.'); word=$(t nho remember); do=$(t "Gõ 'nho' để ghi nhớ" "Type 'remember' to record them")
+    else
+        no=$(t 'Từ chối cài trang điều khiển.' 'The control panel is not installed.'); word=$(t cai install); do=$(t "Gõ 'cai' để cài" "Type 'install' to go on")
+    fi
+    WEB_REVIEWED=false
     if ! declare -F sec_signs_json >/dev/null || ! declare -F sec_verdict >/dev/null; then
-        say_bad "$(t 'Không rõ: bản này thiếu phần kiểm tra dấu hiệu bất thường. Từ chối cài trang điều khiển.' 'Unknown: this copy lacks the check for unusual signs. The control panel is not installed.')"; return 1
+        say_bad "$(t 'Không rõ: bản này thiếu phần kiểm tra dấu hiệu bất thường.' 'Unknown: this copy lacks the check for unusual signs.') $no"; return 1
     fi
     say_info "$(t 'Đang kiểm tra dấu hiệu bất thường trên máy' 'Checking the machine for unusual signs')"
     json=$(api_limit "$WEB_GATE_SECS" sec_signs_json 2>>"$LOG_FILE")
     if [ $? = 124 ]; then
-        say_bad "$(t 'Không rõ: kiểm tra máy đã hết giờ mà chưa xong. Từ chối cài trang điều khiển.' 'Unknown: the machine check ran out of time. The control panel is not installed.')"; return 1
+        say_bad "$(t 'Không rõ: kiểm tra máy đã hết giờ mà chưa xong.' 'Unknown: the machine check ran out of time.') $no"; return 1
     fi
     detail=$("$WEB_PYTHON" -I -c '
 import json, sys
@@ -331,20 +344,28 @@ for i in d:
     print("   " + text(i.get("title")))
     for e in i.get("evidence") or []:
         print("     - " + text(e.get("label")) + ": " + text(e.get("value")))
-' "$LANG_UI" <<< "$json" 2>>"$LOG_FILE") || { say_bad "$(t 'Không rõ: phần kiểm tra máy không trả lời đúng. Từ chối cài trang điều khiển.' 'Unknown: the machine check gave no usable answer. The control panel is not installed.')"; return 1; }
+' "$LANG_UI" <<< "$json" 2>>"$LOG_FILE") || { say_bad "$(t 'Không rõ: phần kiểm tra máy không trả lời đúng.' 'Unknown: the machine check gave no usable answer.') $no"; return 1; }
     verdict=$(sec_verdict "$json") || verdict=""
     case "$verdict" in
         normal) say_info "$(t 'Không thấy dấu hiệu bất thường trong các mục đã kiểm. Điều này không chứng minh máy sạch.' 'No unusual signs in what was checked. This does not prove the machine is clean.')"; return 0 ;;
-        review) say_warn "$(t 'Có điểm bạn nên xem trước khi cài:' 'Look at this before installing:')"; echo "$detail"
+        review) say_warn "$(t 'Có điểm bạn nên xem trước:' 'Look at this first:')"; echo "$detail"
                 if web_has_tty; then
-                    plain_yes "$(t "  Bạn nhận ra các mục này? Gõ 'cai' để cài (Enter để dừng):" "  Do you recognise these items? Type 'install' to go on (Enter to stop):")" "$(t cai install)" \
-                        && { log "web: installed after review"; return 0; }
+                    plain_yes "  $(t 'Bạn nhận ra các mục này?' 'Do you recognise these items?') $do $(t '(Enter để dừng):' '(Enter to stop):')" "$word" \
+                        && { log "web: accepted after review"; WEB_REVIEWED=true; return 0; }
                 else say_info "$(t 'Cần một cửa sổ gõ được để trả lời. Dùng: ssh -t' 'A real terminal is needed to answer. Use: ssh -t')"; fi ;;
         *)      say_bad "$(t 'Máy có dấu hiệu đáng ngờ:' 'This machine shows suspicious signs:')"; echo "$detail"
-                echo "$(t 'Từ chối cài trang điều khiển lên máy này. Hãy tìm hiểu từng mục ở trên trước.' 'The control panel is not installed on this machine. Look into each item above first.')" ;;
+                echo "$no $(t 'Hãy tìm hiểu từng mục ở trên trước.' 'Look into each item above first.')" ;;
     esac
-    say_info "$(t 'Đã dừng. Chưa cài gì.' 'Stopped. Nothing was installed.')"
+    say_info "$(t 'Đã dừng. Không thay đổi gì.' 'Stopped. Nothing was changed.')"
     return 1
+}
+
+# The same list and question as while installing, for later: after a new SSH key
+# or service of the owner's own.
+web_review() {
+    web_sec_gate review || return 1
+    [ "$WEB_REVIEWED" = true ] || return 0        # nothing to accept
+    sec_baseline_save
 }
 
 web_terms() {
@@ -465,6 +486,9 @@ web_install() {
     fi
     say_ok "$(t "Trang điều khiển v$VERSION đã chạy, trả lời đúng, chỉ nghe trong máy này" "Control panel v$VERSION is running, answers correctly, listens on this machine only")"
     [ "$mode" = upgrade ] && return 0
+    # Without a baseline the page could say "unknown" for ever. Taken now, so that
+    # the services of the page are part of it.
+    if [ "$WEB_REVIEWED" = true ]; then sec_baseline_save || say_warn "$(t 'Chưa ghi nhớ được máy hiện tại. Thử lại: sudo izz-immich web review' 'The machine as it is now could not be remembered. Try again: sudo izz-immich web review')"; fi
     web_wait_status || say_warn "$(t 'Trang mở được nhưng chưa có số đo. Đợi một phút rồi xem lại: sudo izz-immich web status' 'The page opens but has no measurements yet. Wait a minute, then: sudo izz-immich web status')"
     web_pin_first
     web_pair && web_print_access "$port"

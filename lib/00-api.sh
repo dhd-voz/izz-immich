@@ -123,7 +123,9 @@ api_main() {
     if [ "$verb" = plan ]; then "$fn"; return $?; fi
     log "API run $action ${API_ARG[*]@K}"
     API_RESULT_SENT=false
+    if declare -F sec_own_begin >/dev/null; then sec_own_begin; fi
     "$fn"; rc=$?
+    if declare -F sec_own_end >/dev/null; then sec_own_end || log "security baseline: our own changes could not be recorded"; fi
     # A run that ends without saying how it ended is a failure, not a success.
     [ "$API_RESULT_SENT" = true ] || { ev_result failed "Dừng giữa chừng" "Stopped half-way" "Không có kết quả xác minh. Xem nhật ký." "There is no verified result. See the log."; rc=1; }
     return "$rc"

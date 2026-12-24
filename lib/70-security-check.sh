@@ -7,6 +7,7 @@
 #    sec_verdict <json>   normal | review | suspicious
 #    sec_report           the same, for a terminal
 #    sec_baseline_save    remember how the machine looks now ("force" to override)
+#    sec_own_begin/end    keep what this tool itself installs in between out of the alarms
 #
 #  A check that cannot measure adds a *_UNKNOWN issue. Nothing here ever says
 #  the machine is clean: a compromised root can hide from every one of these.
@@ -203,13 +204,16 @@ sec_collect_auto() {
         [ -d "$SEC_ROOT$h/.config/systemd/user" ] && dirs+=("$SEC_ROOT$h/.config/systemd/user")
     done < <(sec_homes)
     [ -f "$SEC_ROOT/etc/crontab" ] && { sec_file_line auto "$SEC_ROOT/etc/crontab" || rc=1; }
+    # snapd adds and removes snap-<name>-<revision>.mount with every refresh. A
+    # mount unit cannot run a program, so these names would only be false alarms.
     while IFS= read -r -d '' f; do
         sec_file_line auto "$f" || rc=1
-    done < <(find "${dirs[@]}" \( -type f -o -type l \) -print0 2>/dev/null)
+    done < <(find "${dirs[@]}" \( -type f -o -type l \) ! -name 'snap-*.mount' -print0 2>/dev/null)
     return "$rc"
 }
 # Ports reachable from outside. Loopback and Tailscale's own addresses (which it
-# picks at random) are left out; UDP ports are random too, so only the program.
+# picks at random) are left out. So are UDP ports that programs open as clients
+# or to look around at home (a browser does it all day); the rest by program only.
 sec_collect_ports() {
     local raw proto state rq sq addr peer users host port prog
     raw=$(sec_to ss -Htulnp 2>/dev/null) || return 1
@@ -218,7 +222,11 @@ sec_collect_ports() {
         host="${addr%:*}"; port="${addr##*:}"
         [[ "$host" =~ ^(127\.|\[::1\]|\[::ffff:127\.|100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.|\[fd7a:115c:a1e0) ]] && continue
         prog="?"; [[ "$users" =~ \(\(\"([^\"]+)\" ]] && prog="${BASH_REMATCH[1]}"
-        [ "$proto" = udp ] && port="*"
+        if [ "$proto" = udp ]; then
+            case "$port" in 68|546|1900|5353|5355) continue ;; esac
+            [[ "$port" =~ ^[0-9]+$ ]] && [ "$port" -ge 32768 ] && continue
+            port="*"
+        fi
         printf 'port\t%s %s %s\t-\n' "$proto" "$port" "$prog"
     done <<< "$raw" | sort -u
 }
@@ -245,8 +253,49 @@ sec_baseline_save() {
            && chmod 600 "$tmp" && mv -f "$tmp" "$f" && grep -q '^# izz-immich security baseline' "$f"; }; then
         rm -f "$tmp"; say_bad "$(t 'Không ghi được mốc' 'Could not write the baseline')"; return 1
     fi
+    sec_forget_result
     say_ok "$(t "Đã lưu mốc: $f" "Baseline saved: $f")"
 }
+
+# ---- What this tool installs itself ---------------------------------------------
+# Turning on backup or Tailscale from the page adds services. Without this the
+# page would then warn about its own work. Only these fixed names, and only when
+# they were as expected BEFORE the work: a unit of ours that somebody else
+# changed keeps its warning.
+SEC_OWN_UNIT='(izz-immich-(web|helper|collector|backup|firewall-sync|job@|plan@)|izz-rollback|docker|containerd|tailscaled)\.(service|socket|timer)'
+sec_own_lines() {   # today's lines of our own files and of the port of Immich
+    local port; port=$(get_current_port "$APP_DIR" 2>/dev/null) || port=""
+    { api_limit "$SEC_PART_SECS" sec_collect_auto && api_limit "$SEC_PART_SECS" sec_collect_ports; } \
+        | grep -E $'^(auto\t/etc/systemd/system/([a-z.-]+\\.(wants|requires)/)?'"$SEC_OWN_UNIT"$'(\\.d/izz-immich\\.conf)?\t|port\ttcp '"${port:-0}"$' docker-proxy\t)'
+    [ "${PIPESTATUS[0]}" = 0 ]
+}
+sec_own_names() { cut -f1,2 | sort -u; }
+SEC_OWN_SKIP=""; SEC_OWN_READY=false
+sec_own_begin() {
+    local now f; f=$(sec_baseline_file)
+    SEC_OWN_READY=false
+    [ -r "$f" ] && now=$(sec_own_lines) || return 0
+    SEC_OWN_SKIP=$(grep -Fxv -f "$f" <<< "$now" | sec_own_names)
+    SEC_OWN_READY=true
+}
+sec_own_end() {
+    local now f tmp names; f=$(sec_baseline_file)
+    [ "$SEC_OWN_READY" = true ] && [ -r "$f" ] || return 0
+    now=$(sec_own_lines) || return 0
+    now=$(grep -Fxv -f "$f" <<< "$now" | grep .) || return 0        # nothing new
+    names=$(sec_own_names <<< "$now" | grep -Fxv -f <(printf '%s\n' "$SEC_OWN_SKIP" | grep .)) || return 0
+    tmp=$(mktemp "$f.XXXXXX") || return 1
+    if awk -F'\t' 'FILENAME == ARGV[1] { own[$1 FS $2]; next }
+                    FILENAME == ARGV[2] { if (!(($1 FS $2) in own)) print; next }
+                    ($1 FS $2) in own' <(echo "$names") "$f" <(echo "$now") > "$tmp" \
+       && chmod 600 "$tmp" && grep -q '^# izz-immich security baseline' "$tmp" && mv -f "$tmp" "$f"; then
+        log "security baseline: recorded our own changes: $(cut -f2 <<< "$names" | tr '\n' ' ')"
+        sec_forget_result; return 0
+    fi
+    rm -f -- "$tmp"; return 1
+}
+# The last result is kept for minutes; after a change here it is out of date.
+sec_forget_result() { [ -z "${ISS_RUN_DIR:-}" ] || rm -f -- "$ISS_RUN_DIR/packages"; }
 
 # ---- Signs --------------------------------------------------------------------
 sec_crit() { SEC_CRIT+=("$(sec_item "$1" "$2" "$3")"); }
@@ -335,26 +384,27 @@ sec_scan_baseline() {
 
 sec_signs_json() {
     local -a out=() ev=()
-    local sev=warning title_vi='Có thứ cần xem' title_en='Something to look at'
+    local sev=warning title_vi='Có thứ cần xem' title_en='Something to look at' cmd="sudo izz-immich web review"
     sec_scan_now
     sec_scan_baseline
     ev=(${SEC_CRIT[@]+"${SEC_CRIT[@]}"} ${SEC_WARN[@]+"${SEC_WARN[@]}"})
     if [ "${#ev[@]}" -gt 0 ]; then
-        if [ "${#SEC_CRIT[@]}" -gt 0 ]; then sev=critical; title_vi='Có dấu hiệu đáng ngờ'; title_en='Suspicious signs'; fi
+        if [ "${#SEC_CRIT[@]}" -gt 0 ]; then sev=critical; cmd=""; title_vi='Có dấu hiệu đáng ngờ'; title_en='Suspicious signs'; fi
         out+=("$(sec_issue SIGNS_OF_INTRUSION "$sev" true "$title_vi" "$title_en" \
             "Thấy ${#ev[@]} mục khác thường." "${#ev[@]} unusual items found." \
             'Có thể do bạn tự làm, cũng có thể do người khác.' 'You may have made these changes, or someone else did.' \
-            'Đừng xoá gì. Nếu không phải bạn làm: rút mạng, giữ nguyên máy, nhờ người hiểu kỹ thuật.' \
-            'Delete nothing. If this was not you: unplug the network, leave the machine as it is, ask someone technical.' \
-            '' "$(sec_join "${ev[@]:0:40}")")")
+            "Đừng xoá gì. Nếu không phải bạn làm: rút mạng, giữ nguyên máy, nhờ người hiểu kỹ thuật.${cmd:+ Nếu mọi mục đều do bạn làm, chạy lệnh này để công cụ ghi nhớ.}" \
+            "Delete nothing. If this was not you: unplug the network, leave the machine as it is, ask someone technical.${cmd:+ If every item is your own work, run this so that the tool remembers it.}" \
+            "$cmd" "$(sec_join "${ev[@]:0:40}")")")
     fi
     if [ "${#SEC_UNK[@]}" -gt 0 ]; then
+        cmd=""; [ -e "$(sec_baseline_file)" ] || cmd="sudo izz-immich web review"
         out+=("$(sec_issue SIGNS_OF_INTRUSION_UNKNOWN info false \
             'Chưa kiểm được đủ' 'Check incomplete' \
             'Có mục không kiểm được.' 'Some checks could not run.' \
             'Không kiểm được thì không thể nói là bình thường.' 'What cannot be checked cannot be called normal.' \
             'Xem từng mục. Mốc so sánh chỉ lập trên máy bạn tin là sạch.' 'See each item. Only take a baseline on a machine you trust.' \
-            '' "$(sec_join "${SEC_UNK[@]}")")")
+            "$cmd" "$(sec_join "${SEC_UNK[@]}")")")
     fi
     printf '[%s]\n' "$(sec_join ${out[@]+"${out[@]}"})"
 }

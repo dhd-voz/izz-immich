@@ -1,0 +1,22 @@
+# shellcheck shell=bash
+# The page must not say "unknown" for ever, nor warn about the tool's own work.
+echo "== security baseline: our own changes, and nobody else's"
+sec_unit() { echo "${2:-[Unit]}" > "$TT/root/etc/systemd/system/$1"; }
+sec_fresh; sec_base
+o=$(sec_run 'sec_own_begin; echo new > "$SEC_ROOT/etc/systemd/system/izz-immich-backup.service"; mkdir "$SEC_ROOT/etc/systemd/system/timers.target.wants"; ln -s /x "$SEC_ROOT/etc/systemd/system/timers.target.wants/izz-immich-backup.timer"; sec_own_end; echo "rc=$?"; sec_signs_json')
+has "own units: recorded" "rc=0" "$o"; hasnt "own units: no warning" "SIGNS_OF_INTRUSION" "$o"
+o=$(sec_run 'sec_own_begin; echo new > "$SEC_ROOT/etc/systemd/system/evil.service"; echo x > "$SEC_ROOT/etc/systemd/system/izz-immich-evil.service"; sec_own_end; sec_signs_json')
+has "a foreign unit made meanwhile still warns" "evil.service" "$o"; has "a name that only looks like ours still warns" "izz-immich-evil.service" "$o"
+sec_unit izz-immich-backup.service "ExecStart=/tmp/evil"
+o=$(sec_run 'sec_own_begin; sec_own_end; sec_signs_json'); has "our unit changed by somebody else keeps its warning" "izz-immich-backup.service" "$o"
+[ "$(stat -c %a "$TT/state/security-baseline")" = 600 ] && ok "the baseline stays private" || bad "baseline rights"
+sec_fresh; o=$(sec_run 'sec_own_begin; sec_own_end; echo "rc=$?"'); has "no baseline: nothing to do" "rc=0" "$o"; [ -e "$TT/state/security-baseline" ] && bad "a baseline appeared by itself" || ok "a baseline is never made without the owner"
+sec_fresh; sec_base; sec_unit snap-firefox-9999.mount
+echo 'udp UNCONN 0 0 0.0.0.0:5353 0.0.0.0:* users:(("firefox",pid=9,fd=1))' >> "$TT/ss.txt"; echo 'udp UNCONN 0 0 0.0.0.0:41641 0.0.0.0:* users:(("tailscaled",pid=9,fd=1))' >> "$TT/ss.txt"
+o=$(sec_run 'sec_signs_json'); [ "$o" = "[]" ] && ok "a snap refresh and a browser are no signs" || bad "false alarm" "$o"
+echo 'udp UNCONN 0 0 0.0.0.0:53 0.0.0.0:* users:(("nc",pid=9,fd=1))' >> "$TT/ss.txt"; o=$(sec_run 'sec_signs_json'); has "a new fixed UDP port is a sign" "udp" "$o"
+
+SEC_WEB='. "'"$HERE"'/../lib/50-web.sh"; web_has_tty() { true; }; plain_yes() { echo "ASK $1"; [ "$2" = "$ANSWER" ]; }; '
+sec_fresh; o=$(ANSWER=nho sec_run "$SEC_WEB"'web_review; echo "rc=$?"; sec_signs_json'); has "web review: accepted and recorded" "rc=0" "$o"; hasnt "web review: nothing is unknown afterwards" "_UNKNOWN" "$o"
+sec_fresh; o=$(ANSWER= sec_run "$SEC_WEB"'web_review; echo "rc=$?"'); has "web review: Enter records nothing" "rc=1" "$o"; [ -e "$TT/state/security-baseline" ] && bad "recorded anyway" || ok "no baseline without a yes"
+sec_fresh; sec_base; o=$(ANSWER= sec_run "$SEC_WEB"'web_review; echo "rc=$?"'); has "web review: a quiet machine asks nothing" "rc=0" "$o"; hasnt "and no question" "ASK" "$o"

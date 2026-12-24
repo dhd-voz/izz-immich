@@ -574,6 +574,7 @@ UPDATE_BACKUP_SET=""
 global_cleanup() {
     [ "$CLEANUP_DONE" = true ] && return 0
     CLEANUP_DONE=true
+    if declare -F sec_own_end >/dev/null; then sec_own_end 2>/dev/null || true; fi
     if [ -n "$PULL_PID" ] && kill -0 "$PULL_PID" 2>/dev/null; then
         say_warn "$(t 'Đang dừng tiến trình tải image còn chạy...' 'Stopping the still-running image pull...')"
         kill "$PULL_PID" 2>/dev/null || true
@@ -8108,6 +8109,8 @@ main() {
     run_locked upgrade_generated_scripts || say_warn "$(t 'Chưa nâng cấp generated scripts vì đang có thao tác khác; sẽ thử lại lần sau.' 'Generated scripts were not upgraded because another operation is active; will retry next run.')"
     maybe_install_qrencode || true   # its dialog draws on stderr: never redirect it
 
+    # What the menu installs is not an unusual sign; global_cleanup records it.
+    if declare -F sec_own_begin >/dev/null; then sec_own_begin; fi
     UI_MODE=$(state_get UI_MODE); UI_MODE="${UI_MODE:-simple}"
     while true; do
         if [ "$UI_MODE" = "advanced" ]; then menu_advanced; else menu_simple; fi
