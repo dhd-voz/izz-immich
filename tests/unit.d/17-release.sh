@@ -28,8 +28,8 @@ case "${a[0]:-}" in
   restart) stop
      if [ "$u" = izz-immich-web ]; then
          e=(); while IFS= read -r l; do e+=("${l#Environment=}"); done < <(grep '^Environment=' "$TT/units/izz-immich-web.service.d/izz-immich.conf" 2>/dev/null)
-         id=$(id -u "$FAKE_WEB_USER"); [ -n "${FAKE_AS_ROOT:-}" ] && id=0
-         setsid env "${e[@]}" setpriv --reuid "$id" --regid "$id" --clear-groups python3 -I "$TT/opt/web/server.py" </dev/null >/dev/null 2>&1 3>&- 6>&- 7>&- &
+         id=$(id -u "$FAKE_WEB_USER"); gid=$(id -g "$FAKE_WEB_USER"); [ -n "${FAKE_AS_ROOT:-}" ] && id=0
+         setsid env "${e[@]}" setpriv --reuid "$id" --regid "$gid" --clear-groups python3 -I "$TT/opt/web/server.py" </dev/null >/dev/null 2>&1 3>&- 6>&- 7>&- &
      else
          setsid sleep 300 </dev/null >/dev/null 2>&1 3>&- 6>&- 7>&- &
          [ "$u" = izz-immich-collector ] && echo "{\"measured_at\":$(date +%s)}" > "$TT/run/status.json"
