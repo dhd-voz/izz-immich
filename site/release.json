@@ -1,9 +1,9 @@
 {
-  "version": "3.4.1",
+  "version": "4.0.0",
   "tag": null,
-  "date": "2026-12-24",
-  "commit": "404fd3f575fcba7daf89e8e6de704c76e433f3f9",
-  "sha256": "7f62d1fa19088ab7193194d0bdd7c12d0a58b56235690eaa71cec9c5c9d4bd63",
+  "date": "2026-12-25",
+  "commit": "8600ae58951ebb668133643f9d0e361d7432a4a8",
+  "sha256": "75e82ebbea88cd21d21ae7f7f232b25dc99d48a7e18080e71095c483d811d0a0",
   "whats_new": {
     "version": "4.0.0",
     "groups": [
