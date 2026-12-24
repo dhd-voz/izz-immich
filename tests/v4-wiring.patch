@@ -1,0 +1,357 @@
+diff --git a/izz-immich.sh b/izz-immich.sh
+index bff6fbc..bb1ac1a 100644
+--- a/izz-immich.sh
++++ b/izz-immich.sh
+@@ -33,6 +33,8 @@ IMMICH_UPSTREAM_REPO="https://github.com/immich-app/immich"
+ # may move an installation past it: a new major changes the database image and
+ # the Compose layout, and Immich does not support downgrades.
+ IMMICH_MAX_MAJOR=3
++# Opt-in trial of Immich v4: sudo IZZ_ENABLE_V4=1 izz-immich
++[ "${IZZ_ENABLE_V4:-}" = 1 ] && IMMICH_MAX_MAJOR=4
+ # First release with every security fix known when this version was published.
+ # v3.4.3 fixes a critical remote code execution through uploaded files.
+ IMMICH_SECURITY_FLOOR="v3.4.3"
+@@ -1122,17 +1124,23 @@ ensure_docker_running() {
+ # mounted, that hides every photo behind the "create admin" page. So the
+ # database files are looked for BEFORE anything may start the container.
+ 
+-# True when <dir> holds a PostgreSQL cluster: PG_VERSION at the top (up to 17) or
+-# in <major>/docker (18 and later). -s is the test the image itself uses.
+-db_dir_has_cluster() {
+-    local d="${1%/}" f
++# Where is the live PostgreSQL cluster? Up to 17 it is the mounted folder itself.
++# From 18 on it is <N> (mounted at .../data, as in the Immich Compose file) or
++# <N>/docker. The numbered folder wins: when a major upgrade is cut off while the
++# old files are moved aside, both exist.
++pg_cluster_dir() {
++    local d="${1%/}" n sub
+     [ -n "$d" ] || return 1
+-    [ -s "$d/PG_VERSION" ] && return 0
+-    for f in "$d"/[0-9]*/docker/PG_VERSION; do
+-        [[ "${f#"$d"/}" =~ ^[0-9]+/docker/PG_VERSION$ ]] && [ -s "$f" ] && return 0
+-    done
++    while IFS= read -r n; do
++        [ -n "$n" ] || continue
++        for sub in "$n" "$n/docker"; do
++            if [ -s "$d/$sub/PG_VERSION" ]; then printf '%s' "$d/$sub"; return 0; fi
++        done
++    done < <(find "$d" -mindepth 1 -maxdepth 1 -type d -name '[1-9][0-9]' -printf '%f\n' 2>/dev/null | sort -rn)
++    [ -s "$d/PG_VERSION" ] && { printf '%s' "$d"; return 0; }
+     return 1
+ }
++db_dir_has_cluster() { pg_cluster_dir "$1" >/dev/null; }
+ 
+ # Host directory PostgreSQL will use at the next start; returns 1 when unknown.
+ # The resolved Compose file decides, because it may not use DB_DATA_LOCATION at
+@@ -3261,9 +3269,9 @@ RI_DBDIR=""; RI_DBOLD=""; RI_RBDIR=""; RI_MARKED=false
+ # proves nothing: with the data disk not mounted, the same path can hold a new,
+ # empty database. Prints 16 hex digits, or nothing when it cannot be read.
+ restore_db_id() {  # restore_db_id <dir>
+-    local id
+-    [ -f "$1/PG_VERSION" ] && [ -r "$1/global/pg_control" ] || return 0
+-    id=$(od -An -v -tx1 -N8 "$1/global/pg_control" | tr -d ' \n')
++    local id c
++    c=$(pg_cluster_dir "$1") && [ -r "$c/global/pg_control" ] || return 0
++    id=$(od -An -v -tx1 -N8 "$c/global/pg_control" | tr -d ' \n')
+     [[ "$id" =~ ^[0-9a-f]{16}$ ]] && [ "$id" != "0000000000000000" ] && printf '%s' "$id"
+     return 0
+ }
+@@ -3287,7 +3295,7 @@ restore_unmark() {
+ # Anything that cannot be read counts as "not proven".
+ restore_old_db_home() {
+     local want
+-    [ -n "$RI_DBOLD" ] && [ ! -e "$RI_DBOLD" ] && [ -f "$RI_DBDIR/PG_VERSION" ] || return 1
++    [ -n "$RI_DBOLD" ] && [ ! -e "$RI_DBOLD" ] && db_dir_has_cluster "$RI_DBDIR" || return 1
+     want=$(state_get RESTORE_DBID)
+     [ -n "$want" ] || return 1
+     # Subshell: this runs on every dashboard refresh and must not fill the log.
+@@ -3323,12 +3331,12 @@ restore_interrupted() {
+     db=$(env_get DB_DATA_LOCATION "${APP_DIR}/.env"); [ -n "$db" ] || return 1
+     [[ "$db" == /* ]] || db="${APP_DIR}/${db#./}"
+     db="${db%/}"
+-    [ -f "$db/PG_VERSION" ] && return 1
++    db_dir_has_cluster "$db" && return 1
+     [ -e "$db" ] && [ -n "$(ls -A "$db" 2>/dev/null)" ] && return 1
+     # An empty directory on an unmounted disk says nothing about the database.
+     ( LOG_FILE=/dev/null; restore_expected_mount_ok "$db" ) >/dev/null 2>&1 || return 1
+     while IFS= read -r d; do
+-        [ -f "$d/PG_VERSION" ] || continue
++        db_dir_has_cluster "$d" || continue
+         RI_DBDIR="$db"; RI_DBOLD="$d"; RI_RBDIR="${STATE_DIR}/restore-rollback-${d##*.rollback-}"
+         return 0
+     done < <(compgen -G "${db}.rollback-*" | sort -r)
+@@ -3353,7 +3361,7 @@ restore_interrupted_hint() {
+     elif [ -z "$RI_DBOLD" ]; then
+         t 'Lần KHÔI PHỤC trước chưa xong. ĐỪNG tạo tài khoản mới trong Immich. Vào Sao lưu & khôi phục để chạy lại Khôi phục' \
+           'The last RESTORE is not finished. Do NOT create a new Immich account. Open Backup & restore and run Restore again'
+-    elif [ ! -f "$RI_DBOLD/PG_VERSION" ]; then
++    elif ! db_dir_has_cluster "$RI_DBOLD"; then
+         t 'Lần KHÔI PHỤC trước chưa xong và không thấy database cũ, có thể ổ đĩa chưa gắn. ĐỪNG tạo tài khoản mới trong Immich. Vào Sửa lỗi' \
+           'The last RESTORE is not finished and the old database is not found, perhaps a disk is not attached. Do NOT create a new Immich account. Open Repair'
+     else
+@@ -3387,7 +3395,7 @@ restore_measure_photos() {  # restore_measure_photos <dbdir>
+     pg=$(svc_cid database immich_postgres)
+     [ -n "$pg" ] && [ -n "$(restore_db_id "$1")" ] || return 0
+     u=$(env_get DB_USERNAME "${APP_DIR}/.env"); d=$(env_get DB_DATABASE_NAME "${APP_DIR}/.env")
+-    disk_id=$(od -An -v -tu8 -N8 "$1/global/pg_control" | tr -d ' \n')
++    disk_id=$(od -An -v -tu8 -N8 "$(pg_cluster_dir "$1")/global/pg_control" | tr -d ' \n')
+     run_id=$(docker exec "$pg" psql -X -U "${u:-postgres}" -d "${d:-immich}" -tAc 'SELECT system_identifier FROM pg_control_system()' 2>>"$LOG_FILE" | tr -d '[:space:]')
+     [ -n "$run_id" ] && [ "$run_id" = "$disk_id" ] || return 0
+     asset_count "$pg" "${u:-postgres}" "${d:-immich}"
+@@ -3437,7 +3445,7 @@ Type  $word  to use the current database from now on:")" 20 78 3>&1 1>&2 2>&3) |
+         return 1
+     fi
+     # The answer may come much later: the database must still be there.
+-    if [ ! -f "$RI_DBDIR/PG_VERSION" ] || ! restore_expected_mount_ok "$RI_DBDIR"; then
++    if ! db_dir_has_cluster "$RI_DBDIR" || ! restore_expected_mount_ok "$RI_DBDIR"; then
+         msg "$(t 'Database hiện tại không còn ở đó. Chưa thay đổi gì.' 'The current database is no longer there. Nothing changed.')" 9 66
+         return 1
+     fi
+@@ -3481,8 +3489,8 @@ $RI_DBDIR
+ Attach the disk (or restart the machine), then open Repair again.")" 14 78
+         return 1
+     fi
+-    [ -n "$RI_DBOLD" ] && [ -f "$RI_DBOLD/PG_VERSION" ] && have_old=true
+-    [ -f "$RI_DBDIR/PG_VERSION" ] && have_cur=true
++    [ -n "$RI_DBOLD" ] && db_dir_has_cluster "$RI_DBOLD" && have_old=true
++    db_dir_has_cluster "$RI_DBDIR" && have_cur=true
+     [ -f "$RI_RBDIR/.env" ] && [ -f "$RI_RBDIR/docker-compose.yml" ] && have_cfg=true
+ 
+     if [ "$have_cur" != true ] && [ -z "$RI_DBOLD" ]; then
+@@ -3652,7 +3660,7 @@ After a disconnect, log in again and type:  tmux attach -t izz")" 19 78
+         ok=false
+         # Cut off before PostgreSQL wrote PG_VERSION: the folder is ours, but it
+         # does not look like a database, so the check above refuses it.
+-        if [ -n "$unfinished" ] && [ "$unfinished" = "${cur_db%/}" ] && [ -d "$unfinished" ] && [ ! -f "$unfinished/PG_VERSION" ]; then
++        if [ -n "$unfinished" ] && [ "$unfinished" = "${cur_db%/}" ] && [ -d "$unfinished" ] && ! db_dir_has_cluster "$unfinished"; then
+             say_info "$(t 'Đây là phần dở của lần khôi phục trước. Đổi tên nó rồi chạy lại Khôi phục:' 'This was left by the previous restore. Rename it, then run Restore again:')"
+             echo "  1) sudo mv -T '$unfinished' '$(restore_aside_name "$unfinished" "$(date +%Y%m%d-%H%M%S)")'"
+         fi
+@@ -3868,7 +3876,7 @@ file.")" "$(t 'khoiphuc' 'restore')" || return
+         pause_return; return 1
+     fi
+     if [ "$db_had_data" = true ]; then
+-        if ! { mv -T "$dbdir" "$dbold" && [ -f "$dbold/PG_VERSION" ] && [ ! -e "$dbdir" ]; }; then
++        if ! { mv -T "$dbdir" "$dbold" && db_dir_has_cluster "$dbold" && [ ! -e "$dbdir" ]; }; then
+             say_bad "$(t 'Không chuyển được database cũ, đang trả lại như trước' 'Could not move the old database, putting things back')"
+             restore_undo_move "$dbdir" "$dbold" "$rbdir" "$port"
+             pause_return; return 1
+@@ -4583,7 +4591,7 @@ rm -f "${FW_SYNC_TIMER}" "${FW_SYNC_SERVICE}" "${FW_SYNC_SCRIPT}" "${FW_SUBNET_H
+ systemctl daemon-reload >/dev/null 2>&1 || true
+ pkg_installed(){ [ "\$(dpkg-query -W -f='\${Status}' "\$1" 2>/dev/null)" = "install ok installed" ]; }
+ # The tool's own database checks, copied verbatim so that both always agree.
+-$(declare -f t log say_bad env_get state_get data_paths fstab_mount_ancestor restore_expected_mount_ok db_dir_has_cluster db_host_dir data_mount_missing)
++$(declare -f t log say_bad env_get state_get data_paths fstab_mount_ancestor restore_expected_mount_ok pg_cluster_dir db_dir_has_cluster db_host_dir data_mount_missing)
+ # Why PostgreSQL must not be started now; prints nothing when it may.
+ db_unsafe(){
+     local at
+@@ -5680,6 +5688,9 @@ module_update() {
+     refuse_if_restore_interrupted || return 1
+     refuse_unsafe_db_start "$APP_DIR" || return 1
+ 
++    # A database move that was cut off: finish it or go back, before anything else.
++    if [ "$(state_get PG19_IN_PROGRESS)" = 1 ]; then pg19_upgrade; return; fi
++
+     if [ "$(state_get UPDATE_IN_PROGRESS)" = "1" ]; then
+         local ut ub us
+         ut=$(state_get UPDATE_TARGET_VERSION)
+@@ -5755,6 +5766,9 @@ https://docs.immich.app/install/upgrading/")" 13 78
+                                                     "Only $IMMICH_SECURITY_FLOOR and later have the critical security fix.")
+ "
+     items+=("2" "$(t 'Nhập một phiên bản stable cụ thể' 'Enter an exact stable version')")
++    local pgm; pgm=$(v4_pg_major) || pgm=""
++    [ "$cmaj" -ge 4 ] && [ "${pgm:-99}" -lt 19 ] \
++        && items+=("4" "$(t "Nâng database từ PostgreSQL $pgm lên 19 (không bắt buộc)" "Move the database from PostgreSQL $pgm to 19 (optional)")")
+ 
+     choice=$(whiptail --backtitle "$BACKTITLE" --title "$(t 'CẬP NHẬT IMMICH' 'UPDATE IMMICH')" \
+         --menu "$(t "Đang chạy: $current
+@@ -5764,7 +5778,7 @@ Immich v$((IMMICH_MAX_MAJOR + 1)) trở lên CHƯA được hỗ trợ trong b
+                     "Running: $current
+ ${floor_note}
+ Only an exact version such as v3.4.3 is accepted.
+-Immich v$((IMMICH_MAX_MAJOR + 1)) and later are NOT supported by this izz-immich release.")\n\n$FOOTER_MSG" 19 82 3 \
++Immich v$((IMMICH_MAX_MAJOR + 1)) and later are NOT supported by this izz-immich release.")\n\n$FOOTER_MSG" 20 82 $((${#items[@]} / 2)) \
+         "${items[@]}" 3>&1 1>&2 2>&3) || return
+ 
+     case "$choice" in
+@@ -5777,6 +5791,7 @@ Immich v$((IMMICH_MAX_MAJOR + 1)) and later are NOT supported by this izz-immich
+             target="$latest"
+             ;;
+         3) target="$next" ;;
++        4) pg19_upgrade; return ;;
+         2)
+             input_ver=$(whiptail --backtitle "$BACKTITLE" --title "$(t 'PHIÊN BẢN MỤC TIÊU' 'TARGET VERSION')" \
+                 --inputbox "$(t 'Nhập ví dụ: v3.4.3' 'Example: v3.4.3')\n\n$FOOTER_MSG" 11 70 "" 3>&1 1>&2 2>&3) || return
+@@ -5825,6 +5840,8 @@ Immich v$((IMMICH_MAX_MAJOR + 1)) changes the configuration and the database ver
+ 
+     say_info "$(t 'Release notes' 'Release notes'): ${IMMICH_UPSTREAM_REPO}/releases/tag/${target}"
+     echo ""
++    # v4 needs Compose changes and a tested backup: never through update_apply.
++    if v4_is_move "$current" "$target"; then v4_upgrade "$current" "$target"; return; fi
+ 
+     update_preupgrade_backup "$current" || { pause_return; return 1; }
+     update_confirm "$current" "$target" "$UPDATE_BACKUP_SET" || return 1
+@@ -6951,7 +6968,7 @@ validate_data_path() {
+     case "$r" in "$BACKUP_MOUNT"|"$BACKUP_MOUNT"/*|"$SRC_PREFIX"*) say_bad "$(t 'Đường dẫn nằm trên ổ sao lưu/nguồn' 'Path is on the backup/source disk')"; return 1 ;; esac
+     case "$kind" in
+         db)
+-            [ -f "$r/PG_VERSION" ] || { say_bad "$(t "Không phải thư mục dữ liệu PostgreSQL (thiếu PG_VERSION): $r" "Not a PostgreSQL data directory (no PG_VERSION): $r")"; return 1; }
++            db_dir_has_cluster "$r" || { say_bad "$(t "Không phải thư mục dữ liệu PostgreSQL (thiếu PG_VERSION): $r" "Not a PostgreSQL data directory (no PG_VERSION): $r")"; return 1; }
+             if mountpoint -q "$r"; then
+                 say_bad "$(t "$r là một điểm mount riêng — không thể chuyển an toàn; cần khôi phục thủ công" \
+                              "$r is a separate mountpoint — it cannot be moved safely; restore manually")"
+@@ -7029,7 +7046,7 @@ validate_restore_data_path() {  # <db|lib> <absolute-path>
+         [ -d "$r" ] || { say_bad "$(t 'Đích restore không phải thư mục' 'Restore target is not a directory'): $r"; return 1; }
+         case "$kind" in
+             db)
+-                if [ -f "$r/PG_VERSION" ]; then
++                if db_dir_has_cluster "$r"; then
+                     validate_data_path db "$r" || return 1
+                     RESTORE_PATH_HAS_DATA=true
+                 elif [ -n "$(ls -A "$r" 2>/dev/null)" ]; then
+@@ -7415,7 +7432,7 @@ restore_fatal() {
+         echo "$(t 'Đừng tự khởi động Immich trước khi khôi phục xong.' 'Do not start Immich yourself before the restore is finished.')"
+         return 0
+     fi
+-    if [ ! -f "$dbold/PG_VERSION" ]; then
++    if ! db_dir_has_cluster "$dbold"; then
+         echo "$(t 'Không thấy database cũ tại:' 'The old database is not found at:')"
+         echo "  $dbold"
+         echo "$(t 'Thường là do ổ đĩa chưa được gắn. Hãy gắn ổ hoặc khởi động lại máy, rồi mở lại Sửa lỗi.' \
+@@ -7471,8 +7488,8 @@ restore_put_config_back() {  # restore_put_config_back <rbdir>
+ # nests: it fails when <dbdir> is a directory with anything in it.
+ restore_put_db_back() {  # restore_put_db_back <dbdir> <dbold>
+     local id; id=$(restore_db_id "$2")
+-    [ -f "$2/PG_VERSION" ] && mv -T "$2" "$1" \
+-        && [ ! -e "$2" ] && [ -f "$1/PG_VERSION" ] && [ "$(restore_db_id "$1")" = "$id" ]
++    db_dir_has_cluster "$2" && mv -T "$2" "$1" \
++        && [ ! -e "$2" ] && db_dir_has_cluster "$1" && [ "$(restore_db_id "$1")" = "$id" ]
+ }
+ 
+ # The restore stopped right around the first move, with the original config still
+@@ -7480,7 +7497,7 @@ restore_put_db_back() {  # restore_put_db_back <dbdir> <dbold>
+ restore_undo_move() {  # restore_undo_move <dbdir> <dbold> <rbdir> <port>
+     if [ -e "$2" ]; then
+         restore_put_db_back "$1" "$2" || { restore_fatal "$1" "$2" "$3" "mv original-db"; return 1; }
+-    elif [ ! -f "$1/PG_VERSION" ]; then
++    elif ! db_dir_has_cluster "$1"; then
+         restore_fatal "$1" "$2" "$3" "mv original-db"; return 1
+     fi
+     restore_unmark || say_warn "$(t 'Không xoá được dấu phục hồi (ổ đầy?)' 'The recovery marker could not be cleared (disk full?)')"
+@@ -7493,7 +7510,8 @@ restore_undo_move() {  # restore_undo_move <dbdir> <dbold> <rbdir> <port>
+ # directory as working directory; device:inode also matches inside a container.
+ restore_dir_in_use() {  # restore_dir_in_use <dir>
+     local want c
+-    want=$(stat -c %d:%i "$1") || return 0         # unreadable: assume it is used
++    c=$(pg_cluster_dir "$1") || c="$1"
++    want=$(stat -c %d:%i "$c") || return 0         # unreadable: assume it is used
+     for c in /proc/[0-9]*/cwd; do
+         [ "$(stat -L -c %d:%i "$c" 2>/dev/null)" = "$want" ] && return 0
+     done
+@@ -7514,7 +7532,7 @@ restore_rollback() {
+                  'The disk holding the database is NOT mounted. Nothing was moved. Attach it, then open Repair.')" 10 78
+         return 1
+     fi
+-    if [ -n "$dbold" ] && [ ! -f "$dbold/PG_VERSION" ]; then
++    if [ -n "$dbold" ] && ! db_dir_has_cluster "$dbold"; then
+         restore_fatal "$dbdir" "$dbold" "$rbdir" "$(t 'không thấy database cũ' 'the old database is not found')"; return 1
+     fi
+     # Docker is off and the database folder is empty: starting Docker now could
+diff --git a/lib/30-flows.sh b/lib/30-flows.sh
+index 1773943..90daa9c 100644
+--- a/lib/30-flows.sh
++++ b/lib/30-flows.sh
+@@ -113,9 +113,7 @@ flow_tick_stop() {
+ 
+ # ---- Facts about Immich ------------------------------------------------------
+ flow_db_has_cluster() {   # flow_db_has_cluster <database dir>
+-    if declare -F db_dir_has_cluster >/dev/null; then db_dir_has_cluster "$1"; return $?; fi
+-    # Old layout, and the layout of the PostgreSQL 18+ images.
+-    [ -f "$1/PG_VERSION" ] || [ -n "$(compgen -G "$1/[0-9]*/docker/PG_VERSION")" ]
++    db_dir_has_cluster "$1"
+ }
+ 
+ # Number of photos and videos in the running database. Empty = not measured.
+@@ -310,6 +308,7 @@ api_plan_immich_update() {
+         api_plan_json immich.update "Xác minh bản cập nhật $target" "Verify the update to $target" "$(flow_list "${FLOW_CHANGES[@]}")" "[]" 5
+         return 0
+     fi
++    if v4_is_move "$FU_CURRENT" "$target"; then v4_api_plan "$target"; return; fi
+     flow_change "Sao lưu đầy đủ một lần trước khi làm. Sao lưu lỗi thì dừng, không cập nhật." "Take one complete backup first. If the backup fails, there is no update."
+     flow_change "Tải Immich $target." "Download Immich $target."
+     flow_change "Chuyển Immich từ $FU_CURRENT lên $target. Immich tạm ngừng trong lúc này." "Move Immich from $FU_CURRENT to $target. Immich is unavailable meanwhile."
+@@ -329,6 +328,7 @@ api_plan_immich_update() {
+ api_run_immich_update() {
+     local target="${API_ARG[version]:-}" mode rc
+     mode=$(flow_update_mode "$target")
++    if [ "$mode" != verify ] && [ "$IMMICH_MAX_MAJOR" -ge 4 ] && v4_is_move "$(get_running_version "$APP_DIR" 2>/dev/null)" "$target"; then v4_api_run "$target"; return; fi
+     if [ "$mode" = verify ]; then
+         ev_steps check "Kiểm tra trước" "Check first" "Đúng lần cập nhật đang dở" "It is the update that is still open" \
+                  verify "Đợi Immich và đo lại" "Wait for Immich and measure again" "Trả lời, đúng phiên bản, đủ ảnh" "It answers, right version, all photos"
+diff --git a/lib/35-immich-v4.sh b/lib/35-immich-v4.sh
+index dd06dff..024dc89 100644
+--- a/lib/35-immich-v4.sh
++++ b/lib/35-immich-v4.sh
+@@ -31,22 +31,6 @@ v4_is_move() {   # v4_is_move <running> <target>
+     [ "${t:-0}" -ge 4 ] && [ "${c:-0}" -lt 4 ]
+ }
+ 
+-# ---- Where is the live PostgreSQL cluster? -----------------------------------
+-# Up to 17 the cluster is the mounted folder itself. From 18 on it is <N> (old
+-# mount path) or <N>/docker (new mount path). The numbered folder wins: when an
+-# upgrade is cut off while the old files are moved aside, both exist.
+-pg_cluster_dir() {
+-    local d="${1%/}" n sub
+-    [ -n "$d" ] || return 1
+-    while IFS= read -r n; do
+-        [ -n "$n" ] || continue
+-        for sub in "$n" "$n/docker"; do
+-            if [ -s "$d/$sub/PG_VERSION" ]; then printf '%s' "$d/$sub"; return 0; fi
+-        done
+-    done < <(find "$d" -mindepth 1 -maxdepth 1 -type d -name '[1-9][0-9]' -printf '%f\n' 2>/dev/null | sort -rn)
+-    [ -s "$d/PG_VERSION" ] && { printf '%s' "$d"; return 0; }
+-    return 1
+-}
+ pg_has_cluster() { pg_cluster_dir "$1" >/dev/null; }
+ 
+ # ---- Notes shown before anything changes -------------------------------------
+diff --git a/tests/unit.d/21-v4-wiring.sh b/tests/unit.d/21-v4-wiring.sh
+new file mode 100644
+index 0000000..dc9190c
+--- /dev/null
++++ b/tests/unit.d/21-v4-wiring.sh
+@@ -0,0 +1,34 @@
++# shellcheck shell=bash
++echo "== Immich v4 and PostgreSQL 19 in the main program"
++W21='for m in 00-api 30-flows 35-immich-v4; do source "'"$HERE"'/../lib/$m.sh"; done; '
++# A PostgreSQL 19 cluster as the Immich image leaves it: <folder>/19, old copy beside it.
++to19() { mkdir -p "$1/19"; mv "$1/PG_VERSION" "$1/global" "$1/19/"; echo 19 > "$1/19/PG_VERSION"; mkdir -p "$1/14.bak"; echo 14 > "$1/14.bak/PG_VERSION"; }
++fresh; to19 "$TT/app/postgres"
++o=$(run 'refuse_unsafe_db_start "$TT/app"; echo rc=$?'); has "pg19: the start guard accepts the database" "rc=0" "$o"
++o=$(run 'echo "id=$(restore_db_id "$TT/app/postgres")"'); has "pg19: identity is read" "id=4944454e54495459" "$o"
++o=$(run 'validate_data_path db "$TT/app/postgres"; echo rc=$?'); hasnt "pg19: restore recognises the folder" "thiếu PG_VERSION" "$o"
++o=$(run 'mv "$TT/app/postgres" "$TT/old"; restore_put_db_back "$TT/app/postgres" "$TT/old"; echo rc=$?'); has "pg19: the old database can be put back" "rc=0" "$o"
++o=$(run '(cd "$TT/app/postgres/19" && exec sleep 5) & sleep 1; restore_dir_in_use "$TT/app/postgres" && echo used || echo free; kill %1'); has "pg19: a working PostgreSQL is noticed" "used" "$o"
++fresh; to19 "$TT/app/postgres"; mv "$TT/app/postgres" "$TT/app/postgres.rollback-20261201-010101"; o=$(run 'restore_interrupted && echo "old=$RI_DBOLD"'); has "pg19: an interrupted restore is recognised" "old=$TT/app/postgres.rollback-20261201-010101" "$o"
++fresh; rm -r "$TT/app/postgres"; mkdir -p "$TT/app/postgres/14.bak"; echo 14 > "$TT/app/postgres/14.bak/PG_VERSION"; o=$(run 'db_dir_has_cluster "$TT/app/postgres"; echo rc=$?'); has "only the old copy: no live database" "rc=1" "$o"
++
++# Which road an update takes.
++road='refuse_unsafe_db_start(){ :; }; verify_docker(){ :; }; immich_service_state(){ :; }; immich_http_ok(){ :; }; immich_release_exists(){ :; }; immich_latest_in_major(){ echo "v$1.9.9"; }
++v4_pg_major(){ echo "${PGM:-14}"; }; v4_upgrade(){ echo "ROAD-V4 $*"; }; pg19_upgrade(){ echo ROAD-PG19; }; update_preupgrade_backup(){ echo ROAD-PLAIN; return 1; }; get_running_version(){ echo "$RV"; }
++export WT_ANS="$TT/ans" WT_LOG="$TT/wt.log"; '
++up() { fresh; printf '%b' "$2" > "$TT/ans"; o=$(run "$1$W21$road module_update"); }
++up "RV=v3.4.3; " '0|2\n0|v4.0.1\n'; hasnt "without the switch v4 is refused" "ROAD" "$o"; has "and the menu says so" "Chưa hỗ trợ lên v4.0.1" "$(cat "$TT/wt.log")"
++up "RV=v3.4.3; IMMICH_MAX_MAJOR=4; " '0|3\n'; has "v3 to v4 takes the v4 road" "ROAD-V4 v3.4.3 v4.9.9" "$o"; hasnt "and never the plain one" "ROAD-PLAIN" "$o"
++up "RV=v3.4.3; IMMICH_MAX_MAJOR=4; " '0|2\n0|v4.0.1\n'; has "a typed v4 takes the v4 road" "ROAD-V4 v3.4.3 v4.0.1" "$o"
++up "RV=v3.4.3; IMMICH_MAX_MAJOR=4; " '0|1\n'; has "the recommended choice stays on v3" "ROAD-PLAIN" "$o"; hasnt "and is not v4" "ROAD-V4" "$o"
++up "RV=v3.4.3; IMMICH_MAX_MAJOR=4; " ''; hasnt "closing the menu does nothing" "ROAD" "$o"
++up "RV=v4.0.1; IMMICH_MAX_MAJOR=4; " '0|1\n'; has "v4 to v4 is a plain update" "ROAD-PLAIN" "$o"
++up "RV=v4.0.1; IMMICH_MAX_MAJOR=4; " '0|4\n'; has "PostgreSQL 19 is offered on v4" "ROAD-PG19" "$o"
++up "RV=v4.0.1; PGM=19; IMMICH_MAX_MAJOR=4; " ''; hasnt "PostgreSQL 19 is not offered twice" "PostgreSQL 19" "$(cat "$TT/wt.log")"
++fresh; echo PG19_IN_PROGRESS=1 >> "$TT/state/state"; o=$(run "RV=v4.0.1; $W21$road module_update"); has "a cut-off database move comes first" "ROAD-PG19" "$o"
++fresh; o=$(run 'echo max=$IMMICH_MAX_MAJOR'); has "v4 is off by default" "max=3" "$o"
++o=$(IZZ_ENABLE_V4=1 run 'echo max=$IMMICH_MAX_MAJOR'); has "the switch opens v4" "max=4" "$o"
++api21='flow_update_check(){ FU_CURRENT="$RV"; }; flow_update_mode(){ echo full; }; get_running_version(){ echo "$RV"; }; v4_api_plan(){ echo "PLAN-V4 $1"; }; v4_api_run(){ echo "RUN-V4 $1"; }; flow_assets(){ :; }; API_OUT=1; flow_begin(){ :; }; flow_args_only(){ return 1; }; flow_stop(){ echo PLAIN; }; API_ARG[version]='
++fresh; o=$(run "$W21 IMMICH_MAX_MAJOR=4; RV=v3.4.3; ${api21}v4.0.1; api_run_immich_update"); has "web: v3 to v4 takes the v4 road" "RUN-V4 v4.0.1" "$o"
++o=$(run "$W21 IMMICH_MAX_MAJOR=4; RV=v3.4.3; ${api21}v3.4.4; api_run_immich_update"); hasnt "web: v3 to v3 does not" "RUN-V4" "$o"
++o=$(run "$W21 IMMICH_MAX_MAJOR=4; RV=v3.4.3; ${api21}v4.0.1; flow_args_only(){ :; }; api_plan_immich_update"); has "web: the plan is the v4 plan" "PLAN-V4 v4.0.1" "$o"

@@ -1,0 +1,44 @@
+name: v4
+on:
+  push:
+    branches: [ci/v4]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  # The suite on the branch as it is, and with the calls into lib/35 applied.
+  unit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        source: [as-is, wired]
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq tmux whiptail shellcheck
+      - if: matrix.source == 'wired'
+        run: grep -q '^pg_cluster_dir() {' izz-immich.sh || git apply tests/v4-wiring.patch
+      - run: sudo tests/unit.sh
+  real:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [upgrade, fresh, oldvchord]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache; df -h /
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq whiptail imagemagick rsync
+      # Information for pinning images; never fails the run.
+      - name: Database image digests
+        continue-on-error: true
+        run: for i in $(sed -n 's/^PG19_\(UPGRADE_\)\?IMAGE="\(.*\)"/\2/p' lib/35-immich-v4.sh); do echo "$i"; docker buildx imagetools inspect "$i" | grep -m1 '^Digest:'; done
+      - run: sudo IZZ_THROWAWAY_VM=1 tests/real-v4.sh ${{ matrix.scenario }}
+      - name: Logs after a failure
+        if: failure()
+        run: |
+          sudo tail -n 150 /var/log/izz-immich.log || true
+          if [ -d /opt/immich-app ]; then cd /tmp && sudo docker compose --project-directory /opt/immich-app ps -a; sudo docker compose --project-directory /opt/immich-app logs --tail 80 immich-server database; fi
