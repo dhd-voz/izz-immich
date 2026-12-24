@@ -19,7 +19,7 @@ for p in "1:module_web" "2:module_alerts" "3:module_signs" "4:module_tool_update
 fresh; m73 '0|5\n' "module_backup_care(){ echo CARE; }; module_backup"; has "backup menu leads to the checks" "CARE" "$o"
 
 # Without the modules (the source file alone) it says so instead of failing.
-for f in module_web module_alerts module_signs module_backup_care; do fresh; o=$(run "$f; echo rc=\$?"); has "$f without lib/: refuses" "rc=1" "$o"; hasnt "$f without lib/: no shell error" "command not found" "$o"; has "$f without lib/: explains" "bản phát hành" "$(cat "$TT/wt.log")"; done
+for f in module_web module_alerts module_signs module_backup_care; do fresh; o=$(run "$f; echo rc=\$?"); has "$f without lib/: refuses" "rc=1" "$o"; hasnt "$f without lib/: no shell error" "command not found" "$o"; has "$f without lib/: explains" "tree/main/release" "$(cat "$TT/wt.log")"; done
 
 echo "== menu: control page"
 w73='web_main(){ echo "WEB $*"; [ "${WEBRC:-0}" = 0 ]; }; web_enabled(){ [ "${ON:-yes}" = yes ]; }; web_print_access(){ echo "ACCESS $1"; }; '
