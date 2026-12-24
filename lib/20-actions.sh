@@ -746,7 +746,7 @@ act_data_mount() {
     for i in ${ACT_MP[@]+"${!ACT_MP[@]}"}; do
         mp="${ACT_MP[i]}"
         mkdir -p "$mp"
-        timeout 90 mount "$mp" > "$out" 2>&1 7>&-
+        timeout 90 mount -o nosuid,nodev "$mp" > "$out" 2>&1 7>&-
         opts=",$(findmnt -rn -M "$mp" -o OPTIONS 2>/dev/null | head -1),"
         if ! act_is_mounted "$mp" || [ "$(act_mounted_uuid "$mp")" != "${ACT_MU[i]}" ] || [[ "$opts" == *,ro,* ]]; then
             act_tail_log "$out"
@@ -813,7 +813,7 @@ act_backup_mount() {
     if ! act_backup_disk_ok; then
         mkdir -p "$BACKUP_MOUNT"
         # By UUID and not through fstab: that line could name another disk.
-        timeout 90 mount "UUID=$ACT_BU" "$BACKUP_MOUNT" > "$out" 2>&1 7>&-
+        timeout 90 mount -o nosuid,nodev "UUID=$ACT_BU" "$BACKUP_MOUNT" > "$out" 2>&1 7>&-
         if ! act_backup_disk_ok; then
             act_tail_log "$out"
             act_fail mount failed "Chưa gắn được ổ sao lưu" "The backup disk could not be mounted" "Xem các dòng cuối. Ổ không bị sửa hay xoá gì." "See the last lines. The disk was not changed."

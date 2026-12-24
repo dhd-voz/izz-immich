@@ -488,6 +488,8 @@ web_install() {
         return 1
     fi
     web_prune_releases
+    # Skipped while another operation runs; the next update or the menu does it.
+    if declare -F flow_fstab_harden >/dev/null; then ( flock -n 8 && flow_fstab_harden ) 8>"$OP_LOCK"; fi
     if declare -F tele_after_install >/dev/null; then tele_after_install; fi
     if [ "$WEB_WAS_ON" = false ]; then
         say_ok "$(t "Đã đặt trang v$VERSION. Trang đang tắt nên mới kiểm được phần thông báo tắt. Bật: sudo izz-immich web on" "Page v$VERSION is in place. It is switched off, so only its notice was tested. Open it: sudo izz-immich web on")"; return 0
