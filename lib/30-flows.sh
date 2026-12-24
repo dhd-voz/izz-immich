@@ -741,7 +741,8 @@ flow_backup_apply() {   # flow_backup_apply <uuid>
     flow_done
 
     flow_begin job
-    if ! { mkdir -p "$BACKUP_MOUNT/sets" "$BACKUP_MOUNT/library" && write_backup_script "$APP_DIR" "$uuid" && backup_install_units \
+    if ! { mkdir -p "$BACKUP_MOUNT/sets" "$BACKUP_MOUNT/library" && { [ "$(state_get BACKUP_UUID)" = "$uuid" ] || backup_protect_found_sets >>"$LOG_FILE"; } \
+           && write_backup_script "$APP_DIR" "$uuid" && backup_install_units \
            && systemctl enable --now izz-immich-backup.timer >>"$LOG_FILE" 2>&1 && state_set BACKUP_UUID "$uuid"; }; then
         flow_err BACKUP_JOB "Không cài được việc sao lưu hằng đêm." "The nightly backup job could not be installed."
         flow_backup_undo; return 1
@@ -1184,6 +1185,9 @@ flow_setup_start() {
         refuse_unsafe_db_start "$FS_DIR" || { flow_err DB_NOT_SAFE "Database không ở trạng thái an toàn để khởi động." "The database is not in a safe state to start."; return 1; }
     elif [ "$(state_get SETUP_DB_SEEN)" = 1 ]; then
         flow_err DB_MISSING "Database của lần chạy trước không còn ở $FS_DB. Dừng để không tạo database trống." "The database of the earlier run is no longer in $FS_DB. Stopped so that no empty one is created."; return 1
+    else
+        # A new database: backups made before this moment are never expired.
+        backup_keep_older_sets || { flow_err STATE_WRITE "Không ghi được dấu giữ các bộ sao lưu cũ." "The mark that keeps older backups could not be written."; return 1; }
     fi
     state_set SETUP_STAGE starting || { flow_err STATE_WRITE "Không ghi được trạng thái cài đặt." "The setup state could not be written."; return 1; }
     (cd "$FS_DIR" && docker compose up -d) >>"$LOG_FILE" 2>&1 || { flow_err START_FAILED "Docker báo lỗi khi khởi động Immich." "Docker reported an error while starting Immich."; return 1; }
