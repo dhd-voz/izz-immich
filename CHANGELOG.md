@@ -24,6 +24,8 @@
 - Khôi phục dở nhận đúng database cũ, in lệnh thủ công an toàn và có thêm lựa chọn giữ database hiện tại.
 - Chọn ổ đã có sẵn bộ sao lưu (ví dụ sau khi cài lại máy): các bộ cũ được giữ nguyên, không bị tự xoá.
 - Sao lưu hằng đêm bỏ qua khi khôi phục còn dở.
+- **Lỗi mất dữ liệu có từ v3.4.0:** khi ổ ảnh không gắn được, sao lưu hằng đêm có thể chụp một database trống, vẫn báo thành công, rồi dần xoá các bộ sao lưu thật. Nay tác vụ dừng, báo lỗi và không xoá bộ nào. Hãy mở công cụ một lần sau khi cập nhật để tác vụ mới có hiệu lực.
+- Cài mới khi ổ sao lưu đã có bản cũ: công cụ nhắc khôi phục trước và giữ nguyên các bản cũ.
 - Docker bị tắt thì được bật lại, chỉ cài lại khi gói thật sự hỏng. Khoá ký của kho Docker được kiểm trước khi gỡ bất cứ thứ gì.
 - Chế độ chỉ-Tailscale tự hoàn tác nếu bạn không xác nhận, kể cả khi máy khởi động lại giữa chừng.
 
@@ -57,6 +59,8 @@
 - An unfinished restore finds the right old database, prints safe manual commands, and offers to keep the current database.
 - Choosing a disk that already holds backups (for example after a reinstall) keeps the old sets; they are never deleted automatically.
 - The nightly backup is skipped while a restore is unfinished.
+- **Data-loss bug since v3.4.0:** when the photo disk was not mounted, the nightly backup could save an empty database, still report success, and slowly delete the real backup sets. The job now stops, reports an error and deletes nothing. Open the tool once after updating so that the new job takes effect.
+- A new installation with old backups on the backup disk: the tool suggests restoring first and keeps the old sets.
 - A stopped Docker is started again and reinstalled only when its packages are damaged. The Docker signing key is checked before anything is removed.
 - Tailscale-only mode undoes itself if you do not confirm it, even after a reboot.
 

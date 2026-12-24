@@ -1866,12 +1866,38 @@ preflight_setup() {
 # half-finished setup that never had a database may create a new one.
 setup_db_guard() {   # <mode> <dir>
     case "$1" in
-        fresh) refuse_unmounted_data "$2"; return $? ;;
+        fresh)
+            refuse_unmounted_data "$2" || return 1
+            local old
+            old=$(find "$BACKUP_MOUNT/sets" -mindepth 2 -maxdepth 2 -name 'immich-db.sql.gz*' -printf '%h\n' 2>/dev/null | sort | tail -1)
+            if [ -n "$old" ] && [ -z "${FRESH_SETS_OK:-}" ]; then
+                ask "$(t "Ổ sao lưu ĐÃ CÓ bản sao lưu Immich (mới nhất: ${old##*/}).
+
+Nếu bạn muốn lấy lại ảnh cũ: cài xong, hãy vào Sao lưu & khôi phục và chọn Khôi phục TRƯỚC khi tạo tài khoản mới.
+
+Các bản sao lưu cũ sẽ được giữ nguyên. Tiếp tục cài mới?" \
+                          "The backup disk ALREADY HOLDS Immich backups (newest: ${old##*/}).
+
+To get your old photos back: after the installation open Backup & restore and choose Restore BEFORE creating a new account.
+
+The old backups are kept. Continue with a new installation?")" 16 78 || return 1
+                FRESH_SETS_OK=1
+            fi
+            backup_keep_older_sets; return $? ;;
         adopt)
             db_start_state "$2" && return 0
-            [ "$DB_STATE" = missing ] && ! db_past_traces "$2" "$DB_STATE_AT" >/dev/null && return 0 ;;
+            [ "$DB_STATE" = missing ] && ! db_past_traces "$2" "$DB_STATE_AT" >/dev/null && { backup_keep_older_sets; return $?; } ;;
     esac
-    refuse_unsafe_db_start "$2" ask
+    refuse_unsafe_db_start "$2" ask || return 1
+    [ "$DB_STATE" = ok ] || backup_keep_older_sets
+}
+
+# A new, empty database is about to be created: from now on the nightly job may
+# only remove sets newer than this moment. Kept in the state file because the
+# backup disk may be unplugged right now.
+backup_keep_older_sets() {
+    state_set BACKUP_KEEP_BEFORE "$(date +%Y%m%d-%H%M%S)" || {
+        say_bad "$(t 'Không ghi được dấu giữ các bộ sao lưu cũ — DỪNG.' 'Could not record that older backups must be kept — STOPPED.')"; return 1; }
 }
 
 # adopt_database_traces <dir> — prints the first sign that this installation
@@ -3057,6 +3083,21 @@ fi
 [ -d "\$APP_DIR" ] || { lg "Immich not installed, skipping"; exit 0; }
 command -v rsync >/dev/null 2>&1 || { lg "ERROR rsync not installed"; status failed skipped failed skipped; exit 1; }
 
+# With the data disk missing, Docker may have started PostgreSQL on an empty
+# folder. A dump of that would look perfect and push the real sets out.
+# The tool's own checks, copied verbatim so that both always agree.
+LANG_UI="${LANG_UI}"; LOG_FILE=/dev/null
+$(declare -f t log say_bad env_get state_get data_paths fstab_mount_ancestor restore_expected_mount_ok db_dir_has_cluster db_host_dir data_mount_missing)
+WHY=""
+if AT=\$(data_mount_missing "\$APP_DIR"); then WHY="data disk not mounted: \$AT"
+elif ! AT=\$(db_host_dir "\$APP_DIR"); then WHY="database location unknown: \$AT"
+elif ! db_dir_has_cluster "\$AT"; then WHY="no database in \$AT"
+fi
+if [ -n "\$WHY" ]; then
+    lg "ERROR \$WHY — nothing was backed up and no old set was removed"
+    status failed failed skipped skipped; exit 1
+fi
+
 # Keep our own log bounded.
 if [ -f "\$LOG" ] && [ "\$(stat -c %s "\$LOG")" -gt 5242880 ]; then
     tail -n 5000 "\$LOG" > "\$LOG.tmp" && mv -f "\$LOG.tmp" "\$LOG"
@@ -3117,11 +3158,21 @@ for f in .env docker-compose.yml \$(envget COMPOSE_FILE | tr ':' ' '); do
 done
 [ "\$CFG" = ok ] && lg "OK config"
 
+# Photos in the database just saved. Unknown stays unknown, never 0.
+ASSETS=unknown
+if [ "\$DB" = ok ]; then
+    DBN=\$(envget DB_DATABASE_NAME); DBN=\${DBN:-immich}
+    for q in asset assets; do
+        c=\$(docker exec "\$PG" psql -U "\$DBU" -d "\$DBN" -tAc "SELECT count(*) FROM \$q" 2>/dev/null | tr -d ' \\r\\n')
+        [[ "\$c" =~ ^[0-9]+\$ ]] && { ASSETS=\$c; break; }
+    done
+fi
+
 VER=""
 [ -n "\$SRV" ] && VER=\$(docker inspect "\$SRV" --format '{{index .Config.Labels "org.opencontainers.image.version"}}' 2>/dev/null | tr -d ' \\r\\n"')
 case "\$VER" in ""|"<no value>") VER="unknown" ;; esac
 MAN="\$SET/manifest"
-if ! { printf 'set=%s\nimmich_version=%s\ndb=%s\nlibrary=%s\nconfig=%s\n' "\$D" "\$VER" "\$DB" "\$LIB" "\$CFG" > "\$MAN.tmp" \\
+if ! { printf 'set=%s\nimmich_version=%s\ndb=%s\nlibrary=%s\nconfig=%s\nassets=%s\n' "\$D" "\$VER" "\$DB" "\$LIB" "\$CFG" "\$ASSETS" > "\$MAN.tmp" \\
        && mv -f "\$MAN.tmp" "\$MAN" && grep -q "^set=\$D\\\$" "\$MAN"; }; then
     lg "ERROR manifest"; CFG=failed
 fi
@@ -3131,6 +3182,12 @@ sync
 # deleted, however old — a long run of failures must not erase the last good
 # backup. The set just taken is never touched.
 KEEP_UPTO=\$(cat "\${BACKUP_MOUNT}/.izz-keep-upto" 2>/dev/null)
+SINCE=\$(state_get BACKUP_KEEP_BEFORE)      # when this machine last created a new database
+[[ "\$SINCE" > "\$KEEP_UPTO" ]] && KEEP_UPTO=\$SINCE
+case "\$ASSETS" in
+    ""|0|*[!0-9]*) KEEP_UPTO=99999999-999999
+        lg "NOTE photos in the database: \$ASSETS — old backup sets are all kept" ;;
+esac
 okc=0
 for s in \$(ls -1d "\${BACKUP_MOUNT}/sets/"*/ 2>/dev/null | sort -r); do
     s="\${s%/}"
@@ -4900,8 +4957,9 @@ fw_rollback_now() {
     fi
     # Still armed while this runs: a power cut half-way is finished at boot.
     "$FW_ROLLBACK_SCRIPT" 6>&- || ok=false
-    disarm_deadman || ok=false
     fw_verify_restored || ok=false
+    # Only a proven undo switches the timer off; otherwise it tries again.
+    if [ "$ok" = true ]; then disarm_deadman || ok=false; fi
     if [ "$ok" = true ]; then
         FW_TXN_ACTIVE=false
         # Used up: undoing again later would bring back an outdated Compose file.
@@ -5587,6 +5645,8 @@ update_apply() {
                      'Pull failed — the running version and .env are unchanged.')"
         return 1
     }
+    # A download can take long: is the database still where it was?
+    refuse_unsafe_db_start "$APP_DIR" || return 1
 
     state_write_pairs \
         UPDATE_IN_PROGRESS "1" UPDATE_STAGE "prepared" \
