@@ -43,3 +43,7 @@ job73 ''; eval "$sus73"; m73 '0|3\n' 'LANG_UI=en; module_backup_care'; en74 "acc
 job73 ''; m73 '0|4\n0|u-2\n0|\n' "LANG_UI=en; $off73 module_backup_care"; en74 "offline copy" "$W $o"
 job73 'exit 1'; m73 '0|2\n0|\n' 'LANG_UI=en; module_backup_care'; en74 "restore test" "$W $o"
 fresh; en74 "homepage" "$(run 'LANG_UI=en; HOMEPAGE_FILE="$TT/h.html"; TS_OK=true; TS_HOST=h.ts.net; generate_homepage; cat "$TT/h.html"')"
+c74b() { env -u LC_ALL -u IZZ_LANG "$@" bash "$HERE/../client/connect.sh" 2>/dev/null </dev/null; env -u LC_ALL -u IZZ_LANG IZZ_SSH_DIR="$TT/none" "$@" bash "$HERE/../client/copy-photos.sh" 2>&1 </dev/null; }
+fresh; o=$(c74b LANG=en_US.UTF-8); has "connect blocks: English" "Run the connect block first" "$o"; en74 "connect blocks" "$o"
+o=$(c74b LANG=vi_VN.UTF-8 2>/dev/null); has "connect blocks: Vietnamese" "Chạy khối kết nối trước" "$o"; hasnt "and nothing of the other language" "Run the" "$o"
+o=$(c74b LANG=vi_VN.UTF-8 IZZ_LANG=en 2>/dev/null); has "connect blocks: IZZ_LANG decides" "Run the connect block first" "$o"

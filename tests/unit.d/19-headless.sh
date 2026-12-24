@@ -20,7 +20,7 @@ fresh; o=$(lvmrun 'findmnt(){ return 1; }');             has "unknown root devic
 
 echo "== headless: client blocks"
 o=$(HOME="$T" bash "$CL/connect.sh" </dev/null 2>&1); rc=$?
-{ [ "$rc" -ne 0 ] && grep -q '@@\|chưa được dựng' <<< "$o"; } && ok "an unbuilt connect.sh refuses to run" || bad "unbuilt connect.sh" "$o"
+{ [ "$rc" -ne 0 ] && grep -q 'Unbuilt script\|chưa được dựng' <<< "$o"; } && ok "an unbuilt connect.sh refuses to run" || bad "unbuilt connect.sh" "$o"
 [ ! -e "$T/.ssh/izz-immich.conf" ] && ok "and writes no SSH configuration" || bad "config written by unbuilt script"
 sh_block()  { sed -n "/<<'$2'\$/,/^$2\$/p" "$1" | sed '1d;$d'; }
 ps1_block() { tr -d '\r' < "$1" | sed -n "/^ *\$$2 = @'\$/,/^'@\$/p" | sed '1d;$d'; }

@@ -128,7 +128,7 @@ X
 }
 mk17() { tree17 "$TT/src-$1" "$1" "${2:-good}" && "$R17/build/build.sh" --root "$TT/src-$1" --out "$TT/dist-$1" 2>&1; }
 pub17() { mkdir -p "$TT/net/$1"; "$R17/build/sign.sh" "$T/key1" "$TT/dist-$1" >/dev/null 2>&1; cp "$TT/dist-$1/izz-immich.sh" "$TT/dist-$1/izz-immich.sh.sig" "$TT/net/$1/"; }
-new17() { fresh; mkdir -p "$TT/run" "$TT/units" "$TT/bin"; ALL17+=("$TT"); }
+new17() { fresh; mkdir -p "$TT/run" "$TT/units" "$TT/bin"; ALL17+=("$TT"); echo LANG_UI=vi >> "$TT/state/state"; }
 x17() { PATH="$B17:$PATH" FAKE_WEB_USER="$U17" timeout 120 setsid -w bash "$@" </dev/null 2>&1; }
 page17() { curl -s --noproxy '*' --max-time 3 "http://127.0.0.1:${1:-$P17}/"; }
 halt17() { local p; for p in "$TT"/sys/*.pid; do [ -f "$p" ] && kill "$(cat "$p")" 2>/dev/null; done; }
