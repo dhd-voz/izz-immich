@@ -30,7 +30,7 @@ Lần đầu khối lệnh sẽ:
 
 1. Hỏi IP và tên đăng nhập.
 2. Tạo khoá SSH riêng cho máy chủ này.
-3. Yêu cầu bạn nhập **6 ký tự cuối** của dấu vân tay, đọc từ màn hình máy chủ. Không khớp thì dừng.
+3. Yêu cầu bạn nhập **toàn bộ** dấu vân tay `SHA256:...`, lấy từ màn hình máy chủ (dán được). Không khớp thì dừng.
 4. Hỏi mật khẩu Ubuntu để chép khoá.
 5. Cài công cụ trên máy chủ. Mã SHA-256 không khớp thì không cài gì.
 6. Mở trang điều khiển ở `http://127.0.0.1:8686/` và Immich ở `http://127.0.0.1:2283/`.

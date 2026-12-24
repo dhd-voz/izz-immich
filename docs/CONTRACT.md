@@ -12,7 +12,8 @@ browser ── SSH tunnel / tailscale serve ──> izz-immich-web.service      
                                                │ systemctl start izz-immich-job@<job id>.service
                                                ▼
                                             izz-immich-job@.service     root, runs: izz-immich api run <action> k=v...
-izz-immich-web.socket         systemd holds 127.0.0.1:8686 and hands it to the page, also while the page restarts
+izz-immich-web.socket         systemd holds 127.0.0.1:8686 and hands it to the page, also while the page restarts or is off
+izz-immich-web-taken.service  runs when the socket cannot have the port: notes that all devices must pair again
 izz-immich-collector.service  root, every 30 s: izz-immich api status -> /run/izz-immich/status.json
 izz-immich-telegram.service   user izz-tele, reads status.json, history and job.json; outwards only, to api.telegram.org
 ```
@@ -31,9 +32,11 @@ izz-immich-telegram.service   user izz-tele, reads status.json, history and job.
 
 `izz-web` is a system user without shell, home, `docker` or `sudo` group. Python 3.12 standard library only. No CDN, no network request from the UI except to its own origin.
 
-`izz-immich web off` first withdraws the address in the tailnet and measures that nothing in Tailscale leads to the port any more, then closes the socket and the page; `web on` publishes it again. While the page is off its port is free, so nothing may point there. The port of a published page cannot be changed.
+**The port is never given back while the panel is installed.** For a browser every program that answers on `127.0.0.1:8686` is this page: a tab of it that stays open, or a service worker it leaves, can use the key of the device when the real page is back. `izz-immich web off` therefore first withdraws the address in the tailnet and measures that nothing in Tailscale leads to the port, stops the helper, and restarts the page with `IZZ_WEB_OFF=1` (state `WEB_OFF=1`): a static notice without script or cookie, every `/api/` path answers 503 `OFF`. `web on` undoes that; pairings stay. If the port was not held for us (the socket failed, `web on` or `web install` finds another program or a free port), the command says so, does not start beside another program, and `server.py taken` writes `/var/lib/izz-immich-web/port-taken`; the next start removes every device and then the note. A change of port removes the devices paired on the old one, and is refused while the page is published. `web remove` frees the port and deletes the device list unless the person types otherwise.
 
-Files that belong to other accounts (key files, cron) are read only when they are ordinary and at most 1 MB, with a time limit for each file and for the whole check; anything else is shown as "needs a look". Data, backup and source disks are mounted `nosuid,nodev`. Text from logs and file names loses bytes that are not UTF-8 (`j_str`).
+Files that belong to other accounts (key files, cron) are read only when they are ordinary and at most 1 MB, with a time limit for each file and for the whole check; anything else is shown as "needs a look". Every mount uses `nosuid,nodev`; the fstab line that 3.x wrote for the backup disk gets both options when v4 is opened or the panel is installed (that exact line only, saved first, checked with `findmnt --verify`, put back on failure).
+
+The Telegram bot cannot reach this machine or private networks (`IPAddressDeny`), except the name service in use, read from `/etc/resolv.conf` at each `telegram on`. Names of people and devices never contain a backslash. Text from logs and file names loses bytes that are not UTF-8 (`j_str`).
 
 Text shown to people is always `{"vi": "...", "en": "..."}` (written **T** below). Times are epoch seconds.
 

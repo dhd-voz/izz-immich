@@ -22,6 +22,43 @@ units=$R/etc/systemd/system
 say() { printf '%s\n' "$*"; }
 t() { if [ "${LNG:-en}" = vi ]; then printf '%s' "$1"; else printf '%s' "$2"; fi; }
 off() { t=$(sshd -T) || return 2; printf '%s\n' "$t" | grep -qx 'passwordauthentication no' && printf '%s\n' "$t" | grep -qx 'kbdinteractiveauthentication no'; }
+# A Match block turns passwords on again for some accounts or addresses, and plain
+# "sshd -T" does not show it. So every account that can log in is asked for, and
+# the files are searched for blocks that depend on something else.
+passwords_left() {
+  { getent passwd || echo '?:'; } | while IFS=: read -r u _ _ _ _ _ shell; do
+    [ "$u" != '?' ] || { say "  ? getent passwd"; continue; }
+    case $shell in */nologin|*/false|*/sync|*/shutdown|*/halt) continue ;; esac
+    c=$(sshd -T -C "user=$u,host=client.invalid,addr=203.0.113.9,laddr=203.0.113.1,lport=22" 2>/dev/null) || { say "  ? $u"; continue; }
+    if printf '%s\n' "$c" | grep -qxE '(passwordauthentication|kbdinteractiveauthentication) yes'; then say "  $u"; fi
+  done
+  search "$R/etc/ssh/sshd_config" 0 0
+}
+search() {  # search <file> <1: included from inside a Match block> <depth>
+  [ -r "$1" ] && [ "$3" -lt 10 ] || { say "  ? $1"; return 0; }
+  awk -v f="$1" -v m="$2" '
+    { l = $0; sub(/^[ \t]+/, "", l); if (l == "" || l ~ /^#/) next
+      k = l; sub(/[ \t=].*/, "", k); v = substr(l, length(k) + 1); k = tolower(k)
+      sub(/^[ \t]*=?[ \t]*/, "", v); sub(/[ \t]#.*$/, "", v); gsub(/"/, "", v); sub(/[ \t\r]+$/, "", v)
+      if (k == "match") m = 1
+      else if (k == "include") print "I " m " " v
+      else if (m == 1 && k ~ /^(password|kbdinteractive|challengeresponse|skey)authentication$/ && tolower(v) == "yes") print "Y " f ":" NR ": " l }' "$1" |
+  while read -r what rest; do
+    if [ "$what" = Y ]; then say "  $rest"; continue; fi
+    for p in ${rest#* }; do
+      case $p in /*) p=$R$p ;; *) p=$R/etc/ssh/$p ;; esac
+      for g in $p; do [ ! -e "$g" ] || search "$g" "${rest%% *}" $(($3 + 1)); done
+    done
+  done
+}
+# Never say "off" while somebody can still use a password.
+report_left() {
+  left=$(passwords_left)
+  [ -n "$left" ] || return 0
+  say "$(t "Mật khẩu vẫn dùng được với (? = không kiểm được):" "Passwords still work for (? = could not be checked):")"
+  say "$left"
+  exit 16
+}
 disarm() {
   systemctl stop izz-ssh-rollback.timer
   systemctl disable izz-ssh-rollback.service
@@ -36,7 +73,7 @@ apply)
   min=${2:-10}
   off; rc=$?
   [ "$rc" -eq 2 ] && { say "$(t "Không đọc được cấu hình SSH, không đổi gì." "Could not read the SSH settings, nothing was changed.")"; exit 11; }
-  [ "$rc" -eq 0 ] && exit 10
+  [ "$rc" -eq 0 ] && { report_left; exit 10; }
   # The rollback is armed BEFORE the change. The timer covers a lost session;
   # the enabled service covers a reboot, which would forget a running timer.
   cat > "$roll" <<X || exit 12
@@ -81,11 +118,13 @@ confirm)
   if [ ! -f "$drop" ] || ! off; then say "$(t "Đã quay lui trước khi xác nhận." "It was already rolled back before the confirmation.")"; exit 14; fi
   disarm
   [ -f "$drop" ] && [ ! -e "$units/izz-ssh-rollback.timer" ] || exit 15
+  report_left
   exit 0 ;;
 *) exit 2 ;;
 esac
 IZZ_REMOTE
 }
+LEFT=$(t "CHƯA tắt hẳn: mật khẩu vẫn mở cho những mục in ở trên, thường do một khối Match trong /etc/ssh. Trên máy chủ, đổi các dòng đó thành 'no', chạy 'sudo sshd -t && sudo systemctl reload ssh', rồi chạy lại khối này." "NOT fully off: passwords still work for the items listed above, usually because of a Match block in /etc/ssh. On the server change those lines to 'no', run 'sudo sshd -t && sudo systemctl reload ssh', then run this block again.")
 MIN=${IZZ_ROLLBACK_MIN:-10}
 case $MIN in *[!0-9]*|'') die "IZZ_ROLLBACK_MIN" ;; esac
 login() { ssh -n -F "$CONF" -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no izz-immich true; }
@@ -96,12 +135,16 @@ on_server "apply $MIN"
 rc=$?
 case $rc in
   0) ;;
+  16) die "$LEFT" ;;
   10) echo "$(t "Đăng nhập bằng mật khẩu đã tắt từ trước." "Password login was already off.")"; exit 0 ;;
   *) die "$(t "Không tắt được (mã $rc). Nếu đã đổi, máy chủ tự trả lại sau $MIN phút." "Could not turn it off (code $rc). If anything changed, the server undoes it within $MIN minutes.")" ;;
 esac
 echo "$(t "Đang thử đăng nhập lại bằng khoá..." "Testing a new login with the key...")"
 login || die "$(t "Không đăng nhập lại được. Đừng làm gì: máy chủ tự bật lại mật khẩu sau $MIN phút." "The new login failed. Do nothing: the server allows passwords again within $MIN minutes.")"
-on_server confirm || die "$(t "Chưa xác nhận được. Máy chủ tự bật lại mật khẩu sau tối đa $MIN phút." "Not confirmed. The server allows passwords again within $MIN minutes at most.")"
+on_server confirm
+rc=$?
+[ "$rc" -ne 16 ] || die "$LEFT"
+[ "$rc" -eq 0 ] || die "$(t "Chưa xác nhận được. Máy chủ tự bật lại mật khẩu sau tối đa $MIN phút." "Not confirmed. The server allows passwords again within $MIN minutes at most.")"
 echo "$(t "OK: đã tắt đăng nhập bằng mật khẩu. Giữ kỹ máy này; mất khoá thì phải dùng màn hình máy chủ." "OK: password login is off. Keep this computer safe; without its key you need the screen of the server.")"
 echo "$(t "Bật lại (trên máy chủ): sudo rm /etc/ssh/sshd_config.d/10-izz-immich.conf && sudo systemctl reload ssh" "To undo it (on the server): sudo rm /etc/ssh/sshd_config.d/10-izz-immich.conf && sudo systemctl reload ssh")"
 )

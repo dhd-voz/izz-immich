@@ -77,6 +77,7 @@ D
     cat > "$TT/bin/mount" <<'D'
 #!/usr/bin/env bash
 echo "mount $*" >> "$TT/events.log"
+[ "$1" = -o ] && shift 2
 [ -f "$TT/mountlie" ] && exit 0
 [ $# -eq 2 ] && { echo "$2 ${1#UUID=} rw" >> "$TT/mounts"; exit 0; }
 echo "$1 $(awk -v m="$1" '$1==m { print $2 }' "$TT/fstab") $(cat "$TT/mountopt" 2>/dev/null || echo rw)" >> "$TT/mounts"
@@ -225,7 +226,7 @@ a15_disk; rm "$TT/d/up" "$TT/d/running"; o=$(a15 run data.mount); a15_is "data.m
 a15_disk; o=$(A15_PRE="$a15_busy" a15 run data.mount); a15_is "data.mount, busy" failed "$o"
 
 # backup.mount, backup.timer
-a15_new; : > "$TT/mounts"; o=$(a15 run backup.mount); a15_is "backup.mount" succeeded "$o"; has "mounted by UUID" "mount UUID=u-1" "$(cat "$TT/events.log")"
+a15_new; : > "$TT/mounts"; o=$(a15 run backup.mount); a15_is "backup.mount" succeeded "$o"; has "mounted by UUID" "mount -o nosuid,nodev UUID=u-1" "$(cat "$TT/events.log")"
 a15_new; : > "$TT/mounts"; touch "$TT/mountlie"; o=$(a15 run backup.mount); a15_is "backup.mount, mount returns 0 but nothing is mounted" failed "$o"
 a15_new; : > "$TT/mounts"; o=$(A15_PRE="$a15_busy" a15 run backup.mount); a15_is "backup.mount, busy" failed "$o"
 a15_new; echo "$TT/bk u-7 rw" > "$TT/mounts"; o=$(a15 run backup.mount); a15_is "backup.mount, another disk" failed "$o"

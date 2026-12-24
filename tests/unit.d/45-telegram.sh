@@ -140,6 +140,12 @@ P
 has "revoked is an issue" "['TELEGRAM_FAILED'] revoked" "$(pr45 '{"state":"revoked"}')"; has "stopped is an issue" "['TELEGRAM_FAILED']" "$(pr45 '{"state":"stopped"}')"
 has "a short outage is not" "[] offline" "$(pr45 '{"state":"offline","since":9000}')"; has "a long one is" "['TELEGRAM_FAILED']" "$(pr45 '{"state":"offline","since":100}')"
 has "off is not" "[] off" "$(pr45 '{"state":"off"}')"; has "unreadable is unknown" "['TELEGRAM_FAILED_UNKNOWN'] unknown" "$(pr45 'x')"; has "no module: nothing" "[] None" "$(pr45 '')"
+# ---- private networks are closed, except the name service in use (security review 2, N5)
+fresh; mkdir -p "$TT/b"; printf '#!/bin/sh\nexit 0\n' > "$TT/b/systemctl"; chmod +x "$TT/b/systemctl"
+dns45() { printf "$1" > "$TT/resolv"; run 'for m in 00-api 50-web 85-telegram; do . "'"$R45"'/lib/$m.sh"; done; PATH="$TT/b:$PATH"; WEB_UNIT_DIR="$TT/u"; TELE_RESOLV="$TT/resolv"; tele_dns_allow; echo "rc=$?"; grep -h IPAddress "$TT"/u/*/*.conf 2>/dev/null'; }
+has "DNS of the home network is let through" "IPAddressAllow=192.168.1.1 fe80::1" "$(dns45 'search x\nnameserver 192.168.1.1\nnameserver fe80::1%%eth0\nnameserver 127.0.0.53\n')"
+o=$(dns45 'nameserver 127.0.0.53\n'); has "back to systemd-resolved" "rc=0" "$o"; hasnt "and closed again" IPAddress "$o"
+hasnt "a network instead of an address is ignored" IPAddress "$(dns45 'nameserver 0.0.0.0/0\nnameserver ::/0\nnameserver 0.0.0.0\nnameserver 127.0.0.1\nnameserver any\n')"
 u=$(cat "$R45/web/units/izz-immich-telegram.service")
 for x in "User=izz-tele" "RestrictAddressFamilies=AF_INET AF_INET6" "LoadCredential=telegram-token:" "CapabilityBoundingSet=" "ProtectSystem=strict" "NoNewPrivileges=yes"; do has "unit: $x" "$x" "$u"; done
 unset IZZ_TELEGRAM_TEST_API FAKE_TELE FAKE_WEB

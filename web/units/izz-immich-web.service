@@ -3,7 +3,8 @@
 # another program on this machine must not be able to answer in its place.
 [Unit]
 Description=izz-immich control panel (page, 127.0.0.1 only)
-Wants=izz-immich-helper.service izz-immich-collector.service
+# Not the helper: while the page is off it shows only a notice, and the helper stays off.
+Wants=izz-immich-collector.service
 Requires=izz-immich-web.socket
 After=izz-immich-web.socket izz-immich-helper.service izz-immich-collector.service
 # After "too many restarts" systemd would close the socket as well, and free the port.

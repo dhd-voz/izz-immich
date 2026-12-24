@@ -1,0 +1,32 @@
+# izz-immich-web.socket could not take or keep its port, so another program may
+# have answered there. This leaves a note; the page then removes every paired
+# device when it starts again.
+[Unit]
+Description=izz-immich control panel (the port was taken)
+
+[Service]
+Type=oneshot
+User=izz-web
+Group=izz-web
+ExecStart=/usr/bin/python3 -I /opt/izz-immich/web/server.py taken
+StateDirectory=izz-immich-web
+StateDirectoryMode=0700
+UMask=0077
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM

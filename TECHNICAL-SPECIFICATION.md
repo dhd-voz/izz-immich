@@ -741,7 +741,7 @@ Commands: `web install [--port N]`, `pair`, `status`, `off`, `on`, `tailscale [o
 
 `web install` requires the terms to be accepted on a real terminal and runs the security check first. A verdict of suspicious or unknown (including a 150 s timeout) refuses installation; a review verdict requires the operator to type `install` (`cai` in Vietnamese). Releases are unpacked side by side; if the new page fails its checks, the previous one is restored.
 
-`web off` first withdraws the Tailscale address and verifies that nothing in Tailscale still leads to the port, then closes the socket and the page. `web on` publishes it again if it was published. The port cannot be changed while the page is published. Tailscale Funnel is refused. Publishing uses HTTPS port 10443. `web remove` keeps photos, Immich, backups, history and the tool, and asks about the paired-device list.
+`web off` first withdraws the Tailscale address and verifies that nothing in Tailscale still leads to the port, then stops the page. The systemd socket keeps the port and answers with a static notice (every API returns 503). `web on` publishes it again if it was published. The port cannot be changed while the page is published. Tailscale Funnel is refused. Publishing uses HTTPS port 10443. `web remove` keeps photos, Immich, backups, history and the tool, and asks about the paired-device list.
 
 ### 23.4 Pairing, sessions, PIN
 

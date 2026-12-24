@@ -69,7 +69,7 @@ grep -i 'missing' "$W/ui.log" >&2 && die "the page is incomplete"
 [ -f "$ROOT/web/ui/fonts/OFL.txt" ] && { cp -- "$ROOT/web/ui/fonts/OFL.txt" "$P/web/ui/OFL.txt" || die "cannot copy OFL.txt"; }
 
 for f in web/server.py web/helper.py web/collector.py web/job_runner.py web/history.py web/telegram_bot.py web/ui/index.html \
-         units/izz-immich-web.socket units/izz-immich-web.service units/izz-immich-helper.service \
+         units/izz-immich-web.socket units/izz-immich-web-taken.service units/izz-immich-web.service units/izz-immich-helper.service \
          units/izz-immich-collector.service units/izz-immich-job@.service units/izz-immich-plan@.service units/izz-immich-telegram.service; do
     [ -s "$P/$f" ] || die "missing $f"
 done

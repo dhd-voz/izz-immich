@@ -844,8 +844,8 @@ def directives(name):
 
 
 class Units(unittest.TestCase):
-    ALL = ["izz-immich-web.socket", "izz-immich-web.service", "izz-immich-helper.service", "izz-immich-collector.service",
-           "izz-immich-job@.service", "izz-immich-plan@.service"]
+    ALL = ["izz-immich-web.socket", "izz-immich-web-taken.service", "izz-immich-web.service", "izz-immich-helper.service", "izz-immich-collector.service",
+           "izz-immich-job@.service", "izz-immich-plan@.service", "izz-immich-telegram.service"]
     # Any of these gives the unit its own view of the mounts (systemd.exec(5)).
     OWN_MOUNTS = re.compile(r"^(ProtectSystem|ProtectHome|PrivateTmp|PrivateDevices|PrivateMounts|ProtectKernelTunables|ProtectKernelModules|"
                             r"ProtectKernelLogs|ProtectControlGroups|ProtectProc|ProcSubset|ProtectHostname|ReadWritePaths|ReadOnlyPaths|"
@@ -885,18 +885,27 @@ class Units(unittest.TestCase):
         for d in (web, hlp):
             self.assertEqual((d["ProtectSystem"], d["ProtectHome"], d["NoNewPrivileges"]), (["strict"], ["yes"], ["yes"]))
 
+    def test_the_telegram_bot_cannot_reach_private_networks(self):
+        d = directives("izz-immich-telegram.service")
+        denied = " ".join(d["IPAddressDeny"]).split()
+        for a in ("localhost", "link-local", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "fc00::/7"):
+            self.assertIn(a, denied)
+        self.assertEqual(d["IPAddressAllow"], ["127.0.0.53 127.0.0.54"])
+
     def test_systemd_holds_the_port_whatever_happens_to_the_page(self):
         sock, web = directives("izz-immich-web.socket"), directives("izz-immich-web.service")
         self.assertEqual(sock["ListenStream"], ["127.0.0.1:8686"])
         self.assertEqual((sock["IPAddressDeny"], sock["IPAddressAllow"]), (["any"], ["localhost"]))
         self.assertEqual(web["Requires"], ["izz-immich-web.socket"])
+        self.assertEqual(sock["OnFailure"], ["izz-immich-web-taken.service"])
+        self.assertNotIn("helper", web["Wants"][0])
         # When systemd gives up on a service it also closes the socket. So it must never give up.
         self.assertEqual((web["Restart"], web["StartLimitIntervalSec"], sock["TriggerLimitIntervalSec"]), (["always"], ["0"], ["0"]))
 
     def test_nothing_goes_through_a_shell(self):
         for u in self.ALL:
             for v in sum((v for k, v in directives(u).items() if k.startswith("Exec")), []):
-                self.assertRegex(v, r"^\+?/usr/bin/(python3 -I /opt/izz-immich/web/\w+\.py|install -d) ?", u)
+                self.assertRegex(v, r"^\+?/usr/bin/(python3 -I /opt/izz-immich/web/\w+\.py( taken)?|install -d) ?", u)
 
     @unittest.skipUnless(shutil.which("systemd-analyze"), "systemd-analyze is not installed")
     def test_systemd_accepts_them(self):

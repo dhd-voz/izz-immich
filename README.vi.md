@@ -96,7 +96,7 @@ sudo izz-immich web on        # bật lại
 sudo izz-immich web remove    # gỡ trang, giữ ảnh, sao lưu và lịch sử
 ```
 
-`web off` gỡ luôn địa chỉ Tailscale của trang, `web on` đặt lại. Sao lưu và cảnh báo vẫn chạy khi trang tắt.
+`web off` gỡ luôn địa chỉ Tailscale của trang, `web on` đặt lại. Khi trang tắt, cổng vẫn được giữ và chỉ hiện thông báo, nên chương trình khác không giả làm trang được. Nếu chuyện đó từng xảy ra, mọi thiết bị phải ghép lại. Bot Telegram chỉ được ra Internet và tới máy chủ DNS đang dùng: đổi mạng hoặc DNS thì chạy lại `sudo izz-immich telegram on`. Sao lưu và cảnh báo vẫn chạy khi trang tắt.
 
 Cổng 8686 bận thì chọn cổng khác: `sudo izz-immich web install --port 8687`. Khi đó phải ghép lại thiết bị. Nếu đang mở qua Tailscale, chạy `web tailscale off` trước. Khối lệnh trong `client/` chỉ nối tới cổng 8686.
 

@@ -93,17 +93,19 @@
     }
     $fp = ((ssh-keygen -lf $probe | Select-Object -First 1) -split ' ')[1]
     Write-Host ''
-    Write-Host (T 'Trên MÀN HÌNH MÁY CHỦ, gõ lệnh này:' 'On the SCREEN OF THE SERVER, type this command:')
+    Write-Host (T 'Kiểm tra xem đây có đúng là máy của bạn không. Trên MÀN HÌNH MÁY CHỦ, gõ lệnh này:' 'Make sure that this is really your server. On the SCREEN OF THE SERVER, type this command:')
     Write-Host '    ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub'
+    Write-Host (T 'Dán hoặc gõ TOÀN BỘ chuỗi bắt đầu bằng SHA256: vào đây. Dán cả dòng cũng được. Phân biệt chữ hoa, chữ thường.' 'Paste or type the WHOLE text that starts with SHA256: here. The whole line is fine too. Upper and lower case matter.')
     $match = $false
     foreach ($try in 1..3) {
-      $ans = "$(Read-Host (T 'Nhập 6 ký tự CUỐI của chuỗi SHA256 trên máy chủ' 'Type the LAST 6 characters of the SHA256 text shown there'))".Trim()
-      if ($ans.Length -ge 6 -and $fp.EndsWith($ans, [StringComparison]::Ordinal)) { $match = $true; break }
+      $words = "$(Read-Host (T 'Vân tay' 'Fingerprint'))" -split '\s+'
+      # A few characters are not enough: a key with the same ending is made in hours.
+      if ($words -ccontains $fp -or $words -ccontains $fp.Substring(7)) { $match = $true; break }
       Write-Host (T 'Chưa khớp.' 'That does not match.')
     }
     if (-not $match) {
       Remove-Item -LiteralPath $probe -Force
-      throw (T "Dấu vân tay KHÔNG khớp (máy này nhận được: $fp). Có thể bạn đang nối nhầm máy. Chưa làm gì cả." "Fingerprint mismatch (this computer received: $fp). You may be connecting to the wrong machine. Nothing was done.")
+      throw (T 'Dấu vân tay KHÔNG khớp. Có thể bạn đang nối nhầm máy, hoặc có máy khác đứng giữa. Chưa làm gì cả.' 'Fingerprint mismatch. This may be another machine, or one in between. Nothing was done.')
     }
     [IO.File]::AppendAllText($known, [IO.File]::ReadAllText($probe), $utf8)
     Remove-Item -LiteralPath $probe -Force

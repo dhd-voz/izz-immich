@@ -555,6 +555,37 @@ flow_fstab_lines() {   # flow_fstab_lines <only|rest> <file> <mountpoint>
         want == "only" ? hit : !hit { print }' "$2"
 }
 
+# The versions before 4.0 wrote the line of the backup disk without nosuid,nodev.
+# Only that very line is changed, recognised by every one of its fields; a line
+# that somebody edited is theirs. It counts from the next time the disk is mounted.
+flow_fstab_harden() {
+    local new="$WORK_DIR/fstab.harden" snap before after
+    [ -f "$FLOW_FSTAB" ] && [ ! -L "$FLOW_FSTAB" ] || return 0
+    awk -v mp="$BACKUP_MOUNT" -v u="$(state_get BACKUP_UUID)" '
+        NF == 6 && $1 ~ /^UUID=/ && (u == "" || $1 == "UUID=" u) && $2 == mp && $3 ~ /^(ext4|xfs|btrfs)$/ \
+            && $4 == "defaults,nofail,x-systemd.device-timeout=10s" && $5 == "0" && $6 == "2" { sub(/defaults,nofail,/, "defaults,nofail,nosuid,nodev,") }
+        { print }' "$FLOW_FSTAB" > "$new" || return 1
+    cmp -s "$FLOW_FSTAB" "$new" && return 0
+    # An fstab may have had complaints before; ours must not add one.
+    before=$(flow_fstab_errors "$FLOW_FSTAB") && after=$(flow_fstab_errors "$new") && [ "$after" -le "$before" ] \
+        || { log "fstab: nosuid,nodev not added, the new file could not be verified"; return 1; }
+    snap="${STATE_DIR}/fstab.bak-$(date +%s)-$$"
+    cp -p "$FLOW_FSTAB" "$snap" && cmp -s "$FLOW_FSTAB" "$snap" || { log "fstab: no copy could be saved, nothing changed"; return 1; }
+    if flow_put_file "$new" "$FLOW_FSTAB" && after=$(flow_fstab_errors "$FLOW_FSTAB") && [ "$after" -le "$before" ] && systemctl daemon-reload >>"$LOG_FILE" 2>&1; then
+        log "fstab: nosuid,nodev added to the line of the backup disk; the old file is $snap"; return 0
+    fi
+    if flow_put_file "$snap" "$FLOW_FSTAB"; then log "fstab: change undone"
+    else say_bad "$(t "Không trả lại được $FLOW_FSTAB. Bản cũ ở $snap" "$FLOW_FSTAB could not be put back. The old file is $snap")"; fi
+    systemctl daemon-reload >>"$LOG_FILE" 2>&1
+    return 1
+}
+flow_fstab_errors() {   # number of errors that findmnt sees; 1 = could not check
+    local out
+    out=$(LC_ALL=C timeout 30 findmnt --verify --tab-file "$1" 2>&1)
+    grep -oE '^(Success, no errors|0 parse errors, [0-9]+ errors?|[0-9]+ parse errors?, [0-9]+ errors?)' <<< "$out" | tail -1 \
+        | awk '/^Success/{print 0; ok=1} /parse/{print $1 + $4; ok=1} END{exit !ok}'
+}
+
 FM_MP=""; FM_SNAP=""; FM_CHANGED=false; FM_MOUNTED=false; FM_PREV=""; FM_MADE=false
 # Mount a disk permanently, as a transaction. Everything already in fstab stays
 # byte for byte; a failure at any point puts the machine back as it was.
@@ -612,7 +643,7 @@ flow_mount_disk() {   # flow_mount_disk <uuid> <mountpoint> <fstype> <options> <
     systemctl daemon-reload >>"$LOG_FILE" 2>&1 || { flow_err SYSTEMD "systemd không đọc lại được cấu hình." "systemd could not reload its configuration."; flow_mount_undo; return 1; }
     if ! mountpoint -q "$mp"; then
         FM_MOUNTED=true
-        timeout 90 mount -T "$FLOW_FSTAB" "$mp" >>"$LOG_FILE" 2>&1 || log "mount $mp reported an error"
+        timeout 90 mount -o nosuid,nodev -T "$FLOW_FSTAB" "$mp" >>"$LOG_FILE" 2>&1 || log "mount $mp reported an error"
     fi
     flow_mount_ok "$uuid" "$mp" || { flow_mount_undo; return 1; }
 }
@@ -638,7 +669,7 @@ flow_mount_undo() {
         systemctl daemon-reload >>"$LOG_FILE" 2>&1 || bad=1
     fi
     if [ -n "$FM_PREV" ]; then
-        timeout 90 mount -T "$FLOW_FSTAB" "$FM_MP" >>"$LOG_FILE" 2>&1
+        timeout 90 mount -o nosuid,nodev -T "$FLOW_FSTAB" "$FM_MP" >>"$LOG_FILE" 2>&1
         [ "$(findmnt -no UUID -M "$FM_MP" 2>/dev/null)" = "$FM_PREV" ] || bad=1
     fi
     if [ "$FM_MADE" = true ] && ! mountpoint -q "$FM_MP"; then

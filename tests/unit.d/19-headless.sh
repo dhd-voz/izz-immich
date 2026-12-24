@@ -32,6 +32,7 @@ done
 
 fakes() {    # fake server tools in $TT/fake; every sudo is recorded
     mkdir -p "$TT/fake" "$TT/root/usr/local/bin" "$TT/home" "$TT/root/etc/ssh/sshd_config.d" "$TT/root/etc/systemd/system" "$TT/root/usr/local/sbin"
+    echo "Include /etc/ssh/sshd_config.d/*.conf" > "$TT/root/etc/ssh/sshd_config"
     printf '#!/bin/sh\necho "$*" >> "%s/sudo.log"\nif [ "$1" = install ]; then shift 7; exec install -m 755 "$@"; fi\nexec "$@"\n' "$TT" > "$TT/fake/sudo"
     cat > "$TT/fake/curl" <<X
 #!/bin/sh

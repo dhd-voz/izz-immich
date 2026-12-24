@@ -33,5 +33,25 @@ sec_fresh; t40 '. "'"$HERE"'/../lib/50-web.sh"; WEB_GATE_SECS=2; sec_signs_json(
 quick40 "machine check that hangs" 15; has "machine check that hangs: refused" "rc=1" "$o"; has "and the reason is said" "hết giờ" "$o"
 
 # ---- a disk made by somebody else must not bring programs with root rights
-n=$(grep -nE '(defaults,nofail|mount .*-o ro)' "$HERE/../lib/30-flows.sh" "$HERE/../izz-immich.sh" | grep -vc 'nosuid,nodev'); [ "$n" = 0 ] && ok "every mount of a data, backup or source disk has nosuid,nodev" || bad "$n mounts without nosuid,nodev"
+# Every command that mounts, in the tool and in all modules, and every fstab line they write.
+o=$(cat -n "$HERE/../izz-immich.sh" "$HERE"/../lib/*.sh | grep -E '(^[^#]*(^|[;&|({]|then|timeout( -k [0-9]+)? [0-9]+|[0-9])[[:space:]]+mount |APFS_BIN" -o|opts="defaults|"defaults,nofail)' | grep -vE '^ *[0-9]+[[:space:]]+#|flow_begin mount|DB_STATE|ev_step|sudo mount|mount +"[^$/]+" "' )
+n=$(grep -c . <<< "$o"); [ "$n" -ge 14 ] && ok "the search finds the mounts ($n)" || bad "the search is broken" "$o"
+o=$(grep -v 'nosuid,nodev' <<< "$o"); [ -z "$o" ] && ok "every mount has nosuid,nodev" || bad "mounts without nosuid,nodev" "$o"
+
+# ---- fstab line of version 3.x
+h40() { run '. "'"$HERE"'/../lib/00-api.sh"; . "'"$HERE"'/../lib/30-flows.sh"; FLOW_FSTAB="$TT/fstab"; PATH="$TT/b40:/usr/bin:/bin"; '"${1:-}"'flow_fstab_harden; echo "rc=$?"'; }
+f40() { fresh; mkdir -p "$TT/b40"; printf '#!/bin/sh\nexit 0\n' > "$TT/b40/systemctl"; chmod +x "$TT/b40/systemctl"
+    L40="UUID=u-1 $TT/bk ext4 defaults,nofail,x-systemd.device-timeout=10s 0 2"
+    printf '# mine\nproc  /proc\tproc defaults 0 0\n%s\n%s\n' "${1:-$L40}" "tmpfs /tmp tmpfs defaults,nofail,x-systemd.device-timeout=10s 0 2" > "$TT/fstab"; chmod 640 "$TT/fstab"; cp -p "$TT/fstab" "$TT/f0"; }
+same40() { cmp -s "$TT/fstab" "$TT/f0" && ok "$1" || bad "$1" "$(diff "$TT/f0" "$TT/fstab")"; }
+f40; o=$(h40); has "old backup line: changed" "rc=0" "$o"
+[ "$(diff "$TT/f0" "$TT/fstab" | grep '^[<>]')" = "< $L40
+> ${L40/nofail,/nofail,nosuid,nodev,}" ] && ok "only that line, only those options" || bad "fstab" "$(diff "$TT/f0" "$TT/fstab")"
+cmp -s "$TT"/state/fstab.bak-* "$TT/f0" && [ "$(stat -c %a "$TT/fstab")" = 640 ] && ok "the old file is saved, the rights stay" || bad "no copy"
+cp -p "$TT/fstab" "$TT/f0"; h40 >/dev/null; same40 "a second time changes nothing"
+f40 "UUID=u-1 $TT/bk ext4 defaults,nofail,noatime,x-systemd.device-timeout=10s 0 2"; h40 >/dev/null; same40 "a line that somebody edited is left alone"
+f40 "UUID=u-2 $TT/bk ext4 defaults,nofail,x-systemd.device-timeout=10s 0 2"; h40 >/dev/null; same40 "another disk is left alone"
+f40; o=$(h40 'findmnt() { return 1; }; flow_fstab_errors() { return 1; }; '); has "cannot be verified" "rc=1" "$o"; same40 "cannot be verified: nothing changed"
+f40; o=$(h40 'flow_fstab_errors() { [ "$1" = "$FLOW_FSTAB" ] && [ -e "$TT/n" ] && { echo 5; return; }; [ "$1" != "$FLOW_FSTAB" ] && : > "$TT/n"; echo 0; }; '); has "worse once in place" "rc=1" "$o"; same40 "worse once in place: put back"
+f40; o=$(h40 'flow_fstab_errors "$FLOW_FSTAB"; echo "bad line" >> "$TT/x"; flow_fstab_errors "$TT/x"; '); [[ "$(head -2 <<< "$o" | tr '\n' ' ')" =~ ^[0-9]+\ [1-9][0-9]*\ $ ]] && ok "the real findmnt is understood" || bad "findmnt" "$o"
 o=$(grep -E '^api_register backup.setup' "$HERE/../lib/30-flows.sh"); has "choosing the backup disk needs the PIN" high "$o"

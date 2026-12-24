@@ -27,8 +27,13 @@ TasksMax=16
 
 # No AF_UNIX: docker.sock, helper.sock, tailscaled and D-Bus are out of reach.
 RestrictAddressFamilies=AF_INET AF_INET6
-# Nothing on this machine except the name service of systemd-resolved.
-IPAddressDeny=localhost
+# Nothing on this machine or in the networks around it (home network, Docker,
+# Tailscale), except the name service: systemd-resolved here, another one through
+# a drop-in that "izz-immich telegram" writes at every start of the bot. Allow wins
+# over deny. Not covered: neighbours with a public IPv6 address, which look like
+# the Internet from here.
+IPAddressDeny=localhost link-local multicast
+IPAddressDeny=10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10 fc00::/7 fe80::/10
 IPAddressAllow=127.0.0.53 127.0.0.54
 
 NoNewPrivileges=yes

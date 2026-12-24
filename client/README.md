@@ -26,7 +26,7 @@ The blocks speak Vietnamese on a computer set to Vietnamese, else English. To ch
 | Windows 10, 11 | `connect.ps1` | Open PowerShell (no administrator), paste the whole block |
 | macOS, Linux | `connect.sh` | Open Terminal, paste the whole block. Later: `bash ~/.ssh/izz-immich-connect.sh` |
 
-The first run asks for the IP and user name, creates a separate SSH key, asks for the **last 6 characters** of the fingerprint shown on the server, asks for the Ubuntu password once, installs the tool only if its SHA-256 matches, and opens `http://127.0.0.1:8686/` (Immich: `http://127.0.0.1:2283/`).
+The first run asks for the IP and user name, creates a separate SSH key, asks for the **whole** fingerprint shown on the server (`SHA256:...`, paste it if you can), asks for the Ubuntu password once, installs the tool only if its SHA-256 matches, and opens `http://127.0.0.1:8686/` (Immich: `http://127.0.0.1:2283/`).
 
 Later runs: paste again and press Enter twice. Keep the window open; it reconnects after a network drop. Closing it does not stop work on the server.
 
