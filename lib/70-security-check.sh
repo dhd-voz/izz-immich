@@ -11,6 +11,7 @@
 #  A check that cannot measure adds a *_UNKNOWN issue. Nothing here ever says
 #  the machine is clean: a compromised root can hide from every one of these.
 # =============================================================================
+SEC_REPORT_SECS=150               # the whole report
 SEC_ROOT=""                       # prefix for /etc, /proc, ... (tests only)
 # Minimum safe versions, from the security review of 2026-12-23. They go out of
 # date: after SEC_FLOOR_EXPIRES "above the floor" no longer means "patched".
@@ -369,10 +370,17 @@ sec_verdict() {
     esac
 }
 
+SEC_VERDICT=unknown               # what the last sec_report showed; unknown: it could not check
 sec_report() {
-    local j
-    j=$(sec_signs_json)
-    case "$(sec_verdict "$j")" in
+    local j rc
+    SEC_VERDICT=unknown
+    j=$(api_limit "$SEC_REPORT_SECS" sec_signs_json); rc=$?
+    if [ "$rc" -ne 0 ] || [[ "$j" != '['*']' ]]; then
+        t 'Kết quả: KHÔNG RÕ. Phần kiểm tra không trả lời hoặc hết giờ.' 'Result: UNKNOWN. The check did not answer or ran out of time.'; echo ""
+        return 1
+    fi
+    SEC_VERDICT=$(sec_verdict "$j")
+    case "$SEC_VERDICT" in
         suspicious) t 'Kết quả: ĐÁNG NGỜ' 'Result: SUSPICIOUS' ;;
         review)     t 'Kết quả: CẦN XEM' 'Result: NEEDS A LOOK' ;;
         normal)     t 'Kết quả: bình thường trong các mục đã kiểm' 'Result: normal for the items checked' ;;

@@ -4152,11 +4152,12 @@ module_backup() {
     local c
     c=$(whiptail --backtitle "$BACKTITLE" --title "$(t 'SAO LƯU' 'BACKUP') / BACKUP" \
         --menu "$(t 'Database + thư viện ảnh + cấu hình, theo từng bộ cùng thời điểm.' \
-                    'Database + library + config, as sets taken at the same moment.')\n\n$FOOTER_MSG" 18 78 4 \
+                    'Database + library + config, as sets taken at the same moment.')\n\n$FOOTER_MSG" 18 78 5 \
         "1" "⚙️  $(t 'Thiết lập sao lưu hằng ngày' 'Set up daily backup')" \
         "2" "▶️  $(t 'Chạy sao lưu ngay' 'Run a backup now')" \
         "3" "📋 $(t 'Trạng thái & nhật ký' 'Status & log')" \
-        "4" "♻️  $(t 'Khôi phục từ một bộ sao lưu' 'Restore from a backup set')" 3>&1 1>&2 2>&3) || return
+        "4" "♻️  $(t 'Khôi phục từ một bộ sao lưu' 'Restore from a backup set')" \
+        "5" "🩺 $(t 'Kiểm tra, khôi phục thử, bản rút khỏi máy' 'Check, restore test, offline copy')" 3>&1 1>&2 2>&3) || return
     case "$c" in
         1) if run_locked backup_setup_core; then
                echo ""
@@ -4186,6 +4187,7 @@ module_backup() {
            fi
            pause_return ;;
         4) run_locked restore_run ;;
+        5) module_backup_care ;;
     esac
 }
 
@@ -6467,6 +6469,337 @@ module_diagnostics() {
 }
 
 # =============================================================================
+#  MODULE: CONTROL PAGE, PHONE ALERTS, UNUSUAL SIGNS, CHECKS OF THE BACKUP
+#
+#  Menus only. The work is done by lib/*.sh and web/collector.py, which carry
+#  the checks: the page, the command line and these menus cannot disagree.
+# =============================================================================
+# The plain source file does not carry lib/. Say so instead of failing.
+need_parts() {
+    local f
+    for f in "$@"; do
+        declare -F "$f" >/dev/null && continue
+        msg "$(t "Tệp này thiếu phần đó. Hãy dùng tệp izz-immich.sh trong bản phát hành:\n${REPO_URL}/releases" \
+                 "This file lacks that part. Use izz-immich.sh from the release:\n${REPO_URL}/releases")" 10 74
+        return 1
+    done
+}
+# Runs a command that has traps, a temporary folder or an "exit" of its own.
+# Ctrl+C ends that command and comes back to the menu.
+run_apart() {
+    local rc
+    trap : INT
+    ( "$@" ); rc=$?
+    trap on_interrupt INT
+    return "$rc"
+}
+
+module_web() {
+    need_parts web_main web_installed web_enabled || return 1
+    local c sw state; state="$(t 'chưa cài' 'not installed')"
+    local -a items=("1" "🚀 $(t 'Cài trang điều khiển' 'Install the control page')")
+    if web_installed; then
+        if web_enabled; then sw="$(t 'Tắt trang (sao lưu và cảnh báo vẫn chạy)' 'Turn the page off (backup and alerts keep running)')"; state="$(t 'đang bật' 'on')"
+        else sw="$(t 'Bật trang' 'Turn the page on')"; state="$(t 'đang tắt' 'off')"; fi
+        items=("1" "🚀 $(t 'Cài lại hoặc cập nhật trang' 'Reinstall or update the page')" \
+               "2" "🔗 $(t 'Tạo mã ghép cho điện thoại, máy tính' 'Create a pairing code for a phone or computer')" \
+               "3" "🔍 $(t 'Xem trạng thái' 'Show status')" \
+               "4" "⏯  $sw" \
+               "5" "🔢 $(t 'Đặt lại mã PIN' 'Reset the PIN')" \
+               "6" "🗑  $(t 'Gỡ trang (giữ ảnh, sao lưu, lịch sử)' 'Remove the page (keeps photos, backups, history)')")
+    fi
+    c=$(whiptail --backtitle "$BACKTITLE" --title "$(t 'TRANG ĐIỀU KHIỂN' 'CONTROL PAGE')" \
+        --menu "$(t "Xem và sửa máy chủ bằng trình duyệt. Trang $state." "Check and repair the server from a browser. Page: $state.")" \
+        16 78 6 "${items[@]}" 3>&1 1>&2 2>&3) || return
+    clear
+    case "$c" in
+        1) run_apart web_main install ;;
+        2) run_apart web_main pair && web_print_access "$(web_port)" ;;
+        3) run_apart web_main status ;;
+        4) if web_enabled; then run_apart web_main off; else run_apart web_main on; fi ;;
+        5) run_apart web_main pin-reset ;;
+        6) run_apart web_main remove ;;
+    esac
+    pause_return
+}
+
+# ---- Phone alerts -------------------------------------------------------------
+alerts_run() { "$WEB_PYTHON" -I "$WEB_ROOT/web/collector.py" --alerts "$STATE_DIR/alerts.json" "$@"; }
+# alerts_get state|topic: one line of text; 1 when the file is damaged. The bot
+# token is never printed.
+alerts_get() {
+    "$WEB_PYTHON" -I -c '
+import json, sys, time
+path, what, vi = sys.argv[1], sys.argv[2], sys.argv[3] != "en"
+try:
+    with open(path, "rb") as f:
+        c = json.load(f)
+except FileNotFoundError:
+    c = {}
+if not isinstance(c, dict):
+    sys.exit(1)
+n = c.get("ntfy") if isinstance(c.get("ntfy"), dict) else {}
+if what == "topic":
+    print(n.get("server", ""), n.get("topic", "")); sys.exit()
+names = [x for x, on in (("ntfy", n), ("Telegram", c.get("telegram"))) if on]
+if c.get("enabled") is not True or not names:
+    print("đang tắt" if vi else "off"); sys.exit()
+text = ("đang bật" if vi else "on") + " (" + ", ".join(names) + ")"
+mute = c.get("mute_until") or 0
+if mute > time.time():
+    text += (", im tới " if vi else ", muted until ") + time.strftime("%d/%m %H:%M" if vi else "%Y-%m-%d %H:%M", time.localtime(mute))
+print(text)
+' "$STATE_DIR/alerts.json" "$1" "$LANG_UI" 2>/dev/null
+}
+alerts_show_topic() {
+    local server topic
+    read -r server topic <<< "$(alerts_get topic)"
+    [ -n "$topic" ] || { say_info "$(t 'Chưa dùng ntfy.' 'ntfy is not set up.')"; return 1; }
+    # echo, not say: the topic works like a password and stays out of the log.
+    echo ""
+    echo "  $(t 'Máy chủ' 'Server'): $server"
+    echo "  $(t 'Chủ đề ' 'Topic  '): $topic"
+    echo ""
+    echo "$(t 'Trong ứng dụng ntfy trên điện thoại, bấm dấu + và nhập đúng chủ đề này.' 'In the ntfy app on your phone, tap + and enter exactly this topic.')"
+    echo "$(t 'Ai biết chủ đề đều đọc được tin. Đừng gửi cho người khác.' 'Anyone who knows the topic can read the messages. Do not share it.')"
+}
+alerts_saved() {   # alerts_saved <exit code>: and show what the file says now
+    local now
+    if [ "$1" -eq 0 ] && now=$(alerts_get state); then say_ok "$(t "Cảnh báo: $now" "Alerts: $now")"
+    else say_bad "$(t 'Chưa lưu được. Cấu hình cũ còn nguyên.' 'Not saved. The previous settings are unchanged.')"; return 1; fi
+}
+alerts_test() {
+    echo ""
+    if alerts_run --test-alert >/dev/null; then say_ok "$(t 'Đã gửi tin thử. Hãy xem điện thoại.' 'Test message sent. Check your phone.')"
+    else say_bad "$(t 'Chưa gửi được tin thử. Kiểm tra cấu hình và mạng.' 'The test message was not sent. Check the settings and the network.')"; return 1; fi
+}
+
+module_alerts() {
+    need_parts web_main web_installed || return 1
+    if ! web_installed || [ ! -f "$WEB_ROOT/web/collector.py" ]; then
+        msg "$(t 'Chưa cài trang điều khiển.\n\nPhần gửi cảnh báo đi kèm trang đó. Hãy cài ở mục Trang điều khiển, rồi quay lại đây.' \
+                 'The control page is not installed.\n\nAlerts are sent by a service that comes with it. Install it under Control page, then come back.')" 11 74
+        return 1
+    fi
+    local state c x a b note=""
+    state=$(alerts_get state) || {
+        msg "$(t "Tệp cấu hình cảnh báo bị hỏng. Công cụ không sửa tệp này:\n$STATE_DIR/alerts.json" \
+                 "The alert settings file is damaged. The tool leaves it untouched:\n$STATE_DIR/alerts.json")" 10 74; return 1; }
+    systemctl is-active --quiet izz-immich-collector.service 2>/dev/null \
+        || note="\n⚠️  $(t 'Dịch vụ gửi cảnh báo KHÔNG chạy. Xem mục Trang điều khiển.' 'The alert service is NOT running. See Control page.')"
+    c=$(whiptail --backtitle "$BACKTITLE" --title "$(t 'CẢNH BÁO RA ĐIỆN THOẠI' 'PHONE ALERTS')" \
+        --menu "$(t "Cảnh báo $state. Khi có lỗi, máy gửi một tin ngắn." "Alerts: $state. You get a short message when something fails.")$note" 17 78 6 \
+        "1" "📱 $(t 'Bật qua ntfy (không cần tài khoản)' 'Set up ntfy (no account needed)')" \
+        "2" "💬 $(t 'Bật qua Telegram (cần một bot)' 'Set up Telegram (needs a bot)')" \
+        "3" "🧪 $(t 'Gửi tin thử' 'Send a test message')" \
+        "4" "🔕 $(t 'Im một thời gian' 'Mute for a while')" \
+        "5" "🔎 $(t 'Xem lại chủ đề ntfy' 'Show the ntfy topic again')" \
+        "6" "⏹  $(t 'Tắt cảnh báo' 'Turn alerts off')" 3>&1 1>&2 2>&3) || return
+    case "$c" in
+        1) read -r a b <<< "$(alerts_get topic)"
+           if [ -n "$b" ]; then
+               ask "$(t 'Đã có một chủ đề ntfy. Làm tiếp sẽ tạo chủ đề MỚI: mọi điện thoại phải đăng ký lại.\n\nTiếp tục?' \
+                        'An ntfy topic already exists. Continuing creates a NEW one, and every phone has to subscribe again.\n\nContinue?')" 11 74 || return
+           fi
+           x=$(whiptail --backtitle "$BACKTITLE" --inputbox "$(t 'Máy chủ ntfy. Giữ nguyên nếu bạn không có máy chủ riêng:' 'ntfy server. Leave as is unless you run your own:')" 10 74 "${a:-https://ntfy.sh}" 3>&1 1>&2 2>&3) || return
+           clear
+           [[ "$x" == http* ]] || { say_bad "$(t 'Địa chỉ phải bắt đầu bằng https://' 'The address must start with https://')"; pause_return; return 1; }
+           alerts_run --setup-ntfy "$x" >/dev/null
+           if alerts_saved $? && alerts_show_topic; then
+               pause_return
+               ask "$(t 'Đã đăng ký chủ đề trên điện thoại chưa?\n\nChọn Yes để gửi một tin thử.' 'Has your phone subscribed to the topic?\n\nChoose Yes to send a test message.')" 10 70 && alerts_test
+           fi
+           pause_return ;;
+        2) a=$(whiptail --backtitle "$BACKTITLE" --passwordbox "$(t 'Trong Telegram, nhắn @BotFather, gửi /newbot, rồi chép token vào đây.\nChữ không hiện khi gõ hoặc dán:' \
+                                                                    'In Telegram, message @BotFather, send /newbot, then paste the token here.\nNothing readable is shown while you type or paste:')" 11 76 3>&1 1>&2 2>&3) || return
+           b=$(whiptail --backtitle "$BACKTITLE" --inputbox "$(t 'Nhắn cho bot của bạn một tin trước, để bot được phép trả lời.\nRồi nhập chat id của bạn (dãy số):' \
+                                                                 'Send your bot a message first, so that it is allowed to reply.\nThen enter your chat ID (a number):')" 11 76 "" 3>&1 1>&2 2>&3) || return
+           clear
+           # Through a pipe: arguments of a program are visible to every user.
+           printf '%s\n%s\n' "$a" "$b" | alerts_run --setup-telegram >/dev/null; x=$?; a=""
+           if alerts_saved "$x"; then ask "$(t 'Gửi một tin thử ngay?' 'Send a test message now?')" 8 60 && alerts_test
+           else say_info "$(t 'Xem lại token và chat id.' 'Check the token and the chat ID.')"; fi
+           pause_return ;;
+        3) clear; alerts_test; pause_return ;;
+        4) x=$(whiptail --backtitle "$BACKTITLE" --title "$(t 'IM MỘT THỜI GIAN' 'MUTE ALERTS')" --menu "$(t 'Hết giờ, cảnh báo tự chạy lại.' 'Alerts resume by themselves afterwards.')" 14 60 5 \
+               "1" "$(t '1 giờ' '1 hour')" "8" "$(t '8 giờ' '8 hours')" "24" "$(t '1 ngày' '1 day')" "168" "$(t '1 tuần' '1 week')" "0" "$(t 'Bỏ im, báo lại ngay' 'Unmute now')" 3>&1 1>&2 2>&3) || return
+           clear; alerts_run --mute "$x" >/dev/null; alerts_saved $?; pause_return ;;
+        5) clear; alerts_show_topic; pause_return ;;
+        6) clear; alerts_run --alerts-off >/dev/null; alerts_saved $?
+           say_info "$(t 'Muốn bật lại thì thiết lập lại bằng mục 1 hoặc 2.' 'To turn them on again, set them up with item 1 or 2.')"; pause_return ;;
+    esac
+}
+
+# ---- Unusual signs --------------------------------------------------------------
+# The baseline says "this is how my machine should look". It is offered only
+# after the report was on the screen, and on a suspicious machine an ordinary
+# yes is not enough: it would teach the tool to call an intruder normal.
+module_signs() {
+    need_parts sec_report sec_baseline_save sec_baseline_file || return 1
+    local f word; f=$(sec_baseline_file)
+    clear; banner "$(t 'DẤU HIỆU BẤT THƯỜNG' 'UNUSUAL SIGNS')"
+    say_info "$(t 'Đang kiểm tra, có thể mất một phút. Chỉ đọc, không sửa gì.' 'Checking, this can take a minute. Read-only, nothing is changed.')"
+    echo ""
+    sec_report
+    echo ""
+    if [ -s "$f" ]; then say_info "$(t "Mốc so sánh hiện có: $(date -r "$f" '+%d/%m/%Y %H:%M')" "Current baseline: $(date -r "$f" '+%Y-%m-%d %H:%M')")"
+    else say_info "$(t 'Chưa có mốc so sánh, nên chưa biết khoá SSH, dịch vụ hay cổng nào là mới.' 'No baseline yet, so new SSH keys, services or ports cannot be recognised.')"; fi
+    case "$SEC_VERDICT" in
+        unknown) pause_return; return 1 ;;
+        suspicious)
+            echo ""
+            say_bad "$(t 'KHÔNG nên lưu mốc lúc này: mọi thứ lạ ở trên sẽ bị coi là bình thường.' 'Do NOT save a baseline now: everything odd above would be treated as normal.')"
+            echo "$(t 'Nếu không phải bạn làm: rút mạng, giữ nguyên máy, nhờ người hiểu kỹ thuật.' 'If this was not you: unplug the network, leave the machine as it is, and ask someone technical for help.')"
+            word=$(t toichiutrachnhiem iacceptthis)
+            if plain_yes "$(t "  Biết chắc từng mục là của bạn? Gõ '$word' để vẫn lưu (Enter để thôi):" "  Certain that every item is yours? Type '$word' to save anyway (Enter to stop):")" "$word"; then
+                log "security baseline: saved by hand despite suspicious signs"
+                sec_baseline_save force
+            else say_info "$(t 'Không lưu gì.' 'Nothing was saved.')"; fi ;;
+        *)
+            echo ""
+            echo "$(t 'Lưu mốc nghĩa là: máy lúc này đúng như bạn muốn. Từ đó công cụ báo khi có gì mới.' 'A baseline records the machine as it is now. From then on, anything new is reported.')"
+            word=$(t luu save)
+            if plain_yes "$(t "  Đã xem các mục trên? Gõ '$word' để lưu mốc (Enter để thôi):" "  Have you reviewed the items above? Type '$word' to save (Enter to stop):")" "$word"; then sec_baseline_save
+            else say_info "$(t 'Không lưu gì.' 'Nothing was saved.')"; fi ;;
+    esac
+    pause_return
+}
+
+# ---- Checks of the backup ----------------------------------------------------------
+# The actions of the page, with their events written as text.
+bk_in_words() (
+    declare -A title=()
+    ev_steps() { while [ $# -ge 5 ]; do title["$1"]="$(t "$2" "$3")"; shift 5; done; }
+    ev_step() {
+        case "$2" in
+            run) say "▶ ${title[$1]:-$1}" ;;
+            ok)  echo "  ✅ $(t 'đạt' 'passed')" ;;
+            *)   say_bad "${title[$1]:-$1}" ;;
+        esac
+    }
+    ev_progress() { printf '\r   %s / %s %s   ' "$2" "$3" "$4"; [ "$2" != "$3" ] || echo; }
+    ev_log() { printf '   %s\n' "$1"; }
+    ev_result() {
+        echo ""
+        case "$1" in succeeded) say_ok "$(t "$2" "$3")" ;; verify_failed) say_bad "$(t "$2" "$3")" ;; *) say_warn "$(t "$2" "$3")" ;; esac
+        [ -z "${4:-}" ] || echo "   $(t "$4" "$5")"
+    }
+    "$1"
+)
+
+bk_accept_menu() {
+    local word
+    if [ ! -f "${BACKUP_MOUNT}/.izz-suspect" ]; then
+        msg "$(t 'Không có thay đổi nào đang chờ bạn xem.' 'There are no changes waiting for your review.')" 8 62; return 0
+    fi
+    clear; banner "$(t 'THAY ĐỔI BẤT THƯỜNG' 'UNUSUAL CHANGES')"
+    # The same facts as on the page, from the same function.
+    bk_issues_json | python3 -I -c '
+import json, sys
+k = sys.argv[1]
+for i in json.load(sys.stdin):
+    if i["code"] == "BACKUP_SUSPECT":
+        print(i["why"][k] + "\n")
+        for e in i["evidence"]:
+            print("  - %s: %s" % (e["label"][k], e["value"]))
+' "$LANG_UI" 2>>"$LOG_FILE" || sed 's/^/  /' "${BACKUP_MOUNT}/.izz-suspect"
+    echo ""
+    echo "$(t 'Hãy mở vài ảnh cũ trong Immich xem còn đúng không, trước khi trả lời.' 'Before you answer, open a few old photos in Immich and check that they look right.')"
+    echo "$(t 'Không phải bạn làm thì đừng chấp nhận và đừng xoá gì: mọi bản cũ đang được giữ.' 'If it was not you, do not accept and do not delete anything: every old copy is being kept.')"
+    echo ""
+    word=$(t chinhtoi itwasme)
+    plain_yes "$(t "  Chính bạn đã đổi hoặc xoá ảnh? Gõ '$word' để chấp nhận (Enter để thôi):" "  Did you change or delete these photos yourself? Type '$word' to accept (Enter to stop):")" "$word" \
+        || { say_info "$(t 'Không chấp nhận. Mọi bản cũ vẫn được giữ.' 'Not accepted. Every old copy is still kept.')"; return 1; }
+    bk_engine_current || { say_bad "$(t 'Không cập nhật được tác vụ sao lưu' 'The backup job could not be upgraded')"; return 1; }
+    "$BK_SCRIPT" accept 7>&- 9>&-
+    if [ ! -f "${BACKUP_MOUNT}/.izz-suspect" ] && bk_disk_ok; then
+        say_ok "$(t 'Đã chấp nhận. Lần sao lưu này là mốc mới. Bản cũ của ảnh vẫn còn trong versions/.' 'Accepted. This backup is the new reference. Old versions of the photos stay in versions/.')"
+    else say_bad "$(t 'CHƯA chấp nhận được. Có thể đang có việc khác chạy, hãy thử lại sau.' 'NOT accepted. Another operation may be running, try again later.')"; return 1; fi
+}
+
+bk_offline_menu() {
+    local uuid mine start rc i
+    local -a items=()
+    if [ -f "${BACKUP_MOUNT}/.izz-suspect" ]; then
+        msg "$(t 'Đang có thay đổi bất thường, nên không chép: bản rút khỏi máy là đường lui cuối cùng. Hãy xem mục 3 trước và rút ổ thứ ba ra.' \
+                 'There are unusual changes, so nothing is copied: the offline copy is your last resort. Review item 3 first and unplug the third disk.')" 10 74; return 1
+    fi
+    if [ "$(bk_kv .izz-integrity result)" = damaged ]; then
+        msg "$(t "Ổ sao lưu có tệp hỏng, nên không chép. Danh sách:\n$BACKUP_MOUNT/catalog/problems.txt" "The backup check found damaged files, so nothing is copied. List:\n$BACKUP_MOUNT/catalog/problems.txt")" 10 74; return 1
+    fi
+    mine=$(state_get BACKUP_UUID)
+    backup_candidates
+    for ((i = 0; i < ${#BK_ITEMS[@]}; i += 2)); do [ "${BK_ITEMS[i]}" = "$mine" ] || items+=("${BK_ITEMS[i]}" "${BK_ITEMS[i+1]}"); done
+    if [ "${#items[@]}" -eq 0 ]; then
+        msg "$(t 'Chưa thấy ổ thứ ba nào dùng được.\n\nCắm một ổ đã định dạng ext4, xfs hoặc btrfs. Ổ mã hoá thì mở khoá trước. Công cụ không định dạng ổ.' \
+                 'No usable third disk was found.\n\nConnect a disk formatted as ext4, xfs or btrfs. Unlock an encrypted disk first. The tool never formats a disk.')" 12 74; return 1
+    fi
+    uuid=$(whiptail --backtitle "$BACKTITLE" --title "$(t 'BẢN RÚT KHỎI MÁY' 'OFFLINE COPY')" \
+        --menu "$(t "Lần chép gần nhất: $(bk_day "$(bk_num .izz-offline-status time)")\nChọn ổ thứ ba. Công cụ chỉ thêm một thư mục, không định dạng, không xoá." \
+                    "Last copy: $(bk_day "$(bk_num .izz-offline-status time)")\nChoose the third disk. The tool only adds a folder; it formats and deletes nothing.")" 17 78 6 "${items[@]}" 3>&1 1>&2 2>&3) || return
+    ask "$(t "Chép bản sao lưu sang ổ này?\n$uuid\n\nLần đầu có thể mất vài giờ. Đừng rút ổ khi chưa xong." \
+             "Copy the backup to this disk?\n$uuid\n\nThe first copy can take hours. Do not unplug the disk until it is done.")" 12 74 || return
+    clear; banner "$(t 'BẢN RÚT KHỎI MÁY' 'OFFLINE COPY')"
+    bk_engine_current || { say_bad "$(t 'Không cập nhật được tác vụ sao lưu' 'The backup job could not be upgraded')"; return 1; }
+    start=$(date +%s)
+    run_apart "$BK_SCRIPT" offline "$uuid" 7>&- 9>&-; rc=$?
+    echo ""
+    if [ "$rc" -eq 0 ] && [ "$(bk_kv .izz-offline-status uuid)" = "$uuid" ] && [ "$(bk_num .izz-offline-status time)" -ge "$start" ]; then
+        say_ok "$(t 'Đã chép xong và kiểm lại.' 'Copied and verified.')"
+        if [ -n "$(findmnt -no TARGET -S "UUID=$uuid" 2>/dev/null)" ]; then say_warn "$(t 'Ổ vẫn đang được gắn. Hãy ngắt ổ (Eject) rồi mới rút ổ và cất nơi khác.' 'The disk is still mounted. Eject it before you unplug the disk, then store it somewhere else.')"
+        else say_info "$(t 'Giờ hãy rút ổ và cất ở nơi khác.' 'Now unplug the disk and store it somewhere else.')"; fi
+        return 0
+    fi
+    if [ "$rc" -eq 75 ]; then say_warn "$(t 'Đang có việc khác chạy. Hãy thử lại sau.' 'Another operation is running. Try again later.')"
+    else say_bad "$(t 'CHƯA chép xong. Lý do ở dòng trên. Bản sao lưu chính không bị động tới.' 'The copy was NOT completed. The reason is shown above. The main backup was not touched.')"; fi
+    return 1
+}
+
+module_backup_care() {
+    need_parts bk_issues_json api_run_backup_verify bk_engine_current || return 1
+    if [ -z "$(state_get BACKUP_UUID)" ] || [ ! -x "$BK_SCRIPT" ]; then
+        msg "$(t 'Chưa thiết lập sao lưu.' 'Backup is not set up.')" 8 60; return 1
+    fi
+    if ! bk_disk_ok; then
+        msg "$(t 'Ổ sao lưu chưa được gắn, nên chưa kiểm tra được.\n\nKiểm tra dây và nguồn của ổ, cắm lại rồi thử lại.' \
+                 'The backup disk is not mounted, so it cannot be checked.\n\nCheck its cable and power, reconnect it, then try again.')" 11 74; return 1
+    fi
+    local c wait=""
+    [ -f "${BACKUP_MOUNT}/.izz-suspect" ] && wait="  ⚠️  $(t 'đang chờ bạn' 'waiting for you')"
+    c=$(whiptail --backtitle "$BACKTITLE" --title "$(t 'KIỂM TRA BẢN SAO LƯU' 'CHECK THE BACKUP')" \
+        --menu "$(t "Đọc lại toàn bộ gần nhất: $(bk_day "$(bk_num .izz-integrity full_at)")\nKhôi phục thử đạt gần nhất: $(bk_day "$(bk_num .izz-restoretest last_ok)")" \
+                    "Last full check: $(bk_day "$(bk_num .izz-integrity full_at)")\nLast successful restore test: $(bk_day "$(bk_num .izz-restoretest last_ok)")")" 15 78 4 \
+        "1" "🔍 $(t 'Đọc lại và kiểm tra mọi tệp' 'Read and check every file')" \
+        "2" "🧪 $(t 'Khôi phục thử vào database tạm' 'Test a restore in a temporary database')" \
+        "3" "✋ $(t 'Xem và chấp nhận thay đổi bất thường' 'Review and accept unusual changes')$wait" \
+        "4" "🔌 $(t 'Chép bản rút khỏi máy (ổ thứ ba)' 'Make an offline copy (third disk)')" 3>&1 1>&2 2>&3) || return
+    case "$c" in
+        1) ask "$(t 'Đọc lại mọi tệp trên ổ sao lưu và so mã băm.\n\nNhiều ảnh thì mất vài giờ. Immich vẫn dùng được. Tệp hỏng chỉ được thay khi ảnh gốc đã chứng minh là đúng.\n\nBắt đầu?' \
+                    'Read every file on the backup disk and compare hashes.\n\nWith many photos this takes hours. Immich stays usable. A damaged file is replaced only when the original is proven correct.\n\nStart?')" 14 74 || return
+           clear; banner "$(t 'KIỂM TRA MỌI TỆP' 'CHECK EVERY FILE')"; run_apart bk_in_words api_run_backup_verify; pause_return ;;
+        2) ask "$(t 'Nạp bản sao mới nhất vào một database tạm, đếm ảnh, đối chiếu với tệp ảnh, rồi xoá database tạm.\n\nCần chỗ trống tạm thời. Ảnh và database đang dùng không bị động tới.\n\nBắt đầu?' \
+                    'Load the newest backup into a temporary database, count the photos, compare them with the photo files, then delete that database.\n\nIt needs free space for a while. Your photos and the live database are not touched.\n\nStart?')" 15 74 || return
+           clear; banner "$(t 'KHÔI PHỤC THỬ' 'RESTORE TEST')"; run_apart bk_in_words api_run_backup_restoretest; pause_return ;;
+        3) bk_accept_menu; pause_return ;;
+        4) bk_offline_menu; pause_return ;;
+    esac
+}
+
+# The simple menu keeps these behind one entry.
+module_more() {
+    local c
+    c=$(whiptail --backtitle "$BACKTITLE" --title "$(t 'TRANG ĐIỀU KHIỂN & THEO DÕI' 'CONTROL PAGE & MONITORING')" \
+        --menu "$(t 'Chọn một việc:' 'Choose an item:')" 13 78 4 \
+        "1" "🖥  $(t 'Trang điều khiển trên trình duyệt' 'Control page in the browser')" \
+        "2" "📱 $(t 'Cảnh báo ra điện thoại' 'Phone alerts')" \
+        "3" "🔎 $(t 'Kiểm tra dấu hiệu bất thường' 'Check for unusual signs')" \
+        "4" "⬆️  $(t 'Cập nhật công cụ izz-immich' 'Update the izz-immich tool')" 3>&1 1>&2 2>&3) || return
+    case "$c" in
+        1) module_web ;; 2) module_alerts ;; 3) module_signs ;; 4) need_parts module_tool_update && module_tool_update ;;
+    esac
+}
+
+# =============================================================================
 #  MENUS
 # =============================================================================
 build_dashboard() {
@@ -6556,7 +6889,8 @@ menu_simple() {
         else
             care=("7" "🚀 $(t 'Cài đặt lần đầu' 'Initial setup')")
         fi
-        menu_fit 30 86 $((7 + ${#extra[@]} / 2))
+        [ "$IMMICH_INSTALLED" = true ] && care+=("8" "🩺 $(t 'Kiểm tra bản sao lưu' 'Check the backup')")
+        menu_fit 32 86 $((6 + (${#care[@]} + ${#extra[@]}) / 2))
         c=$(whiptail --backtitle "$BACKTITLE" --title "izz-immich v${VERSION}" \
             --menu "${MF_TEXT}\n" "$MF_H" "$MF_W" "$MF_N" \
             ${extra[@]+"${extra[@]}"} \
@@ -6565,6 +6899,7 @@ menu_simple() {
             "3" "💾 $(t 'Sao lưu ngay' 'Back up now')" \
             "4" "🔍 $(t 'Kiểm tra tình trạng máy' 'Check machine health')" \
             "${care[@]}" \
+            "W" "🖥  $(t 'Trang điều khiển, cảnh báo, cập nhật công cụ' 'Control page, alerts, tool update')" \
             "9" "⚙️  $(t 'Chuyển sang chế độ nâng cao' 'Switch to advanced mode')" 3>&1 1>&2 2>&3) || { clear; exit 0; }
         case "$c" in
             R) run_locked resume_pending ;;
@@ -6588,6 +6923,8 @@ menu_simple() {
             5) run_locked module_repair ;;
             6) module_update ;;
             7) run_locked setup_wizard ;;
+            8) module_backup_care ;;
+            W) module_more ;;
             9) if ask "$(t 'Chế độ nâng cao có các chức năng có thể làm hỏng hệ thống nếu dùng sai
 (cài lại, đổi tường lửa, khôi phục dữ liệu).
 
@@ -6608,7 +6945,7 @@ menu_advanced() {
         local c pw; pw=$(state_get PENDING_WORKFLOW)
         local -a extra=()
         [ -n "$pw" ] && extra=("R" "▶️  $(t "Tiếp tục quy trình đang dở: $pw" "Resume pending workflow: $pw")")
-        menu_fit 34 88 16
+        menu_fit 36 88 20
         c=$(whiptail --backtitle "$BACKTITLE" --title "izz-immich v${VERSION} — $(t 'NÂNG CAO' 'ADVANCED')" \
             --menu "${MF_TEXT}\n" "$MF_H" "$MF_W" "$MF_N" \
             ${extra[@]+"${extra[@]}"} \
@@ -6622,23 +6959,30 @@ menu_advanced() {
             "6" "🌐 $(t 'Truy cập từ xa (Tailscale)' 'Remote access (Tailscale)')" \
             "7" "🛡  $(t 'Bảo mật mạng' 'Network security')" \
             "8" "⬆️  $(t 'Cập nhật Immich' 'Update Immich')" \
+            "" "── 🖥  $(t 'TRANG ĐIỀU KHIỂN & THEO DÕI' 'CONTROL PAGE & MONITORING') ──" \
+            "9" "🖥  $(t 'Trang điều khiển trên trình duyệt' 'Control page in the browser')" \
+            "10" "📱 $(t 'Cảnh báo ra điện thoại' 'Phone alerts')" \
+            "11" "🔎 $(t 'Kiểm tra dấu hiệu bất thường' 'Check for unusual signs')" \
+            "12" "⬆️  $(t 'Cập nhật công cụ izz-immich' 'Update the izz-immich tool')" \
             "" "── ⚙️  $(t 'CÀI ĐẶT & SỰ CỐ' 'SETUP & TROUBLE') ───────────" \
-            "9" "🚀 $(t 'Cài đặt lần đầu' 'Initial setup')" \
-            "10" "🔄 $(t 'Sửa lỗi' 'Repair')" \
-            "11" "📦 $(t 'Chuyển sang máy khác' 'Migrate to another machine')" \
-            "12" "🌏 Đổi ngôn ngữ / Change language" \
-            "13" "👶 $(t 'Về chế độ đơn giản' 'Back to simple mode')" 3>&1 1>&2 2>&3) || { clear; exit 0; }
+            "13" "🚀 $(t 'Cài đặt lần đầu' 'Initial setup')" \
+            "14" "🔄 $(t 'Sửa lỗi' 'Repair')" \
+            "15" "📦 $(t 'Chuyển sang máy khác' 'Migrate to another machine')" \
+            "16" "🌏 Đổi ngôn ngữ / Change language" \
+            "17" "👶 $(t 'Về chế độ đơn giản' 'Back to simple mode')" 3>&1 1>&2 2>&3) || { clear; exit 0; }
         case "$c" in
             R) run_locked resume_pending ;;
             1) module_import ;;        2) module_shortcuts ;;   3) module_diagnostics ;;
             4) module_backup ;;        5) module_cleanup ;;     6) module_remote ;;
             7) module_security ;;      8) module_update ;;
-            9) run_locked setup_wizard ;;
-            10) run_locked module_repair ;;
-            11) module_migrate ;;
-            12) if [ "$LANG_UI" = "vi" ]; then LANG_UI="en"; else LANG_UI="vi"; fi
+            9) module_web ;;           10) module_alerts ;;     11) module_signs ;;
+            12) need_parts module_tool_update && module_tool_update ;;
+            13) run_locked setup_wizard ;;
+            14) run_locked module_repair ;;
+            15) module_migrate ;;
+            16) if [ "$LANG_UI" = "vi" ]; then LANG_UI="en"; else LANG_UI="vi"; fi
                 state_set LANG_UI "$LANG_UI" ;;
-            13) state_set UI_MODE simple; UI_MODE=simple; return ;;
+            17) state_set UI_MODE simple; UI_MODE=simple; return ;;
             *) : ;;
         esac
     done
