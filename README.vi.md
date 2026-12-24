@@ -1,242 +1,224 @@
 ﻿# izz-immich
 
-**Trung tâm Điều khiển Máy chủ Immich — v3.4.1**
+**Công cụ quản lý máy chủ ảnh Immich tại nhà, v4.0.0**
 
 [English](README.md) | [Tiếng Việt](README.vi.md)  
 [Lịch sử thay đổi](CHANGELOG.md) | [Technical Specification](TECHNICAL-SPECIFICATION.md) | [Đặc tả kỹ thuật](TECHNICAL-SPECIFICATION.vi.md)
 
-`izz-immich` là công cụ quản trị tương tác viết bằng Bash để cài đặt, cập nhật, vận hành, bảo vệ, sao lưu, khôi phục, sửa lỗi và chuyển máy chủ Immich.
+`izz-immich` giúp bạn cài, sao lưu, cập nhật và sửa máy chủ ảnh Immich. Có hai cách dùng, chung một công cụ:
 
-Mục tiêu của công cụ là cung cấp giao diện Terminal dễ sử dụng nhưng vẫn giữ các bước kiểm tra an toàn quan trọng ở trạng thái minh bạch. Vì công cụ chạy với quyền root, thiết kế ưu tiên **xác minh, khả năng hoàn tác và dừng an toàn khi trạng thái không rõ ràng (fail-closed)** thay vì tự phỏng đoán.
+- **Trang điều khiển** mở bằng trình duyệt, cho việc hằng ngày.
+- **Menu trong terminal** (`sudo izz-immich`), cho mọi việc, kể cả khôi phục.
 
-> **Phiên bản tài liệu:** 3.4.1  
-> **Áp dụng cho:** izz-immich v3.4.1  
-> **Cập nhật:** 2026-12-23
+Công cụ chạy bằng quyền root và có thể làm mất dữ liệu nếu dùng sai. Hãy có bản sao lưu trước khi làm việc lớn.
 
-## Công cụ có thể làm gì?
+## Cần có
 
-### 1. Cài đặt Immich tự động
+- Ubuntu 24.04 LTS và quyền `sudo`.
+- Internet để tải Docker, Immich và các gói cần thiết.
+- Trang điều khiển cần Python 3.12 trở lên (Ubuntu 24.04 có sẵn) và trình duyệt có WebCrypto.
+- Nên có một ổ riêng để sao lưu.
 
-Trình cài đặt có thể cài Docker CE, tạo một hệ thống Immich mới, sinh mật khẩu database, cho phép chọn thư mục/cổng, cấu hình tăng tốc phần cứng, khởi động hệ thống và kiểm tra Immich có thực sự phản hồi hay không.
+Trên hệ khác vẫn dùng `apt`, công cụ chạy ở chế độ an toàn: không cài hay gỡ gói, không đụng driver.
 
-Cài mới sẽ không ghi đè một thư mục bất kỳ đã có dữ liệu. Nếu phát hiện cấu hình Immich hiện hữu, công cụ có thể tiếp quản hoặc chuyển sang cơ chế cài lại an toàn thay vì ghi đè mù quáng.
+## Cài đặt
 
-### 2. Tự nhận diện và cấu hình GPU
-
-Hỗ trợ:
-
-- **NVIDIA** — CUDA / NVENC
-- **Intel** — Quick Sync / OpenVINO
-- **AMD** — VAAPI
-- **CPU-only** khi không có GPU phù hợp
-
-Cấu hình tăng tốc được đặt trong Compose override do izz-immich quản lý, hạn chế sửa các tùy biến riêng của người dùng trong file Compose gốc. Sau khi thay đổi, cấu hình Compose đã resolve được kiểm tra lại.
-
-### 3. Smart Import từ ổ cứng ngoài
-
-Smart Import có thể phát hiện và mount nhiều loại nguồn dữ liệu:
-
-- APFS
-- NTFS
-- exFAT
-- ext4
-- btrfs
-- ổ Synology dạng RAID/LVM
-
-Nguồn import được mount chỉ đọc. Khi lớp thiết bị cho phép, izz-immich còn đánh dấu block device ở chế độ read-only để kernel từ chối ghi ngay cả khi filesystem muốn thực hiện recovery.
-
-Phiên import chỉ theo dõi và tháo những mount, MD array và LVM volume group mà chính nó đã tạo; các tài nguyên đã hoạt động từ trước cho workload khác không bị cố ý dừng.
-
-### 4. Immich CLI được xác minh bằng digest
-
-Import sử dụng container `immich-cli` được ghim bằng OCI digest bất biến. Nếu đúng image đã xác minh tồn tại trên máy, công cụ có thể dùng lại mà không phải pull lại từ Internet.
-
-Một image chỉ có tag quen thuộc không được xem là bằng chứng đủ tin cậy. Với máy air-gapped, cách phù hợp là cung cấp đúng manifest digest qua registry/mirror nội bộ hoặc image store có thể giữ identity của manifest.
-
-### 5. Sao lưu tự động
-
-Hệ thống backup lưu:
-
-- database dạng `pg_dumpall` nén,
-- thư viện ảnh/video,
-- `.env`, Compose gốc và các Compose override đang sử dụng,
-- manifest ghi trạng thái từng thành phần.
-
-Các bản backup database/config được tổ chức thành từng set theo thời gian. Thư viện media được đồng bộ tích lũy và không dùng `--delete`, vì vậy việc xóa file trên Immich không lập tức xóa luôn bản sao lưu.
-
-Lịch mặc định chạy lúc **03:17**, tránh khung giờ backup database nội bộ thường gặp của Immich quanh 02:00.
-
-### 6. Restore và Disaster Recovery
-
-Trước khi chạm vào database đang chạy, Restore kiểm tra tính hợp lệ của backup, định dạng dump, cấu hình, bind mount PostgreSQL, mountpoint mong đợi, dung lượng trống và filesystem đích thực tế.
-
-Hỗ trợ hai trường hợp:
-
-- **Restore tại chỗ** khi database hiện tại vẫn tồn tại.
-- **Disaster Recovery** khi đường dẫn database/library mới hoặc trống, ví dụ sau khi thay ổ dữ liệu hỏng.
-
-Khi restore tại chỗ, database cũ được giữ làm bản rollback. Nếu khôi phục thất bại, izz-immich cố gắng đưa hệ thống về trạng thái trước restore.
-
-### 7. Bảo mật truy cập qua Tailscale
-
-Security Hub có thể đưa Immich sang mô hình chỉ truy cập qua Tailscale:
-
-- chụp trạng thái UFW hiện tại,
-- chặn kết nối vào từ LAN/Internet,
-- ép Immich chỉ nghe trên loopback,
-- dùng Tailscale Serve để cung cấp HTTPS,
-- xác minh socket thật và endpoint HTTPS,
-- bật dead-man timer để tự hoàn tác nếu người dùng không xác nhận truy cập được.
-
-Công cụ cũng đồng bộ rule UFW/Docker khi Docker subnet thay đổi.
-
-**Lưu ý:** Các thiết bị ở bên trong cùng tailnet vẫn chịu chính sách của Tailscale. Nếu cần giới hạn theo thiết bị/dịch vụ trong tailnet, hãy dùng Tailscale ACL.
-
-### 8. Cập nhật Immich có kiểm soát
-
-Cả hai chế độ đều có mục **Cập nhật Immich** riêng. Update được tách khỏi Repair/Reinstall để một thao tác bảo trì không thể âm thầm biến thành nâng cấp database.
-
-Trước khi khởi động phiên bản Immich mới hơn, workflow sẽ:
-
-- xác định chính xác phiên bản đang chạy;
-- tìm bản stable mới nhất **trong đúng thế hệ Immich bạn đang dùng** (đang ở v3 thì vẫn ở v3);
-- từ chối Immich v4 trở lên, vì bản này chưa được thử với v4;
-- yêu cầu Immich đang ở trạng thái khỏe trước khi nâng cấp;
-- tạo một backup mới và bắt buộc `db=ok`, `library=ok`, `config=ok`;
-- xác minh backup set thuộc đúng phiên bản Immich hiện tại;
-- pull chính xác target release trước khi thay đổi `.env`;
-- ghi persistent recovery marker;
-- pin target version trước lần start đầu tiên có thể chạy database migration;
-- verify dịch vụ Immich và actual running version sau nâng cấp.
-
-Nếu target đã được start nhưng verification thất bại, izz-immich chủ động **không auto-downgrade**. Target vẫn được pin và recovery point trước nâng cấp được giữ để dùng với Repair hoặc Backup & Restore.
-
-**Rất nên dùng Immich từ v3.4.3:** bản này vá một lỗi nghiêm trọng cho phép chạy mã qua tệp tải lên. Bảng trạng thái sẽ cảnh báo nếu bạn đang chạy bản cũ hơn.
-
-### 9. Repair và Reinstall an toàn
-
-Repair kiểm tra Docker, container, Compose, GPU runtime và khả năng truy cập Immich trong khi giữ nguyên exact installed version.
-
-Repair không còn cho phép pull moving tag như `release` khi không thể chứng minh exact version đang cài. Công cụ sẽ pin/dùng lại đúng version hiện hữu hoặc dừng. Nếu một Update chưa được xác minh, Repair tiếp tục giữ Update target và không tự downgrade.
-
-Khi Reinstall, công cụ giữ `.env`, đường dẫn dữ liệu, cổng, Compose tùy biến và—khi xác định được—phiên bản Immich đang dùng. Nếu không xác định được version, Reinstall dừng lại thay vì mạo hiểm nâng cấp database một chiều.
-
-### 10. Chuyển sang máy chủ khác
-
-Migration ghi lại thông tin phần cứng/boot của máy cũ và chính sách restart của từng container.
-
-Trên máy mới, công cụ có thể kiểm tra lại UEFI/BIOS, đối chiếu EFI System Partition khi cần, cấu hình lại GPU nếu phần cứng thay đổi, khôi phục restart policy và xác minh Immich sau khi khởi động.
-
-### 11. Dashboard và Diagnostics
-
-Dashboard hiển thị:
-
-- Docker
-- trạng thái Immich
-- GPU
-- dung lượng các ổ chứa dữ liệu
-- tình trạng và tuổi của backup
-- Tailscale
-- trạng thái bảo mật mạng
-- các việc người dùng cần chú ý, bao gồm Update chưa được xác minh
-
-Diagnostics có thể kiểm tra toàn hệ thống và xuất báo cáo hỗ trợ kỹ thuật, đồng thời che thêm các mẫu secret/token phổ biến.
-
-### 12. Chống xung đột giữa các thao tác lớn
-
-Những thao tác có thể thay đổi database hoặc cấu hình dữ liệu dùng chung một operation lock. Ví dụ backup tự động sẽ không bắt đầu đúng lúc Restore hoặc Repair đang thay đổi hệ thống.
-
-State lâu dài được ghi dưới file lock bằng file tạm và atomic rename. Lỗi ghi file, hết dung lượng hoặc I/O lỗi không được phép cố ý thay một state tốt bằng state mới bị cắt dở.
-
-### 13. Ghim dependency quan trọng
-
-Các thành phần bên ngoài chạy ở mức quyền cao được ghim bằng commit hoặc digest bất biến, gồm:
-
-- commit `apfs-fuse`
-- OCI digest của `immich-cli`
-- digest image kiểm tra NVIDIA
-- commit `ufw-docker`
-
-Các pin chỉ thay đổi khi source izz-immich được cập nhật có chủ đích cho phiên bản mới.
-
-## Nền tảng hỗ trợ
-
-**Hỗ trợ thay đổi hệ thống đầy đủ:** Ubuntu 24.04 LTS.
-
-Trên các hệ khác vẫn có `apt`/`dpkg`, izz-immich chuyển sang **Safe Mode**: không cài/gỡ/sửa package, repository hoặc driver hệ thống. Các chức năng có đủ dependency sẵn vẫn có thể hoạt động.
-
-Các hệ không có `apt`/`dpkg` không được hỗ trợ trong phiên bản này.
-
-## Yêu cầu
-
-Để cài mới thông thường:
-
-- Ubuntu 24.04 LTS
-- quyền root (`sudo`)
-- kết nối Internet để tải Docker/Immich và package cần thiết
-- đủ dung lượng cho Immich và database
-- nên có ổ lưu trữ riêng cho backup
-
-Tailscale là tùy chọn và chỉ cần cho các workflow truy cập từ xa/bảo mật liên quan Tailscale.
-
-## Bắt đầu nhanh
-
-Sau khi clone hoặc tải repository:
+Tải bản phát hành, kiểm tệp, rồi cài trang điều khiển:
 
 ```bash
-chmod +x izz-immich.sh
-sudo ./izz-immich.sh
-```
-
-Hoặc tải từ GitHub và kiểm tra tệp trước khi chạy:
-
-```bash
-curl -fsSLO https://raw.githubusercontent.com/dhd-voz/izz-immich/main/izz-immich.sh
-curl -fsSLO https://raw.githubusercontent.com/dhd-voz/izz-immich/main/SHA256SUMS
+curl -fsSLO https://github.com/dhd-voz/izz-immich/releases/download/v4.0.0/izz-immich.sh
+curl -fsSLO https://github.com/dhd-voz/izz-immich/releases/download/v4.0.0/SHA256SUMS
 sha256sum --ignore-missing -c SHA256SUMS
-sudo bash izz-immich.sh
+sudo bash izz-immich.sh web install
 ```
 
-Dòng thứ ba phải in ra `izz-immich.sh: OK`. Bước này phát hiện tệp tải về bị hỏng hoặc thiếu; nó không bảo vệ được bạn nếu chính kho mã bị chiếm.
+Dòng thứ ba phải in `izz-immich.sh: OK`. Bước này phát hiện tệp tải hỏng hay thiếu. Nó không cứu được bạn nếu chính kho mã bị chiếm.
 
-Nên đọc script trước khi chạy với quyền root.
+Lệnh cuối sẽ lần lượt:
 
-## Giao diện Simple và Advanced
+1. Hỏi ngôn ngữ và yêu cầu đồng ý điều khoản.
+2. Kiểm tra máy có dấu hiệu bất thường không. Thường bạn sẽ được hỏi xem lại, gõ `cai` để cài tiếp (xem mục "Kiểm tra dấu hiệu bất thường").
+3. Chép công cụ vào `/usr/local/bin/izz-immich` và bật trang. Từ đây bạn gõ `sudo izz-immich`.
+4. Hỏi mã PIN 6 số.
+5. In mã ghép thiết bị và dòng lệnh `ssh` để mở trang.
 
-Công cụ có hai mức menu:
+Chỉ muốn dùng menu thì chạy `sudo bash izz-immich.sh`.
 
-- **Simple mode** cho các công việc thường dùng.
-- **Advanced mode** cho backup/restore, cập nhật Immich có kiểm soát, thay đổi bảo mật mạng, repair, migration và các thao tác có thể ảnh hưởng đáng kể tới máy chủ.
+Lưu ý: tệp `izz-immich.sh` ở gốc kho mã là mã nguồn, không cài được trang điều khiển. Hãy dùng tệp trong bản phát hành, hoặc tự dựng bằng `build/build.sh` rồi chạy `dist/izz-immich.sh`.
 
-Giao diện hỗ trợ đầy đủ tiếng Việt và tiếng Anh.
+## Mở trang từ Windows hoặc macOS
 
-## Lưu ý an toàn quan trọng
+Trang chỉ nghe trong chính máy chủ (`127.0.0.1:8686`), không mở ra mạng. Muốn vào từ máy tính khác, bạn đi qua SSH.
 
-- izz-immich chạy bằng **root**.
-- Công cụ có thể thay đổi firewall, package, driver, Docker, mount, thư mục dữ liệu và schema database Immich trong một Update được người dùng chủ động xác nhận.
-- Backup/restore **không phải point-in-time snapshot tuyệt đối**. Database được dump trước rồi mới đồng bộ thư viện media, vì vậy upload/xóa file đồng thời có thể tạo ra một khoảng không nhất quán nhỏ.
-- Disaster Recovery chủ động từ chối cấu hình mà ownership PostgreSQL không thể được xác định an toàn, ví dụ explicit non-root user không được hỗ trợ hoặc Docker rootless/user namespace.
-- Hoàn tác bảo mật mạng cần snapshot hợp lệ. Công cụ không tự tạo ra một “trạng thái gốc” khi không thể chứng minh trạng thái đó.
-- Update Immich bắt buộc tạo một backup mới và đầy đủ trước khi nâng cấp. Sau khi target version đã start, database migration có thể làm downgrade không an toàn; vì vậy izz-immich không tự downgrade.
-- **Chưa hỗ trợ Immich v4.** Immich không vá ngược cho v3, nên hỗ trợ v4 là việc ưu tiên kế tiếp.
-- **Khôi phục không chạy trong phiên SSH thường.** Hãy mở công cụ trong `tmux`, để rớt mạng không làm database bị nạp dở.
-- Hãy sao lưu dữ liệu quan trọng trước các thao tác phá hủy.
+**Cách dễ nhất:** dán khối lệnh kết nối (Windows: PowerShell, macOS: Terminal). Khối này tạo khoá SSH riêng, cài công cụ lên máy chủ nếu chưa có, giữ đường nối và mở trang. Xem [client/README.vi.md](client/README.vi.md).
 
-Để xem kiến trúc, mô hình an toàn, giả định và failure behavior đầy đủ, đọc [TECHNICAL-SPECIFICATION.vi.md](TECHNICAL-SPECIFICATION.vi.md).
+**Cách tự gõ:** trên máy tính của bạn, chạy rồi để yên cửa sổ đó, sau đó mở `http://127.0.0.1:8686`:
 
-## Các đường dẫn runtime chính
+```bash
+ssh -N -L 127.0.0.1:8686:127.0.0.1:8686 ten-dang-nhap@IP-may-chu
+```
 
-| Mục đích | Đường dẫn mặc định |
+**Qua Tailscale** (mở được trên điện thoại): máy chủ cần đã đăng nhập Tailscale và bật HTTPS Certificates. Sau đó chạy trên máy chủ:
+
+```bash
+sudo izz-immich web tailscale
+```
+
+Trang sẽ ở `https://<tên-máy>.<tailnet>.ts.net:10443`. Bỏ đi bằng `sudo izz-immich web tailscale off`.
+
+## Ghép thiết bị và mã PIN
+
+Thiết bị mới phải ghép một lần. Lấy mã trên máy chủ rồi nhập vào trang:
+
+```bash
+sudo izz-immich web pair
+```
+
+- Mã dùng một lần, hết hạn sau 10 phút. Ai có mã này sẽ điều khiển được máy, đừng gửi cho ai.
+- Thiết bị đã ghép được nhớ 30 ngày tính từ lần vào gần nhất. Lâu hơn thì ghép lại.
+- Mỗi thiết bị gắn với đúng địa chỉ lúc ghép. Đổi cổng, đổi tên tailnet, hay chuyển giữa `127.0.0.1`, `localhost` và địa chỉ Tailscale đều phải ghép lại.
+- Trình duyệt phải có WebCrypto. Trình duyệt quá cũ sẽ bị từ chối.
+
+**Mã PIN** chỉ đặt được trong terminal, không đặt trên trang. Đặt lúc `web install`, đặt lại hoặc quên mã thì:
+
+```bash
+sudo izz-immich web pin-reset
+```
+
+Trang hỏi PIN khi cài Immich, cập nhật Immich, chọn ổ sao lưu, cập nhật công cụ và gỡ thiết bị khác. Sai 5 lần thì khoá 15 phút, lần sau khoá lâu gấp đôi. Ai cầm một thiết bị đã ghép và đang mở khoá vẫn xem được mọi thứ và làm được các việc nhẹ mà không cần PIN.
+
+## Tắt, bật, kiểm tra, gỡ
+
+```bash
+sudo izz-immich web status    # trang có chạy tốt không
+sudo izz-immich web off       # tắt trang, kể cả sau khi khởi động lại
+sudo izz-immich web on        # bật lại
+sudo izz-immich web remove    # gỡ trang, giữ ảnh, sao lưu và lịch sử
+```
+
+`web off` gỡ luôn địa chỉ Tailscale của trang, `web on` đặt lại. Sao lưu và cảnh báo vẫn chạy khi trang tắt.
+
+Cổng 8686 bận thì chọn cổng khác: `sudo izz-immich web install --port 8687`. Khi đó phải ghép lại thiết bị. Nếu đang mở qua Tailscale, chạy `web tailscale off` trước. Khối lệnh trong `client/` chỉ nối tới cổng 8686.
+
+## Nút sửa lỗi
+
+Trang nêu từng vấn đề, giải thích ngắn và, khi làm được an toàn, có nút xử lý: bật Docker, bật hoặc sửa Immich, dọn ổ (image cũ, nhật ký, bộ đệm apt), gắn lại ổ dữ liệu hay ổ sao lưu, bật lại lịch sao lưu, sao lưu ngay, kiểm tra bộ sao lưu, khôi phục thử, nối Tailscale. Trước khi làm, trang cho xem sẽ thay đổi gì. Làm xong công cụ đo lại, chưa đạt thì không báo thành công.
+
+Trang không khôi phục, không xoá, không định dạng ổ, không hạ phiên bản và không sửa tường lửa. Với những việc đó, trang chỉ đưa lệnh để bạn chạy trong terminal.
+
+Cài Immich lần đầu cũng làm được trên trang.
+
+## Cảnh báo ra điện thoại
+
+**Mặc định tắt.** Chỉ thiết lập được bằng lệnh, và cần đã cài trang điều khiển. Trên trang chưa xem hay bật được.
+
+Dùng [ntfy](https://ntfy.sh):
+
+```bash
+sudo python3 -I /opt/izz-immich/web/collector.py --setup-ntfy
+sudo python3 -I /opt/izz-immich/web/collector.py --test-alert
+```
+
+Lệnh đầu in ra tên chủ đề, bạn đăng ký chủ đề đó trong ứng dụng ntfy. Ai biết tên chủ đề đều đọc được tin, nên giữ kín. Có thể đưa địa chỉ máy chủ ntfy riêng sau `--setup-ntfy`.
+
+Dùng Telegram: chạy lệnh dưới, rồi dán token của bot, Enter, dán chat id, Enter.
+
+```bash
+sudo python3 -I /opt/izz-immich/web/collector.py --setup-telegram
+```
+
+Tạm im hoặc tắt:
+
+```bash
+sudo python3 -I /opt/izz-immich/web/collector.py --mute 8      # im 8 giờ, 0 để bỏ im
+sudo python3 -I /opt/izz-immich/web/collector.py --alerts-off
+```
+
+Tin nhắn là câu cố định kèm mã lỗi, không có tên máy, địa chỉ hay đường dẫn. Một lỗi phải thấy 3 lần đo liên tiếp mới báo, còn lỗi thì nhắc lại mỗi ngày, hết thì báo đã ổn. Máy chủ tắt hẳn thì không có gì gửi tin cho bạn.
+
+## Sao lưu
+
+Thiết lập trong trang (mục Sao lưu) hoặc trong menu. Ổ sao lưu phải đã định dạng ext4, xfs hoặc btrfs. Lịch chạy mỗi đêm lúc 03:17.
+
+Mỗi lần sao lưu gồm database, ảnh và video, cấu hình.
+
+- **Giữ bản cũ:** ảnh đã xoá trong Immich vẫn còn trên ổ sao lưu. Tệp bị thay đổi thì bản cũ được chuyển vào `versions/` trước khi chép bản mới. Ảnh gốc cũ không bao giờ tự xoá. Bộ database cũ hơn 14 ngày được dọn, nhưng luôn giữ 3 bộ tốt mới nhất.
+- **Thay đổi bất thường:** hơn 20 ảnh gốc bị sửa hay biến mất, số ảnh hoặc người dùng tụt mạnh, thì công cụ giữ mọi thứ, không xoá gì và báo cho bạn. Nếu chính bạn làm: `sudo /usr/local/bin/izz-immich-backup.sh accept`. Nếu không phải, đừng chạy lệnh đó và đừng xoá gì.
+- **Kiểm mã băm:** mỗi đêm đọc lại một phần ổ sao lưu (khoảng 20 phút). Đọc toàn bộ thì bấm "Kiểm tra" trên trang.
+- **Khôi phục thử:** mỗi tháng nạp bản database mới nhất vào một database tạm, không nối mạng, rồi đếm ảnh, người dùng và tìm tệp ảnh. Thiếu chỗ thì bỏ qua và báo.
+- **Bản rút khỏi máy:** cắm ổ thứ ba, chạy lệnh dưới để xem UUID, rồi chạy lại kèm UUID. Chép xong thì rút ra, cất nơi khác. Công cụ không định dạng ổ. Quá 35 ngày chưa chép sẽ được nhắc.
+
+```bash
+sudo /usr/local/bin/izz-immich-backup.sh offline
+sudo /usr/local/bin/izz-immich-backup.sh offline <UUID>
+```
+
+**Ổ sao lưu chứa mật khẩu database, vị trí GPS trong ảnh và dữ liệu khuôn mặt.** Công cụ không mã hoá ổ. Ai cầm ổ là đọc được. Muốn mã hoá, dùng LUKS (ví dụ bằng ứng dụng Disks) và mở khoá trước khi dùng.
+
+Sao lưu không phải ảnh chụp tại một thời điểm: database được lưu trước, ảnh chép sau.
+
+## Khôi phục
+
+Chỉ làm trong terminal, và không chạy trong phiên SSH thường. Mở `tmux` trước để rớt mạng không làm database bị nạp dở:
+
+```bash
+tmux new -s izz
+sudo izz-immich
+```
+
+Vào chế độ nâng cao, "Sao lưu & khôi phục", "Khôi phục từ một bộ sao lưu". Database cũ được giữ lại để quay về nếu khôi phục lỗi.
+
+## Cập nhật
+
+**Immich:** bấm trên trang (cần PIN) hoặc chọn trong menu. Công cụ sao lưu mới và đầy đủ trước, rồi mới nâng, rồi kiểm lại. Nếu bản mới đã chạy mà kiểm không đạt, công cụ không tự hạ phiên bản; hãy dùng Sửa lỗi. Nên dùng Immich từ v3.4.3, bản vá một lỗi cho phép chạy mã qua tệp tải lên.
+
+**izz-immich:** tự cập nhật đang **tắt** vì bản này chưa có khoá kiểm chữ ký. Muốn lên bản mới, tải như mục "Cài đặt" rồi chạy `sudo bash izz-immich.sh web install`. Xem [docs/SIGNING.md](docs/SIGNING.md).
+
+**Đang dùng v3.x:** sau khi lên v4, mở `sudo izz-immich` một lần để tác vụ sao lưu được thay bằng bản mới.
+
+## Immich v4: chỉ thử nghiệm
+
+Mặc định **tắt**, và không bật được từ trang điều khiển. Bật cho đúng một lần chạy menu:
+
+```bash
+sudo IZZ_ENABLE_V4=1 izz-immich
+```
+
+Cần đang chạy Immich v3.4.3 trở lên. Công cụ sao lưu, khôi phục thử đúng bản đó, rồi mới nâng. **Lên v4 rồi không quay lại v3 được**, trừ khi khôi phục bản sao lưu. Ứng dụng Immich trên điện thoại phải từ v3 trở lên. Chuyển database sang PostgreSQL 19 là bước riêng, không bắt buộc. Đừng thử trên thư viện ảnh duy nhất của bạn.
+
+## Kiểm tra dấu hiệu bất thường
+
+Công cụ xem một số thứ hay bị lợi dụng: tài khoản lạ có quyền root, `ld.so.preload`, chương trình chạy từ thư mục tạm, Docker API mở, container đặc quyền lạ. Nó cũng xem phần mềm có chờ vá không. Công cụ chỉ đọc và báo, không xoá gì.
+
+**Không thấy gì không có nghĩa là máy sạch.** Kẻ đã chiếm quyền root có thể giấu được.
+
+Thấy dấu hiệu đáng ngờ thì công cụ từ chối cài trang điều khiển. Hiện chưa có lệnh lưu "mốc so sánh", nên trang vẫn báo "Chưa kiểm được đủ" và lúc cài bạn được hỏi xem lại.
+
+## Menu trong terminal
+
+`sudo izz-immich` có chế độ đơn giản và nâng cao, tiếng Việt và tiếng Anh. Ngoài những việc trên, menu còn: nhập ảnh từ ổ cứng ngoài (APFS, NTFS, exFAT, ext4, btrfs, ổ Synology; chỉ đọc), cấu hình GPU (NVIDIA, Intel, AMD), chỉ cho truy cập Immich qua Tailscale, sửa lỗi, chuyển sang máy khác, chẩn đoán.
+
+## Giới hạn đã biết
+
+- Một số phần mới được thử bằng bộ thử tự động và máy ảo, chưa thử trên máy thật. Hãy xem là bản mới và giữ sao lưu.
+- Chưa tự cập nhật được (chưa có khoá ký).
+- Cảnh báo chỉ thiết lập bằng lệnh. Trang chưa cho biết cảnh báo đang bật hay tắt.
+- Chưa lưu được mốc so sánh cho phần kiểm tra dấu hiệu bất thường.
+- Không khôi phục được từ trang điều khiển.
+- Mỗi lúc trang chỉ chạy một việc.
+- Immich v4 còn thử nghiệm.
+- "Hoàn tác" chế độ chỉ Tailscale trả `docker-compose.yml` về bản chụp trước đó, nên chỉnh sửa sau này sẽ mất.
+
+## Đường dẫn chính
+
+| Mục đích | Đường dẫn |
 |---|---|
-| Ứng dụng Immich | `/opt/immich-app` |
-| State của izz-immich | `/var/lib/izz-immich` |
-| Log chính | `/var/log/izz-immich.log` |
-| Điểm mount backup | `/mnt/immich-backup` |
-| Điểm mount import | `/mnt/izz-src-*` |
-| Trang chủ cục bộ | `/opt/izz-immich/home.html` |
+| Immich | `/opt/immich-app` |
+| Trạng thái của công cụ | `/var/lib/izz-immich` |
+| Nhật ký | `/var/log/izz-immich.log` |
+| Ổ sao lưu | `/mnt/immich-backup` |
+| Trang điều khiển | `/opt/izz-immich` |
 
 ## Giấy phép
 
-MIT License. Xem [LICENSE](LICENSE).
-
-Tác giả: **DHD@VOZ**
+MIT. Xem [LICENSE](LICENSE). Tác giả: **DHD@VOZ**
