@@ -715,6 +715,7 @@ trình duyệt -- đường hầm SSH hoặc tailscale serve --> izz-immich-web.
     --> /run/izz-immich/helper.sock --> izz-immich-helper.service (root, danh sách việc cố định)
     --> izz-immich-job@<id>.service (root): izz-immich api run <action> k=v...
 izz-immich-collector.service (root, mỗi 30 giây): izz-immich api status --> /run/izz-immich/status.json
+izz-immich-telegram.service (người dùng izz-tele): đọc status.json, lịch sử, job.json --> api.telegram.org
 ```
 
 - `izz-immich-web.socket` giữ cổng, nên trong lúc trang khởi động lại không chương trình nào chiếm được.
@@ -769,13 +770,20 @@ Mặc định tắt, chỉ cấu hình bằng lệnh, quyền root:
 
 ```bash
 python3 -I /opt/izz-immich/web/collector.py --setup-ntfy [URL]
-python3 -I /opt/izz-immich/web/collector.py --setup-telegram    # token bot rồi chat id, qua stdin
 python3 -I /opt/izz-immich/web/collector.py --test-alert
 python3 -I /opt/izz-immich/web/collector.py --mute GIỜ          # 0..720, 0 để bỏ im
 python3 -I /opt/izz-immich/web/collector.py --alerts-off
 ```
 
 Collector gửi sau 3 lần đo liên tiếp, lỗi kéo dài nhắc tối đa mỗi 24 giờ một lần, hết lỗi thì báo đã ổn. Tin chỉ gồm câu cố định và mã; mức `info` không gửi. `web off` vẫn giữ cảnh báo, `web remove` thì dừng.
+
+**Bot Telegram** (`izz-immich telegram ...`, `web/telegram_bot.py`, `izz-immich-telegram.service`). Collector chỉ gửi ntfy; chỉ bot gửi Telegram, theo cùng luật cảnh báo.
+
+- Chỉ xem: không có lệnh thay đổi, unit không có socket Unix (không tới được `helper.sock`, `docker.sock`), người dùng riêng `izz-tele`, chỉ long polling ra ngoài, không webhook, không mở cổng. Trên chính máy chủ chỉ tới được DNS của systemd-resolved.
+- Token: `/var/lib/izz-immich/telegram-token` (root 0600), bot nhận bản sao qua `LoadCredential`. Không nằm trên dòng lệnh, nhật ký hay trang.
+- Ghép: mã 50 bit, dùng một lần, 10 phút, tối đa 10 người. Chỉ trả lời chat riêng của người đã ghép; nút bấm kiểm cả người bấm lẫn chat. Người lạ không nhận phản hồi. 20 câu hỏi mỗi phút mỗi người. Tin cũ hơn 2 phút bị bỏ.
+- Số đo cũ quá 180 giây là KHÔNG RÕ. Nội dung chỉ gồm câu có sẵn trong mã, số, phiên bản và địa chỉ tailnet của trang.
+- Mất mạng: thử lại giãn dần tới 5 phút, cảnh báo giữ trong hàng đợi 12 giờ. Có thể gửi trùng nếu mất mạng đúng lúc Telegram đã nhận. 401 và 409 hiện ở `telegram status` và thành vấn đề `TELEGRAM_FAILED`.
 
 ## 26. Kiểm tra an ninh
 

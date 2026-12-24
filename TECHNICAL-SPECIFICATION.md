@@ -713,6 +713,7 @@ browser -- SSH tunnel or tailscale serve --> izz-immich-web.service (user izz-we
     --> /run/izz-immich/helper.sock --> izz-immich-helper.service (root, fixed action list)
     --> izz-immich-job@<id>.service (root): izz-immich api run <action> k=v...
 izz-immich-collector.service (root, every 30 s): izz-immich api status --> /run/izz-immich/status.json
+izz-immich-telegram.service (user izz-tele): reads status.json, history, job.json --> api.telegram.org
 ```
 
 - `izz-immich-web.socket` holds the port, so no other program can take it while the page restarts.
@@ -767,13 +768,20 @@ Off by default and configured only by command, as root:
 
 ```bash
 python3 -I /opt/izz-immich/web/collector.py --setup-ntfy [URL]
-python3 -I /opt/izz-immich/web/collector.py --setup-telegram    # bot token, then chat id, on stdin
 python3 -I /opt/izz-immich/web/collector.py --test-alert
 python3 -I /opt/izz-immich/web/collector.py --mute HOURS        # 0..720, 0 unmutes
 python3 -I /opt/izz-immich/web/collector.py --alerts-off
 ```
 
 The collector sends after 3 consecutive measurements, repeats a lasting problem at most once per 24 hours and reports recovery. Messages contain fixed sentences and codes only; `info` findings are not sent. `web off` leaves alerts running, `web remove` stops them.
+
+**Telegram bot** (`izz-immich telegram ...`, `web/telegram_bot.py`, `izz-immich-telegram.service`). The collector sends to ntfy only; the bot alone sends to Telegram, with the same alert rules.
+
+- It only looks: no command changes anything, the unit has no Unix sockets (so neither `helper.sock` nor `docker.sock`), its own user `izz-tele`, outgoing long polling only, no webhook, no open port. On the server itself it reaches only the DNS of systemd-resolved.
+- Token: `/var/lib/izz-immich/telegram-token` (root 0600); the bot gets a copy through `LoadCredential`. It is never on a command line, in a log or on the page.
+- Pairing: a 50-bit code that works once, for 10 minutes; 10 people at most. Only the private chat of a paired person is answered; for buttons both the person and the chat are checked. Strangers get no reply. 20 questions a minute per person. Messages older than 2 minutes are dropped.
+- Measurements older than 180 seconds are UNKNOWN. Messages consist of sentences in the source, numbers, versions and the tailnet address of the page.
+- Offline: retries slow down to every 5 minutes, alerts wait in a queue for 12 hours. A message can arrive twice if the connection breaks just after Telegram took it. 401 and 409 are shown by `telegram status` and raise the issue `TELEGRAM_FAILED`.
 
 ## 26. Security check
 
