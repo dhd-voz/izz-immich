@@ -3,6 +3,10 @@
   # Paste the whole block into a normal PowerShell window (no administrator needed).
   $ErrorActionPreference = 'Stop'
   $PSNativeCommandUseErrorActionPreference = $false
+  # Vietnamese on a computer set to Vietnamese, else English. IZZ_LANG=vi or en decides.
+  $Lng = $env:IZZ_LANG; if (-not $Lng) { $Lng = (Get-UICulture).Name }
+  if ("$Lng" -like 'vi*') { $Lng = 'vi' } else { $Lng = 'en' }
+  function T($Vi, $En) { if ($Lng -eq 'vi') { $Vi } else { $En } }
   $Ver = '@@VERSION@@'
   $Sha = '@@SHA256@@'
   $Url = '@@URL@@'
@@ -11,12 +15,12 @@
   $Panel = 8686;  if ($env:IZZ_LOCAL_PANEL) { $Panel = [int]$env:IZZ_LOCAL_PANEL }
   $Photo = 2283;  if ($env:IZZ_LOCAL_PHOTO) { $Photo = [int]$env:IZZ_LOCAL_PHOTO }
 
-  if ($Sha -cnotmatch '^[0-9a-f]{64}$') { throw 'Tệp này chưa được dựng từ bản phát hành (thiếu mã SHA-256). Hãy lấy khối lệnh ở trang phát hành. / Unbuilt script.' }
-  if ($Ver -notmatch '^[0-9]+(\.[0-9]+)+$') { throw 'Phiên bản không hợp lệ / bad version' }
-  if ($Url -notmatch '^(https|file)://[^ '']+$') { throw 'Địa chỉ tải không hợp lệ / bad URL' }
+  if ($Sha -cnotmatch '^[0-9a-f]{64}$') { throw (T 'Tệp này chưa được dựng từ bản phát hành (thiếu mã SHA-256). Hãy lấy khối lệnh ở trang phát hành.' 'Unbuilt script: this is a template without version and SHA-256. Copy the block from the release page.') }
+  if ($Ver -notmatch '^[0-9]+(\.[0-9]+)+$') { throw (T 'Phiên bản không hợp lệ' 'Invalid version') }
+  if ($Url -notmatch '^(https|file)://[^ '']+$') { throw (T 'Địa chỉ tải không hợp lệ' 'Invalid download address') }
   foreach ($t in 'ssh','ssh-keygen') {
     if (-not (Get-Command $t -ErrorAction SilentlyContinue)) {
-      throw "Thiếu $t. Mở Settings > Optional features, thêm 'OpenSSH Client' rồi dán lại khối này."
+      throw (T "Thiếu $t. Mở Settings > Optional features, thêm 'OpenSSH Client' rồi dán lại khối này." "$t is missing. Open Settings > Optional features, add 'OpenSSH Client', then paste this block again.")
     }
   }
   if ($env:IZZ_SSH_DIR) { $dir = $env:IZZ_SSH_DIR; $cfgDir = $env:IZZ_SSH_DIR.Replace('\','/') }
@@ -34,16 +38,16 @@
     if ($txt -match '(?m)^\s*HostName (\S+)') { $oldH = $Matches[1] }
     if ($txt -match '(?m)^\s*User (\S+)')     { $oldU = $Matches[1] }
   }
-  $h = Read-Host "Địa chỉ IP máy chủ / server IP [$oldH]"; if (-not $h) { $h = $oldH }
-  $u = Read-Host "Tên đăng nhập Ubuntu / user name [$oldU]"; if (-not $u) { $u = $oldU }
-  if ($h -notmatch '^[A-Za-z0-9][A-Za-z0-9.:-]*$') { throw "Địa chỉ không hợp lệ / bad address: $h" }
-  if ($u -cnotmatch '^[a-z_][a-z0-9_-]*$')         { throw "Tên đăng nhập không hợp lệ / bad user name: $u" }
+  $h = Read-Host (T "Địa chỉ IP máy chủ [$oldH]" "IP address of the server [$oldH]"); if (-not $h) { $h = $oldH }
+  $u = Read-Host (T "Tên đăng nhập Ubuntu [$oldU]" "Ubuntu user name [$oldU]"); if (-not $u) { $u = $oldU }
+  if ($h -notmatch '^[A-Za-z0-9][A-Za-z0-9.:-]*$') { throw (T "Địa chỉ không hợp lệ: $h" "Invalid address: $h") }
+  if ($u -cnotmatch '^[a-z_][a-z0-9_-]*$')         { throw (T "Tên đăng nhập không hợp lệ: $u" "Invalid user name: $u") }
 
   # 2. A key only for this server
   if (-not (Test-Path -LiteralPath $key)) {
-    Write-Host 'Tạo khoá SSH cho máy chủ này. Bấm Enter 2 lần để bỏ qua mật khẩu khoá. Nếu đặt, Windows sẽ hỏi lại mỗi lần kết nối.'
+    Write-Host (T 'Tạo khoá SSH cho máy chủ này. Bấm Enter 2 lần để bỏ qua mật khẩu khoá. Nếu đặt, Windows sẽ hỏi lại mỗi lần kết nối.' 'Creating an SSH key for this server. Press Enter twice to go without a passphrase. If you set one, Windows asks for it at every connection.')
     ssh-keygen -q -t ed25519 -C izz-immich -f $key
-    if ($LASTEXITCODE -ne 0) { throw 'Không tạo được khoá / key not created' }
+    if ($LASTEXITCODE -ne 0) { throw (T 'Không tạo được khoá' 'Could not create the key') }
   }
 
   # 3. Private configuration files. ~/.ssh/config is never touched.
@@ -85,21 +89,21 @@
     ssh -n -F "$probe.conf" -o PreferredAuthentications=none -o BatchMode=yes -o LogLevel=QUIET izz-immich true
     Remove-Item -LiteralPath "$probe.conf" -Force
     if (-not (Test-Path -LiteralPath $probe) -or (Get-Item -LiteralPath $probe).Length -eq 0) {
-      throw "Không kết nối được tới $h cổng $SshPort. Kiểm tra IP, dây mạng, và OpenSSH trên máy chủ. / Cannot reach the server."
+      throw (T "Không kết nối được tới $h cổng $SshPort. Kiểm tra IP, dây mạng, và OpenSSH trên máy chủ." "Cannot reach $h on port $SshPort. Check the IP address, the network cable, and OpenSSH on the server.")
     }
     $fp = ((ssh-keygen -lf $probe | Select-Object -First 1) -split ' ')[1]
     Write-Host ''
-    Write-Host 'Trên MÀN HÌNH MÁY CHỦ, gõ lệnh này / On the server screen, run:'
+    Write-Host (T 'Trên MÀN HÌNH MÁY CHỦ, gõ lệnh này:' 'On the SCREEN OF THE SERVER, type this command:')
     Write-Host '    ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub'
     $match = $false
     foreach ($try in 1..3) {
-      $ans = "$(Read-Host 'Nhập 6 ký tự CUỐI của chuỗi SHA256 trên máy chủ / type its LAST 6 characters')".Trim()
+      $ans = "$(Read-Host (T 'Nhập 6 ký tự CUỐI của chuỗi SHA256 trên máy chủ' 'Type the LAST 6 characters of the SHA256 text shown there'))".Trim()
       if ($ans.Length -ge 6 -and $fp.EndsWith($ans, [StringComparison]::Ordinal)) { $match = $true; break }
-      Write-Host 'Chưa khớp / does not match.'
+      Write-Host (T 'Chưa khớp.' 'That does not match.')
     }
     if (-not $match) {
       Remove-Item -LiteralPath $probe -Force
-      throw "Dấu vân tay KHÔNG khớp (máy này nhận được: $fp). Có thể bạn đang nối nhầm máy. Chưa làm gì cả. / Fingerprint mismatch."
+      throw (T "Dấu vân tay KHÔNG khớp (máy này nhận được: $fp). Có thể bạn đang nối nhầm máy. Chưa làm gì cả." "Fingerprint mismatch (this computer received: $fp). You may be connecting to the wrong machine. Nothing was done.")
     }
     [IO.File]::AppendAllText($known, [IO.File]::ReadAllText($probe), $utf8)
     Remove-Item -LiteralPath $probe -Force
@@ -109,32 +113,33 @@
   $keyOnly = '-o','PasswordAuthentication=no','-o','KbdInteractiveAuthentication=no'
   ssh -n -F $conf $keyOnly izz-immich true
   if ($LASTEXITCODE -ne 0) {
-    Write-Host "Lần đầu dòng 'Permission denied' ở trên là bình thường. / Normal on the first run."
+    Write-Host (T "Lần đầu dòng 'Permission denied' ở trên là bình thường." "The first time, the line 'Permission denied' above is normal.")
     $pub = (Get-Content -LiteralPath "$key.pub" -TotalCount 1).Trim()
-    if ($pub -cnotmatch '^ssh-ed25519 [A-Za-z0-9+/=]+ izz-immich$') { throw 'Khoá công khai có định dạng lạ / unexpected public key' }
+    if ($pub -cnotmatch '^ssh-ed25519 [A-Za-z0-9+/=]+ izz-immich$') { throw (T 'Khoá công khai có định dạng lạ' 'The public key has an unexpected format') }
     # No double quotes in here: Windows PowerShell 5.1 damages them when calling programs.
     $add = "umask 077; mkdir -p ~/.ssh && touch ~/.ssh/authorized_keys && { grep -qxF '$pub' ~/.ssh/authorized_keys || { tail -c1 ~/.ssh/authorized_keys | read -r _ || echo >> ~/.ssh/authorized_keys; echo '$pub' >> ~/.ssh/authorized_keys; }; }"
-    Write-Host 'Gõ mật khẩu Ubuntu (màn hình không hiện ký tự) / Ubuntu password:'
+    Write-Host (T 'Gõ mật khẩu Ubuntu (màn hình không hiện ký tự):' 'Type your Ubuntu password (nothing is shown while you type):')
     ssh -F $conf -o PubkeyAuthentication=no izz-immich $add
-    if ($LASTEXITCODE -ne 0) { throw "Chưa đăng nhập được. Kiểm tra tên, mật khẩu. Nếu máy chủ VỪA CÀI LẠI và ssh báo HOST IDENTIFICATION HAS CHANGED, xoá tệp $known rồi chạy lại. / Login failed." }
+    if ($LASTEXITCODE -ne 0) { throw (T "Chưa đăng nhập được. Kiểm tra tên, mật khẩu. Nếu máy chủ VỪA CÀI LẠI và ssh báo HOST IDENTIFICATION HAS CHANGED, xoá tệp $known rồi chạy lại." "Login failed. Check the user name and password. If the server was JUST REINSTALLED and ssh says HOST IDENTIFICATION HAS CHANGED, delete the file $known and run this again.") }
     ssh -n -F $conf $keyOnly izz-immich true
-    if ($LASTEXITCODE -ne 0) { throw 'Đã chép khoá nhưng đăng nhập bằng khoá vẫn lỗi / key login still fails' }
+    if ($LASTEXITCODE -ne 0) { throw (T 'Đã chép khoá nhưng đăng nhập bằng khoá vẫn lỗi' 'The key was copied, but logging in with it still fails') }
   }
-  Write-Host 'OK: đăng nhập bằng khoá / key login works' -ForegroundColor Green
+  Write-Host (T 'OK: đăng nhập bằng khoá' 'OK: logged in with the key') -ForegroundColor Green
 
   # 6. Install on the server. Nothing is installed unless the SHA-256 matches.
   $remote = @'
 set -u
 say() { printf '%s\n' "$*"; }
+t() { if [ "${LNG:-en}" = vi ]; then printf '%s' "$1"; else printf '%s' "$2"; fi; }
 bin=${IZZ_BIN:-/usr/local/bin/izz-immich}
 panel() { curl -s -o /dev/null --max-time 3 http://127.0.0.1:8686/; }
 sha_of() { [ -f "$1" ] && sha256sum "$1" | cut -c1-64; }
 have=''
 [ -f "$bin" ] && have=$(sed -n 's/^VERSION="\([0-9.]*\)"$/\1/p' "$bin" | head -n 1)
 if [ "$(sha_of "$bin")" = "$WANT" ]; then
-  say "OK: izz-immich $VER đã có và đúng mã SHA-256 / already installed and verified"
+  say "$(t "OK: izz-immich $VER đã có và đúng mã SHA-256" "OK: izz-immich $VER is already installed and its SHA-256 is right")"
 elif [ -n "$have" ] && [ "$have" != "$VER" ] && [ "$(printf '%s\n%s\n' "$have" "$VER" | sort -V | tail -n 1)" = "$have" ]; then
-  say "Máy chủ đang có bản $have, mới hơn $VER. Giữ nguyên, không hạ cấp. / Newer version kept."
+  say "$(t "Máy chủ đang có bản $have, mới hơn $VER. Giữ nguyên, không hạ cấp." "The server has version $have, newer than $VER. It is kept; nothing is downgraded.")"
 else
   command -v curl >/dev/null 2>&1 || sudo apt-get install -y curl || exit 20
   d=$(mktemp -d) || exit 20
@@ -142,14 +147,14 @@ else
   curl -fsSL -o "$d/izz" "$URL" || exit 20
   got=$(sha_of "$d/izz")
   if [ "$got" != "$WANT" ]; then
-    say "SHA-256 KHÔNG khớp, không cài gì. / SHA-256 mismatch, nothing installed."
-    say "  cần / expected: $WANT"
-    say "  nhận / received: $got"
+    say "$(t "SHA-256 KHÔNG khớp, không cài gì." "SHA-256 mismatch, nothing was installed.")"
+    say "$(t "  cần: $WANT" "  expected: $WANT")"
+    say "$(t "  nhận: $got" "  received: $got")"
     exit 21
   fi
   sudo install -o root -g root -m 755 "$d/izz" "$bin" || exit 22
   [ "$(sha_of "$bin")" = "$WANT" ] || exit 22
-  say "OK: đã cài izz-immich $VER / installed"
+  say "$(t "OK: đã cài izz-immich $VER" "OK: izz-immich $VER is installed")"
 fi
 # The web page is installed again when it does not answer or the tool changed.
 cur=$(sha_of "$bin")
@@ -165,24 +170,24 @@ if ! panel || [ "$(cat "$mark" 2>/dev/null)" != "$cur" ]; then
 fi
 exit 0
 '@
-  $script = ("WANT='$Sha'`nVER='$Ver'`nURL='$Url'`n" + $remote + "`n").Replace("`r", '')
+  $script = ("WANT='$Sha'`nVER='$Ver'`nURL='$Url'`nLNG='$Lng'`n" + $remote + "`n").Replace("`r", '')
   $payload = [Convert]::ToBase64String($utf8.GetBytes($script))
   ssh -t -F $conf izz-immich ('f=$(mktemp) && echo ' + $payload + ' | base64 -d > $f && bash $f; r=$?; rm -f $f; exit $r')
   switch ($LASTEXITCODE) {
     0   { }
-    20  { throw 'Máy chủ không tải được công cụ. Kiểm tra Internet của máy chủ. CHƯA cài gì. / Download failed.' }
-    21  { throw 'Tệp tải về SAI mã SHA-256. CHƯA cài gì. Đừng chạy lại cho tới khi hỏi người hỗ trợ. / Checksum mismatch.' }
-    22  { throw 'Không cài được tệp vào máy chủ (sai mật khẩu sudo?). / Install failed.' }
-    23  { throw "Cài trang điều khiển thất bại, xem thông báo ở trên. Vẫn dùng được menu: ssh -t -F `"$conf`" izz-immich sudo izz-immich" }
-    24  { throw 'Trang điều khiển trên máy chủ không trả lời. / The web page on the server does not answer.' }
-    255 { throw 'Mất kết nối SSH. Dán lại khối này. / SSH connection lost.' }
-    default { throw "Bước cài trên máy chủ lỗi, mã $LASTEXITCODE / server step failed" }
+    20  { throw (T 'Máy chủ không tải được công cụ. Kiểm tra Internet của máy chủ. CHƯA cài gì.' 'The server could not download the tool. Check its internet connection. NOTHING was installed.') }
+    21  { throw (T 'Tệp tải về SAI mã SHA-256. CHƯA cài gì. Đừng chạy lại cho tới khi hỏi người hỗ trợ.' 'Checksum mismatch: the downloaded file is not the right one. NOTHING was installed. Ask for help before you run this again.') }
+    22  { throw (T 'Không cài được tệp vào máy chủ (sai mật khẩu sudo?).' 'Could not install the file on the server (wrong sudo password?).') }
+    23  { throw (T "Cài trang điều khiển thất bại, xem thông báo ở trên. Vẫn dùng được menu: ssh -t -F `"$conf`" izz-immich sudo izz-immich" "Installing the control page failed, see the message above. The menu still works: ssh -t -F `"$conf`" izz-immich sudo izz-immich") }
+    24  { throw (T 'Trang điều khiển trên máy chủ không trả lời.' 'The control page on the server does not answer.') }
+    255 { throw (T 'Mất kết nối SSH. Dán lại khối này.' 'SSH connection lost. Paste this block again.') }
+    default { throw (T "Bước cài trên máy chủ lỗi, mã $LASTEXITCODE" "The installation step on the server failed, code $LASTEXITCODE") }
   }
 
   # 7. Tunnel and browser. Reconnects by itself after a network drop.
   foreach ($port in $Panel, $Photo) {
     try { $l = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, $port); $l.Start(); $l.Stop() }
-    catch { throw "Cổng $port trên máy này đang bận. Đóng cửa sổ kết nối cũ rồi dán lại. / Local port busy." }
+    catch { throw (T "Cổng $port trên máy này đang bận. Đóng cửa sổ kết nối cũ rồi dán lại." "Port $port on this computer is in use. Close the old connection window and paste this again.") }
   }
   $page = "http://127.0.0.1:$Panel/"
   $answers = {
@@ -208,17 +213,17 @@ exit 0
         $delay = 2
         if (-not $opened) {
           $opened = $true
-          Write-Host "Đã kết nối / connected: $page   (Immich: http://127.0.0.1:$Photo/)" -ForegroundColor Green
-          Write-Host 'Giữ cửa sổ này mở. Ctrl+C để ngắt; việc trên máy chủ vẫn chạy. / Keep this window open.'
-          Write-Host "Nếu trang hỏi mã ghép mới / for a new pairing code: ssh -t -F `"$conf`" izz-immich sudo izz-immich web pair"
+          Write-Host (T "Đã kết nối: $page   (Immich: http://127.0.0.1:$Photo/)" "You are connected: $page   (Immich: http://127.0.0.1:$Photo/)") -ForegroundColor Green
+          Write-Host (T 'Giữ cửa sổ này mở. Ctrl+C để ngắt; việc trên máy chủ vẫn chạy.' 'Keep this window open. Ctrl+C disconnects; work on the server goes on.')
+          Write-Host (T "Nếu trang hỏi mã ghép mới: ssh -t -F `"$conf`" izz-immich sudo izz-immich web pair" "If the page asks for a new pairing code: ssh -t -F `"$conf`" izz-immich sudo izz-immich web pair")
           if ($env:IZZ_BROWSER) { & $env:IZZ_BROWSER $page } else { Start-Process $page }
-        } else { Write-Host 'Đã kết nối lại / reconnected' -ForegroundColor Green }
+        } else { Write-Host (T 'Đã kết nối lại' 'The connection is back (reconnected)') -ForegroundColor Green }
         while (-not $p.HasExited) { Start-Sleep -Seconds 1 }
       } else {
-        if (-not $opened) { throw 'Không mở được đường hầm tới trang điều khiển / tunnel failed' }
+        if (-not $opened) { throw (T 'Không mở được đường hầm tới trang điều khiển' 'Could not open the tunnel to the control page') }
         if (-not $p.HasExited) { $p.Kill() }
       }
-      Write-Host "Mất kết nối. Thử lại sau $delay giây. / Connection lost, retrying."
+      Write-Host (T "Mất kết nối. Thử lại sau $delay giây." "Connection lost. Trying again in $delay seconds.")
       Start-Sleep -Seconds $delay
       $delay = [Math]::Min($delay * 2, 30)
     }

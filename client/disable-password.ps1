@@ -3,9 +3,13 @@
   # Needs: the connect block has worked once on this computer.
   $ErrorActionPreference = 'Stop'
   $PSNativeCommandUseErrorActionPreference = $false
+  # Vietnamese on a computer set to Vietnamese, else English. IZZ_LANG=vi or en decides.
+  $Lng = $env:IZZ_LANG; if (-not $Lng) { $Lng = (Get-UICulture).Name }
+  if ("$Lng" -like 'vi*') { $Lng = 'vi' } else { $Lng = 'en' }
+  function T($Vi, $En) { if ($Lng -eq 'vi') { $Vi } else { $En } }
   if ($env:IZZ_SSH_DIR) { $dir = $env:IZZ_SSH_DIR } else { $dir = Join-Path $HOME '.ssh' }
   $conf = Join-Path $dir 'izz-immich.conf'
-  if (-not (Test-Path -LiteralPath $conf)) { throw "Chưa có $conf. Chạy khối kết nối trước. / Run the connect block first." }
+  if (-not (Test-Path -LiteralPath $conf)) { throw (T "Chưa có $conf. Chạy khối kết nối trước." "$conf does not exist yet. Run the connect block first.") }
   $utf8 = New-Object System.Text.UTF8Encoding($false)
   $remote = @'
 set -u
@@ -15,6 +19,7 @@ drop=$R/etc/ssh/sshd_config.d/10-izz-immich.conf
 roll=$R/usr/local/sbin/izz-ssh-rollback.sh
 units=$R/etc/systemd/system
 say() { printf '%s\n' "$*"; }
+t() { if [ "${LNG:-en}" = vi ]; then printf '%s' "$1"; else printf '%s' "$2"; fi; }
 off() { t=$(sshd -T) || return 2; printf '%s\n' "$t" | grep -qx 'passwordauthentication no' && printf '%s\n' "$t" | grep -qx 'kbdinteractiveauthentication no'; }
 disarm() {
   systemctl stop izz-ssh-rollback.timer
@@ -29,7 +34,7 @@ case ${1:-} in
 apply)
   min=${2:-10}
   off; rc=$?
-  [ "$rc" -eq 2 ] && { say "Không đọc được cấu hình SSH, không đổi gì. / Cannot read sshd settings."; exit 11; }
+  [ "$rc" -eq 2 ] && { say "$(t "Không đọc được cấu hình SSH, không đổi gì." "Could not read the SSH settings, nothing was changed.")"; exit 11; }
   [ "$rc" -eq 0 ] && exit 10
   # The rollback is armed BEFORE the change. The timer covers a lost session;
   # the enabled service covers a reboot, which would forget a running timer.
@@ -61,18 +66,18 @@ AccuracySec=1s
 X
   if ! { systemctl daemon-reload && systemctl enable izz-ssh-rollback.service && systemctl restart izz-ssh-rollback.timer \
          && systemctl is-active --quiet izz-ssh-rollback.timer && systemctl is-enabled --quiet izz-ssh-rollback.service; }; then
-    say "Không đặt được hẹn giờ quay lui, không đổi gì. / Could not arm the rollback."
+    say "$(t "Không đặt được hẹn giờ quay lui, không đổi gì." "Could not set the rollback timer, nothing was changed.")"
     disarm; exit 12
   fi
   # 10- sorts before 50-cloud-init.conf, and sshd keeps the FIRST value it reads.
   if ! printf '%s\n' 'PasswordAuthentication no' 'KbdInteractiveAuthentication no' 'PermitRootLogin prohibit-password' > "$drop" \
      || ! sshd -t || ! systemctl try-reload-or-restart ssh.service || ! off; then
-    say "Cấu hình mới không có tác dụng, đã trả lại như cũ. / Change had no effect, undone."
+    say "$(t "Cấu hình mới không có tác dụng, đã trả lại như cũ." "The new settings had no effect, so they were undone.")"
     undo; exit 13
   fi
   exit 0 ;;
 confirm)
-  if [ ! -f "$drop" ] || ! off; then say "Đã quay lui trước khi xác nhận. / Already rolled back."; exit 14; fi
+  if [ ! -f "$drop" ] || ! off; then say "$(t "Đã quay lui trước khi xác nhận." "It was already rolled back before the confirmation.")"; exit 14; fi
   disarm
   [ -f "$drop" ] && [ ! -e "$units/izz-ssh-rollback.timer" ] || exit 15
   exit 0 ;;
@@ -89,15 +94,15 @@ esac
   $min = 10; if ($env:IZZ_ROLLBACK_MIN) { $min = [int]$env:IZZ_ROLLBACK_MIN }
   $keyOnly = '-o','PasswordAuthentication=no','-o','KbdInteractiveAuthentication=no'
   ssh -n -F $conf $keyOnly izz-immich true
-  if ($LASTEXITCODE -ne 0) { throw 'Đăng nhập bằng khoá chưa chạy. Không đổi gì. / Key login does not work, nothing changed.' }
-  ssh -t -F $conf izz-immich (& $command '' "sudo bash `$f apply $min")
-  if ($LASTEXITCODE -eq 10) { Write-Host 'Đăng nhập bằng mật khẩu đã tắt từ trước. / Already off.'; return }
-  if ($LASTEXITCODE -ne 0) { throw "Không tắt được (mã $LASTEXITCODE). Nếu đã đổi, máy chủ tự trả lại sau $min phút. / Not applied." }
-  Write-Host 'Đang thử đăng nhập lại bằng khoá... / Testing a new key login...'
+  if ($LASTEXITCODE -ne 0) { throw (T 'Đăng nhập bằng khoá chưa chạy. Không đổi gì.' 'Logging in with the key does not work yet. Nothing was changed.') }
+  ssh -t -F $conf izz-immich (& $command "LNG='$Lng'`n" "sudo bash `$f apply $min")
+  if ($LASTEXITCODE -eq 10) { Write-Host (T 'Đăng nhập bằng mật khẩu đã tắt từ trước.' 'Password login was already off.'); return }
+  if ($LASTEXITCODE -ne 0) { throw (T "Không tắt được (mã $LASTEXITCODE). Nếu đã đổi, máy chủ tự trả lại sau $min phút." "Could not turn it off (code $LASTEXITCODE). If anything changed, the server undoes it within $min minutes.") }
+  Write-Host (T 'Đang thử đăng nhập lại bằng khoá...' 'Testing a new login with the key...')
   ssh -n -F $conf $keyOnly izz-immich true
-  if ($LASTEXITCODE -ne 0) { throw "Không đăng nhập lại được. Đừng làm gì: máy chủ tự bật lại mật khẩu sau $min phút. / Wait $min minutes." }
-  ssh -t -F $conf izz-immich (& $command '' 'sudo bash $f confirm')
-  if ($LASTEXITCODE -ne 0) { throw "Chưa xác nhận được. Máy chủ tự bật lại mật khẩu sau tối đa $min phút. / Not confirmed." }
-  Write-Host 'OK: đã tắt đăng nhập bằng mật khẩu. Giữ kỹ máy này; mất khoá thì phải dùng màn hình máy chủ.' -ForegroundColor Green
-  Write-Host 'Bật lại (trên máy chủ) / to undo: sudo rm /etc/ssh/sshd_config.d/10-izz-immich.conf && sudo systemctl reload ssh'
+  if ($LASTEXITCODE -ne 0) { throw (T "Không đăng nhập lại được. Đừng làm gì: máy chủ tự bật lại mật khẩu sau $min phút." "The new login failed. Do nothing: the server allows passwords again within $min minutes.") }
+  ssh -t -F $conf izz-immich (& $command "LNG='$Lng'`n" 'sudo bash $f confirm')
+  if ($LASTEXITCODE -ne 0) { throw (T "Chưa xác nhận được. Máy chủ tự bật lại mật khẩu sau tối đa $min phút." "Not confirmed. The server allows passwords again within $min minutes at most.") }
+  Write-Host (T 'OK: đã tắt đăng nhập bằng mật khẩu. Giữ kỹ máy này; mất khoá thì phải dùng màn hình máy chủ.' 'OK: password login is off. Keep this computer safe; without its key you need the screen of the server.') -ForegroundColor Green
+  Write-Host (T 'Bật lại (trên máy chủ): sudo rm /etc/ssh/sshd_config.d/10-izz-immich.conf && sudo systemctl reload ssh' 'To undo it (on the server): sudo rm /etc/ssh/sshd_config.d/10-izz-immich.conf && sudo systemctl reload ssh')
 }
