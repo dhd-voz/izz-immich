@@ -743,7 +743,7 @@ Lệnh: `web install [--port N]`, `pair`, `status`, `off`, `on`, `tailscale [off
 
 `web install` đòi đồng ý điều khoản trên terminal thật và chạy kiểm tra an ninh trước. Kết luận đáng ngờ hoặc không xác định được (kể cả quá 150 giây) thì từ chối cài; kết luận cần xem lại thì người vận hành phải gõ `cai` (`install` nếu dùng tiếng Anh). Mỗi bản được giải nén riêng; trang mới không đạt kiểm tra thì trả lại trang cũ.
 
-`web off` gỡ địa chỉ Tailscale trước, đo lại rằng trong Tailscale không còn gì dẫn tới cổng, rồi mới đóng socket và trang. `web on` đặt lại địa chỉ nếu trước đó có. Không đổi được cổng khi trang đang publish. Tailscale Funnel bị từ chối. Publish dùng cổng HTTPS 10443. `web remove` giữ ảnh, Immich, bản sao lưu, lịch sử và công cụ, và hỏi có xoá danh sách thiết bị đã ghép không.
+`web off` gỡ địa chỉ Tailscale trước, đo lại rằng trong Tailscale không còn gì dẫn tới cổng, rồi mới dừng trang. Socket của systemd vẫn giữ cổng và trả một trang báo tắt (mọi API trả 503). `web on` đặt lại địa chỉ nếu trước đó có. Không đổi được cổng khi trang đang publish. Tailscale Funnel bị từ chối. Publish dùng cổng HTTPS 10443. `web remove` giữ ảnh, Immich, bản sao lưu, lịch sử và công cụ, và hỏi có xoá danh sách thiết bị đã ghép không.
 
 ### 23.4 Ghép thiết bị, phiên, PIN
 

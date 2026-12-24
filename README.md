@@ -96,7 +96,7 @@ sudo izz-immich web on        # open it again
 sudo izz-immich web remove    # remove the page; photos, backups and history stay
 ```
 
-`web off` also withdraws the page's Tailscale address and `web on` publishes it again. Backups and alerts keep running while the page is off.
+`web off` also withdraws the page's Tailscale address and `web on` publishes it again. While the page is off, its port stays reserved and only shows a notice, so no other program can pose as the page. If that ever happened, every device must be paired again. The Telegram bot may only reach the internet and your current DNS server: after changing network or DNS, run `sudo izz-immich telegram on` again. Backups and alerts keep running while the page is off.
 
 If port 8686 is busy: `sudo izz-immich web install --port 8687`. Devices then have to be paired again. If the page is published through Tailscale, run `web tailscale off` first. The blocks in `client/` only connect to port 8686.
 
