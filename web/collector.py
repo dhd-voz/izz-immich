@@ -422,8 +422,8 @@ class Alerter:
         self.retry_at = 0
 
     def observe(self, present, unmeasured=()):
-        """present: {code: part}. unmeasured: parts (or "*") that could not be
-        checked, whose problems must not be reported as recovered."""
+        """present: {code: part}. unmeasured: parts, codes (or "*") that could not
+        be checked and must not be reported as recovered."""
         before = json.dumps(self.state, sort_keys=True)
         for code, part in present.items():
             s = self.state.setdefault(code, {"bad": 0, "good": 0, "sent_at": 0, "part": part})
@@ -433,7 +433,7 @@ class Alerter:
             s["bad"] = 0
             if not s["sent_at"]:
                 del self.state[code]
-            elif "*" in unmeasured or s["part"] in unmeasured:
+            elif "*" in unmeasured or s["part"] in unmeasured or code in unmeasured:
                 s["good"] = 0
             else:
                 s["good"] = min(s["good"] + 1, STREAK)
@@ -461,6 +461,33 @@ class Alerter:
             self.state[c]["sent_at"] = now
         for c in back:
             del self.state[c]
+
+
+# Read from the backup disk. While that disk is away, or while the schedule is
+# off, nobody looks at them, so their absence is not good news.
+ON_BACKUP_DISK = {"BACKUP_FAILED", "BACKUP_PARTIAL", "BACKUP_STALE", "BACKUP_DISK_LOW"}
+HIDDEN_BY = {"BACKUP_DISK_OFFLINE": ON_BACKUP_DISK | {"BACKUP_SUSPECT", "BACKUP_CORRUPT"},
+             "BACKUP_TIMER_OFF": ON_BACKUP_DISK | {"BACKUP_DISK_OFFLINE"},
+             "BACKUP_OFF": ON_BACKUP_DISK | {"BACKUP_DISK_OFFLINE", "BACKUP_SUSPECT", "BACKUP_CORRUPT"}}
+
+
+def not_measured(issues):
+    """Parts, and single codes, that this measurement says nothing about."""
+    out = set()
+    for i in issues:
+        code = i["code"].removesuffix("_UNKNOWN")
+        if code == i["code"]:
+            out |= HIDDEN_BY.get(code, set())
+        elif code == "BACKUP_OFFLINE_OLD":
+            out.add(code)
+        elif code == "BACKUP_CORRUPT":
+            # "Not checked lately" is about damage alone. It can last for weeks and
+            # must not hold back the news that the backup itself works again. Without
+            # evidence the disk was not read at all.
+            out |= {code} if i.get("evidence") else {code, "BACKUP_SUSPECT"}
+        else:
+            out.add(i["part"])
+    return out
 
 
 # ---- Loop ---------------------------------------------------------------------
@@ -494,16 +521,14 @@ class Collector:
             except (sqlite3.Error, OverflowError, ValueError) as e:
                 log(f"history skipped: {e}")
                 saved = False
-        present, unmeasured = {}, set()
+        present = {}
         for i in doc["issues"]:
-            if i["code"].endswith("_UNKNOWN"):
-                unmeasured.add(i["part"])
-            elif i["severity"] != "info":
+            if not i["code"].endswith("_UNKNOWN") and i["severity"] != "info":
                 code = i["code"] if i["code"] in SENTENCES else "OTHER_ISSUE"
                 present[code] = i["part"]
         if not saved:
             present["HISTORY_NOT_SAVED"] = "*collector"
-        self.alerts.observe(present, unmeasured)
+        self.alerts.observe(present, not_measured(doc["issues"]))
         return True
 
     def run(self):

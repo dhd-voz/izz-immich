@@ -282,6 +282,42 @@ class Alerts(Base):
             self.cycle(c, [issue("IMMICH_UNKNOWN", "info", "immich")])
         self.assertEqual(len(self.sent), 1)
 
+    def alerted(self, code, then, evidence=()):
+        """Is `code` reported as recovered while the issues `then` are present?"""
+        self.sent.clear()
+        c = self.make()
+        for _ in range(3):
+            self.cycle(c, [issue(code, part="backup")])
+        self.assertIn(code, self.sent[-1])
+        for _ in range(5):
+            self.cycle(c, [{**issue(i, sev, "backup"), "evidence": list(evidence)} for i, sev in then])
+        back = any("Đã ổn" in m and code in m.split("Đã ổn")[1] for m in self.sent)
+        if os.path.exists(self.state):
+            os.unlink(self.state)
+        return back
+
+    def test_old_backup_check_does_not_hold_back_other_recoveries(self):
+        self.enable()
+        old = [{"label": T("Last check"), "value": "2026-01-01"}]
+        stale = [("BACKUP_CORRUPT_UNKNOWN", "info")]
+        for code in ("BACKUP_FAILED", "BACKUP_PARTIAL", "BACKUP_STALE", "BACKUP_DISK_OFFLINE", "BACKUP_SUSPECT"):
+            self.assertTrue(self.alerted(code, stale, old), code)
+        self.assertFalse(self.alerted("BACKUP_CORRUPT", stale, old))
+        self.assertTrue(self.alerted("BACKUP_FAILED", [("BACKUP_OFFLINE_OLD_UNKNOWN", "info")]))
+
+    def test_backup_that_cannot_be_read_is_not_recovered(self):
+        self.enable()
+        away = [("BACKUP_DISK_OFFLINE", "warning"), ("BACKUP_CORRUPT_UNKNOWN", "info")]
+        for code in ("BACKUP_FAILED", "BACKUP_PARTIAL", "BACKUP_STALE", "BACKUP_DISK_LOW", "BACKUP_SUSPECT", "BACKUP_CORRUPT"):
+            self.assertFalse(self.alerted(code, away), code)
+        self.assertTrue(self.alerted("BACKUP_TIMER_OFF", away))
+        # The part that reads the backup disk failed as a whole: nothing was looked at.
+        self.assertFalse(self.alerted("BACKUP_SUSPECT", [("BACKUP_CORRUPT_UNKNOWN", "info")]))
+        # With the schedule off nobody asks how the last run went.
+        self.assertFalse(self.alerted("BACKUP_FAILED", [("BACKUP_TIMER_OFF", "warning")]))
+        # Any other unknown still covers its whole part.
+        self.assertFalse(self.alerted("BACKUP_STALE", [("BACKUP_FAILED_UNKNOWN", "info")]))
+
     def test_three_failed_measurements(self):
         self.enable()
         c = self.make()
