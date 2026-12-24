@@ -86,7 +86,7 @@ tree17() {
         -e "s#^STATE_DIR=.*#STATE_DIR=\"$TT/state\"#" -e "s#^LOG_FILE=.*#LOG_FILE=\"$TT/log\"#" \
         -e "s#^DEFAULT_APP_DIR=.*#DEFAULT_APP_DIR=\"$TT/app\"#" -e "s#^BACKUP_MOUNT=.*#BACKUP_MOUNT=\"$TT/bk\"#" \
         -e "s#^OP_LOCK=.*#OP_LOCK=\"$TT/op.lock\"#" "$R17/izz-immich.sh" > "$d/izz-immich.sh"
-    cp "$R17/lib/00-api.sh" "$d/lib/"
+    cp "$R17/lib/00-api.sh" "$d/lib/"; cp -rL "$R17/client" "$d/"
     sed -e "s#^WEB_ROOT=.*#WEB_ROOT=\"$TT/opt\"#" -e "s#^WEB_PORT_DEFAULT=.*#WEB_PORT_DEFAULT=$P17#" -e "s#^WEB_USER=.*#WEB_USER=\"$U17\"#" \
         -e "s#^WEB_RUN=.*#WEB_RUN=\"$TT/run\"#" -e "s#^WEB_DB_DIR=.*#WEB_DB_DIR=\"$TT/webdb\"#" -e "s#^WEB_JOBS_DIR=.*#WEB_JOBS_DIR=\"$TT/jobs\"#" \
         -e "s#^WEB_HISTORY_DIR=.*#WEB_HISTORY_DIR=\"$TT/history\"#" -e "s#^WEB_UNIT_DIR=.*#WEB_UNIT_DIR=\"$TT/units\"#" \
