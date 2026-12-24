@@ -1,0 +1,13 @@
+# Asks the tool what an action WOULD do. Started by the helper, %i is a random id.
+# It must see the machine exactly as the job will, so the same exceptions apply:
+# see izz-immich-job@.service.
+[Unit]
+Description=izz-immich: prepare a plan (%i)
+CollectMode=inactive-or-failed
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /opt/izz-immich/web/job_runner.py plan %i
+TimeoutStartSec=60
+Restart=no
+RestrictRealtime=yes
