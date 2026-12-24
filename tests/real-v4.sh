@@ -8,11 +8,12 @@ SCENARIO="${1:-upgrade}"; case "$SCENARIO" in upgrade|fresh|oldvchord) ;; *) ech
 HERE=$(cd "$(dirname "$0")" && pwd); SRC=$(realpath "$HERE/../izz-immich.sh"); APP=/opt/immich-app
 [ -e $APP ] && { echo "$APP exists: refusing"; exit 2; }
 W=$(mktemp -d); mkdir "$W/bin"; cp "$HERE/stubs/whiptail" "$W/bin/"
-# PostgreSQL 18+ keeps its cluster in a numbered folder. Until izz-immich.sh asks
-# pg_has_cluster itself, do it in this copy; afterwards this line changes nothing.
-sed -E '$d; s#\[ -f "(\$[A-Za-z_]+)/PG_VERSION" \]#pg_has_cluster "\1"#g; s#\[ ! -f "(\$[A-Za-z_]+)/PG_VERSION" \]#! pg_has_cluster "\1"#g' "$SRC" > "$W/lib.sh"
-echo "PG_VERSION checks replaced in the copy: $(diff <(sed '$d' "$SRC") "$W/lib.sh" | grep -c '^>')"
-cat "$HERE/../lib/00-api.sh" "$HERE/../lib/35-immich-v4.sh" >> "$W/lib.sh"
+# The calls from izz-immich.sh and lib/30-flows.sh into lib/35 live in a patch
+# until they are merged. This copy tests exactly that patch; afterwards nothing is applied.
+mkdir "$W/src"; cp -r "$HERE/../izz-immich.sh" "$HERE/../lib" "$HERE/../tests" "$W/src/"
+if grep -q '^pg_cluster_dir() {' "$W/src/izz-immich.sh"; then echo "wiring: already in the source"
+else (cd "$W/src" && patch -p1 --fuzz=0 < "$HERE/v4-wiring.patch") || { echo "v4-wiring.patch does not apply"; exit 2; }; fi
+sed '$d' "$W/src/izz-immich.sh" > "$W/lib.sh"; cat "$W"/src/lib/*.sh >> "$W/lib.sh"
 export WT_ANS="$W/ans" WT_LOG="$W/wt.log"; touch "$WT_ANS" "$WT_LOG"
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); echo "✔ ok   $1"; }
@@ -53,6 +54,8 @@ import() { # <how many new photos>
     grep -q "PARSED=$1" "$W/out" && ok "immich-cli reports $1 new" || bad "immich-cli result"
 }
 backup() { drive "" "" 'backup_run_now; echo RC=$?'; rc0 "backup: $1"; SET=$(ls -1d /mnt/immich-backup/sets/*/ | sort | tail -1); SET=${SET%/}; }
+tested() { grep -qx result=ok /mnt/immich-backup/.izz-restoretest && grep -qx "set=$(basename "$1")" /mnt/immich-backup/.izz-restoretest && ok "the backup was test-restored: $2" || { bad "restore test: $2"; cat /mnt/immich-backup/.izz-restoretest; }; }
+api() { drive "" "" "(api_main $1) > '$W/ev'; echo RC=\$?"; cat "$W/ev"; }   # the entry point of the web page
 restore() { drive 'xoa\nkhoiphuc\n' "0|$1\n" 'restore_run'; said "KHÔI PHỤC THÀNH CÔNG" && ok "restore: $2" || bad "restore: $2"; ping_wait "after restore"; }
 pull_retry() { local i; for i in $(seq 8); do docker pull -q "$1" && return 0; sleep $((i*15)); done; return 1; }
 fetch() { # images of one release, with retries: the registry limits shared runners
@@ -80,7 +83,16 @@ if [ "$SCENARIO" = fresh ]; then
     [ -f $APP/postgres/19/PG_VERSION ] && ok "cluster is in postgres/19" || { bad "cluster folder"; ls -la $APP/postgres; }; gate "fresh"; end
     sec "backup and restore on 19"; disk; backup "$V4"; import 3; is "before the restore" "$(nums)" "15 2 1"
     restore "$SET" "PostgreSQL 19 set"; is "after the restore" "$(nums)" "12 2 1"; is "version" "$(ver)" "$V4"; is "PostgreSQL" "$(pgv)" 19
-    [ -n "$(login)" ] && ok "old password works" || bad "login"; end
+    [ -n "$(login)" ] && ok "old password works" || bad "login"; gate "restore on 19"; end
+    sec "restore test on 19"; api "run backup.restoretest"; rc0 "restore test"; tested "$SET" "PostgreSQL 19"; gate "restore test on 19"; end
+    sec "a restore cut off on 19 goes back"; import 2; is "before the cut" "$(nums)" "14 2 1"; printf '0|%s\n' "$SET" > "$WT_ANS"
+    { cat "$W/pre.sh"; echo "gunzip(){ command gunzip \"\$@\" | head -c 60000; touch $W/mid; sleep 300; }"; echo restore_run; } > "$W/cut.sh"
+    setsid python3 "$HERE/ptyrun.py" 'xoa\nkhoiphuc\n' bash "$W/cut.sh" > "$W/cut.log" 2>&1 & p=$!
+    for i in $(seq 180); do [ -e "$W/mid" ] && break; sleep 1; done; [ -e "$W/mid" ] && ok "cut in the middle" || { bad "never reached the middle"; tail -20 "$W/cut.log"; }
+    pkill -9 -f "$W/cut.sh"; kill -9 "$p" 2>/dev/null; wait "$p" 2>/dev/null
+    ls -d $APP/postgres.rollback-*/19 && ok "the 19 database is set aside" || bad "no 19 rollback copy"
+    drive "" '0|1\n0|\n' 'module_repair'; said "Đã quay về trạng thái trước khi khôi phục" && ok "repair returned to the old state" || bad "repair"
+    ping_wait "after repair"; is "nothing is lost" "$(nums)" "14 2 1"; is "PostgreSQL" "$(pgv)" 19; is "version" "$(ver)" "$V4"; end
     echo; echo "passed: $PASS   failed: $FAIL"; [ "$FAIL" -eq 0 ]; exit
 fi
 
@@ -96,10 +108,11 @@ fi
 people; import 12; is "photos users albums" "$(nums)" "12 2 1"; is "PostgreSQL" "$(pgv)" 14; disk; cp $APP/docker-compose.yml "$W/v3.yml"; gate "v3"; end
 
 sec "$V3 -> $V4 in the terminal"
-drive "$V4\n" '0|\n0|\n' "v4_upgrade $V3 $V4; echo RC=\$?"; rc0 "upgrade verified"
+drive "" '0|1\n' "IMMICH_MAX_MAJOR=3; module_update; echo RC=\$?"; is "the normal update never leaves v3" "$(ver)" "$V3"
+drive "$V4\n" '0|3\n0|\n0|\n' "module_update; echo RC=\$?"; rc0 "upgrade verified"
 is "version" "$(ver)" "$V4"; is "nothing is lost" "$(nums)" "12 2 1"; is "PostgreSQL is still" "$(pgv)" 14
 docker exec immich_server sh -c 'touch /cache/t && rm /cache/t' && ok "/cache is writable" || bad "/cache"
-SET3=$(ls -1d /mnt/immich-backup/sets/*/ | sort | tail -1); SET3=${SET3%/}; is "backup is from" "$(sed -n 's/^immich_version=//p' "$SET3/manifest")" "$V3"
+SET3=$(ls -1d /mnt/immich-backup/sets/*/ | sort | tail -1); SET3=${SET3%/}; is "backup is from" "$(sed -n 's/^immich_version=//p' "$SET3/manifest")" "$V3"; tested "$SET3" "before v4"
 [ -n "$(login)" ] && ok "login on v4" || bad "login on v4"; import 3; is "import on v4 with the pinned immich-cli" "$(nums)" "15 2 1"
 [ "$SCENARIO" != oldvchord ] || is "VectorChord after" "$(q "v4_sql \"SELECT extversion FROM pg_extension WHERE extname='vchord'\"")" 0.4.3
 gate "v4"; end
@@ -115,9 +128,11 @@ drive "" "" "pull_guarded(){ return 1; }; v4_apply $V3 $V4 $SET3; echo RC=\$?"; 
 cmp -s "$W/v3.yml" $APP/docker-compose.yml && ok "Compose is unchanged" || bad "Compose changed"; is "version" "$(ver)" "$V3"; ping_wait "after the stop"; gate "failed download"; end
 
 sec "$V3 -> $V4 through the API"
-drive "" "" "exec 3>'$W/ev'; API_OUT=3; API_MODE=true; API_RESULT_SENT=false; API_ACTIONS[immich.update]=high; v4_api_plan $V4; v4_api_run $V4; echo RC=\$?"; rc0 "api run"; cat "$W/ev"
+api "plan immich.update version=$V4"; rc0 "api plan"; grep -q '"risk":"high"' "$W/ev" && grep -q "/cache" "$W/ev" && ok "it is the v4 plan" || bad "plan"; is "a plan changes nothing" "$(ver)" "$V3"
+api "run immich.update version=$V4"; rc0 "api run"
 python3 -c 'import json,sys
-e=[json.loads(l) for l in open(sys.argv[1])]; assert e[0]["risk"]=="high" and e[1]["type"]=="steps" and e[-1]["type"]=="result" and e[-1]["state"]=="succeeded"' "$W/ev" && ok "events are complete" || bad "events"
+e=[json.loads(l) for l in open(sys.argv[1])]; assert e[0]["type"]=="steps" and e[-1]["type"]=="result" and e[-1]["state"]=="succeeded" and any(x["type"]=="no_return" for x in e)' "$W/ev" && ok "events are complete" || bad "events"
+SETA=$(ls -1d /mnt/immich-backup/sets/*/ | sort | tail -1); tested "${SETA%/}" "through the API"
 is "version" "$(ver)" "$V4"; is "nothing is lost" "$(nums)" "12 2 1"; gate "api"; end
 
 sec "PostgreSQL 19: a wrong count rolls back"
@@ -128,7 +143,7 @@ cmp -s "$W/v4.yml" $APP/docker-compose.yml && ok "Compose is back" || bad "Compo
 gate "pg19 rollback"; end
 
 sec "PostgreSQL 14 -> 19"
-drive "" '0|\n' 'pg19_upgrade; echo RC=$?'; rc0 "database upgrade verified"; is "PostgreSQL" "$(pgv)" 19; is "nothing is lost" "$(nums)" "12 2 1"
+drive "" '0|4\n0|\n' 'module_update; echo RC=$?'; rc0 "database upgrade verified"; is "PostgreSQL" "$(pgv)" 19; is "nothing is lost" "$(nums)" "12 2 1"
 [ -f $APP/postgres/14.bak/PG_VERSION ] && ok "old database is kept" || bad "old database"; case "$(dbimg)" in *:19-*-upgrade*|"") bad "database image: $(dbimg)" ;; *:19-*) ok "image: $(dbimg)" ;; *) bad "database image: $(dbimg)" ;; esac
 is "vector search tables" "$(q "v4_sql \"SELECT count(*) FROM pg_extension WHERE extname IN ('vchord','vector')\"")" 2
 (cd $APP && docker compose restart) && ping_wait "after a restart"; is "after a restart" "$(nums)" "12 2 1"; import 3; is "import on 19" "$(nums)" "15 2 1"; gate "pg19"; end

@@ -1,0 +1,101 @@
+# Turn SSH password login off. It comes back by itself unless a key login is proven.
+# Needs: the connect script has worked once on this computer.
+(
+set -u
+if [ -n "${IZZ_SSH_DIR:-}" ]; then DIR=$IZZ_SSH_DIR; else DIR=$HOME/.ssh; fi
+CONF=$DIR/izz-immich.conf
+die() { echo "LỖI / ERROR: $*" >&2; exit 1; }
+[ -f "$CONF" ] || die "Chưa có $CONF. Chạy khối kết nối trước. / Run the connect block first."
+remote_script() {
+cat <<'IZZ_REMOTE'
+set -u
+# IZZ_ROOT is only set by the tests; sudo clears it on a real server.
+R=${IZZ_ROOT:-}
+drop=$R/etc/ssh/sshd_config.d/10-izz-immich.conf
+roll=$R/usr/local/sbin/izz-ssh-rollback.sh
+units=$R/etc/systemd/system
+say() { printf '%s\n' "$*"; }
+off() { t=$(sshd -T) || return 2; printf '%s\n' "$t" | grep -qx 'passwordauthentication no' && printf '%s\n' "$t" | grep -qx 'kbdinteractiveauthentication no'; }
+disarm() {
+  systemctl stop izz-ssh-rollback.timer
+  systemctl disable izz-ssh-rollback.service
+  rm -f "$units/izz-ssh-rollback.service" "$units/izz-ssh-rollback.timer" "$roll"
+  systemctl daemon-reload
+}
+undo() {
+  rm -f "$drop" && systemctl --no-block try-reload-or-restart ssh.service && disarm
+}
+case ${1:-} in
+apply)
+  min=${2:-10}
+  off; rc=$?
+  [ "$rc" -eq 2 ] && { say "Không đọc được cấu hình SSH, không đổi gì. / Cannot read sshd settings."; exit 11; }
+  [ "$rc" -eq 0 ] && exit 10
+  # The rollback is armed BEFORE the change. The timer covers a lost session;
+  # the enabled service covers a reboot, which would forget a running timer.
+  cat > "$roll" <<X || exit 12
+#!/bin/sh
+rm -f $drop || exit 1
+systemctl --no-block try-reload-or-restart ssh.service || exit 1
+systemctl stop izz-ssh-rollback.timer
+systemctl disable izz-ssh-rollback.service
+rm -f $units/izz-ssh-rollback.service $units/izz-ssh-rollback.timer $roll
+systemctl daemon-reload
+X
+  chmod 755 "$roll" || exit 12
+  cat > "$units/izz-ssh-rollback.service" <<X || exit 12
+[Unit]
+Description=izz-immich: allow SSH passwords again (change not confirmed)
+[Service]
+Type=oneshot
+ExecStart=/bin/sh $roll
+[Install]
+WantedBy=multi-user.target
+X
+  cat > "$units/izz-ssh-rollback.timer" <<X || exit 12
+[Unit]
+Description=izz-immich: SSH rollback countdown
+[Timer]
+OnActiveSec=${min}min
+AccuracySec=1s
+X
+  if ! { systemctl daemon-reload && systemctl enable izz-ssh-rollback.service && systemctl restart izz-ssh-rollback.timer \
+         && systemctl is-active --quiet izz-ssh-rollback.timer && systemctl is-enabled --quiet izz-ssh-rollback.service; }; then
+    say "Không đặt được hẹn giờ quay lui, không đổi gì. / Could not arm the rollback."
+    disarm; exit 12
+  fi
+  # 10- sorts before 50-cloud-init.conf, and sshd keeps the FIRST value it reads.
+  if ! printf '%s\n' 'PasswordAuthentication no' 'KbdInteractiveAuthentication no' 'PermitRootLogin prohibit-password' > "$drop" \
+     || ! sshd -t || ! systemctl try-reload-or-restart ssh.service || ! off; then
+    say "Cấu hình mới không có tác dụng, đã trả lại như cũ. / Change had no effect, undone."
+    undo; exit 13
+  fi
+  exit 0 ;;
+confirm)
+  if [ ! -f "$drop" ] || ! off; then say "Đã quay lui trước khi xác nhận. / Already rolled back."; exit 14; fi
+  disarm
+  [ -f "$drop" ] && [ ! -e "$units/izz-ssh-rollback.timer" ] || exit 15
+  exit 0 ;;
+*) exit 2 ;;
+esac
+IZZ_REMOTE
+}
+MIN=${IZZ_ROLLBACK_MIN:-10}
+case $MIN in *[!0-9]*|'') die "IZZ_ROLLBACK_MIN" ;; esac
+login() { ssh -n -F "$CONF" -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no izz-immich true; }
+login || die "Đăng nhập bằng khoá chưa chạy. Không đổi gì. / Key login does not work, nothing changed."
+payload=$(remote_script | base64 | tr -d '\n')
+on_server() { ssh -t -F "$CONF" izz-immich "f=\$(mktemp) && echo $payload | base64 -d > \$f && sudo bash \$f $1; r=\$?; rm -f \$f; exit \$r"; }
+on_server "apply $MIN"
+rc=$?
+case $rc in
+  0) ;;
+  10) echo "Đăng nhập bằng mật khẩu đã tắt từ trước. / Already off."; exit 0 ;;
+  *) die "Không tắt được (mã $rc). Nếu đã đổi, máy chủ tự trả lại sau $MIN phút. / Not applied." ;;
+esac
+echo "Đang thử đăng nhập lại bằng khoá... / Testing a new key login..."
+login || die "Không đăng nhập lại được. Đừng làm gì: máy chủ tự bật lại mật khẩu sau $MIN phút. / Wait $MIN minutes."
+on_server confirm || die "Chưa xác nhận được. Máy chủ tự bật lại mật khẩu sau tối đa $MIN phút. / Not confirmed."
+echo "OK: đã tắt đăng nhập bằng mật khẩu. Giữ kỹ máy này; mất khoá thì phải dùng màn hình máy chủ."
+echo "Bật lại (trên máy chủ) / to undo: sudo rm /etc/ssh/sshd_config.d/10-izz-immich.conf && sudo systemctl reload ssh"
+)

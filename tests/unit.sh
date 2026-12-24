@@ -19,7 +19,7 @@ fresh() {   # new sandbox: a healthy installation with a good backup
     mkdir -p "$TT/state" "$TT/app/postgres" "$TT/app/library" "$TT/bk/sets"
     printf 'UPLOAD_LOCATION=%s\nDB_DATA_LOCATION=%s\nIMMICH_VERSION=v3.4.3\nDB_PASSWORD=x\n' "$TT/app/library" "$TT/app/postgres" > "$TT/app/.env"
     printf "services:\n  immich-server:\n    ports:\n      - '127.0.0.1:2283:2283'\n" > "$TT/app/docker-compose.yml"
-    echo 14 > "$TT/app/postgres/PG_VERSION"
+    echo 14 > "$TT/app/postgres/PG_VERSION"; mkdir "$TT/app/postgres/global"; printf IDENTITY > "$TT/app/postgres/global/pg_control"
     printf 'APP_DIR=%s\nBACKUP_UUID=u-1\nACCEPTED_TERMS=5\n' "$TT/app" > "$TT/state/state"
     printf 'time=%s\nset=x\nresult=ok\nuuid=u-1\n' "$(date +%s)" > "$TT/bk/.izz-last-status"
     export WT_ANS="$TT/ans" WT_LOG="$TT/wt.log" FAKE_LOG="$TT/docker.log"; : > "$WT_ANS"; : > "$WT_LOG"; : > "$FAKE_LOG"

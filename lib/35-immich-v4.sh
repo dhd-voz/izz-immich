@@ -24,6 +24,12 @@ V4_MAX_WAIT=21600                # and after this long in any case
 V4_IMAGE_GB=10                   # room for the new images
 
 v4_enabled() { [ "$IMMICH_MAX_MAJOR" -ge 4 ] || [ "${IZZ_ENABLE_V4:-}" = 1 ]; }
+# True when this update crosses into v4 and must therefore come through this
+# file. A running version that cannot be read is sent here too: it is refused.
+v4_is_move() {   # v4_is_move <running> <target>
+    local c t; c=$(immich_major "$1") || c=""; t=$(immich_major "$2") || t=""
+    [ "${t:-0}" -ge 4 ] && [ "${c:-0}" -lt 4 ]
+}
 
 # ---- Where is the live PostgreSQL cluster? -----------------------------------
 # Up to 17 the cluster is the mounted folder itself. From 18 on it is <N> (old
@@ -294,6 +300,7 @@ v4_apply() {   # v4_apply <running> <target> <backup set>
         say_bad "$(t 'Điều kiện đã thay đổi, dừng lại. Chưa thay đổi gì.' 'The conditions changed, stopped. Nothing was changed.')"; v4_notes block; v4_ev ev_step prepare fail; return 1
     fi
     update_backup_set_valid "$set" "$cur" || { say_bad "$(t 'Bản sao lưu không hợp lệ, dừng lại.' 'The backup is not valid, stopped.')"; v4_ev ev_step prepare fail; return 1; }
+    v4_backup_tested "$set" || { say_bad "$(t 'Bản sao lưu này chưa được khôi phục thử, dừng lại.' 'This backup was not test-restored, stopped.')"; v4_ev ev_step prepare fail; return 1; }
     port=$(get_current_port "$APP_DIR")
     rb="${STATE_DIR}/v4-rollback-$(date +%Y%m%d-%H%M%S)"
     v4_snapshot "$rb" || { say_bad "$(t 'Không chụp được cấu hình' 'Could not snapshot the configuration')"; v4_ev ev_step prepare fail; return 1; }
@@ -311,10 +318,10 @@ v4_apply() {   # v4_apply <running> <target> <backup set>
         say_bad "$(t 'Không đếm được số ảnh nên không thể kiểm chứng. Dừng lại.' 'The photos could not be counted, so nothing could be verified. Stopped.')"
         v4_abort "$rb" upgrade; return 1
     fi
-    if ! state_write_pairs UPDATE_IN_PROGRESS 1 UPDATE_STAGE starting UPDATE_FROM_VERSION "$cur" UPDATE_TARGET_VERSION "$target" UPDATE_BACKUP_SET "$set" \
+    if ! state_write_pairs UPDATE_IN_PROGRESS 1 UPDATE_STAGE starting UPDATE_FROM_VERSION "$cur" UPDATE_TARGET_VERSION "$target" UPDATE_BACKUP_SET "$set" UPDATE_ASSETS "${before%% *}" \
        || ! env_set IMMICH_VERSION "$target" "$APP_DIR/.env"; then
         v4_abort "$rb" upgrade
-        state_write_pairs UPDATE_IN_PROGRESS "" UPDATE_STAGE "" UPDATE_FROM_VERSION "" UPDATE_TARGET_VERSION "" UPDATE_BACKUP_SET ""
+        state_write_pairs UPDATE_IN_PROGRESS "" UPDATE_STAGE "" UPDATE_FROM_VERSION "" UPDATE_TARGET_VERSION "" UPDATE_BACKUP_SET "" UPDATE_ASSETS ""
         return 1
     fi
     v4_ev ev_no_return upgrade
@@ -331,7 +338,7 @@ v4_apply() {   # v4_apply <running> <target> <backup set>
         say_bad "$(t "Kiểm chứng không đạt. Ảnh, người dùng, album trước và sau: $V4_COUNTS" "Verification failed. Photos, users, albums before and after: $V4_COUNTS")"
         state_set UPDATE_STAGE verify_failed; v4_ev ev_step verify fail; return 2
     fi
-    update_finish_state "$cur" "$target" "$set" || { say_bad "$(t 'Không ghi được trạng thái' 'Could not write the state')"; v4_ev ev_step verify fail; return 2; }
+    { update_finish_state "$cur" "$target" "$set" && state_set UPDATE_ASSETS ""; } || { say_bad "$(t 'Không ghi được trạng thái' 'Could not write the state')"; v4_ev ev_step verify fail; return 2; }
     v4_ev ev_step verify ok
     say_ok "$(t "Immich đang chạy $target. Ảnh, người dùng, album: $after" "Immich runs $target. Photos, users, albums: $after")"
 }
@@ -347,14 +354,22 @@ v4_abort() {
         || say_bad "$(t 'Immich chưa chạy lại. Hãy vào Sửa lỗi.' 'Immich is not running again. Open Repair.')"
 }
 
-# 0 passed or not available (said so), 1 failed. Its events must not mix with ours.
-v4_restore_test() {
+# True only when <backup set> itself was loaded into a throw-away database and
+# passed. The move to v4 is one-way, so "could not be tested" counts as failed.
+v4_backup_tested() {
+    local f="$BACKUP_MOUNT/.izz-restoretest"
+    [ "$(sed -n 's/^result=//p' "$f" 2>/dev/null)" = ok ] && [ "$(sed -n 's/^set=//p' "$f")" = "$(basename "$1")" ]
+}
+v4_restore_test() {   # v4_restore_test <backup set>
     if ! declare -F api_run_backup_restoretest >/dev/null; then
-        say_warn "$(t 'Chưa khôi phục thử được bản sao lưu ở bản công cụ này.' 'This release cannot test-restore the backup.')"; return 0
+        say_bad "$(t 'Bản công cụ này không khôi phục thử được bản sao lưu.' 'This release cannot test-restore a backup.')"; return 1
     fi
-    say "$(t 'Khôi phục thử bản sao lưu...' 'Testing the backup by restoring it...')"
+    say "$(t 'Khôi phục thử bản sao lưu vào database tạm...' 'Restoring the backup into a throw-away database...')"
+    # Its events must not mix with ours, and it accepts no arguments of ours.
     # shellcheck disable=SC2034  # read by the sourced API helpers
-    ( API_MODE=true; API_OUT=4; api_run_backup_restoretest ) 4>>"$LOG_FILE" >>"$LOG_FILE" 2>&1
+    ( API_MODE=true; API_OUT=4; API_ARG=(); api_run_backup_restoretest ) 4>>"$LOG_FILE" >>"$LOG_FILE" 2>&1 || return 1
+    v4_backup_tested "$1" || { say_bad "$(t 'Bản vừa khôi phục thử không phải bản sao lưu vừa tạo.' 'The backup that was tested is not the one just made.')"; return 1; }
+    say_ok "$(t 'Khôi phục thử đạt' 'The restore test passed')"
 }
 
 v4_upgrade() {   # terminal: v4_upgrade <running> <target>
@@ -367,7 +382,7 @@ v4_upgrade() {   # terminal: v4_upgrade <running> <target>
     echo; echo "$(t 'Cần biết:' 'What to know:')"; v4_notes warn
     pause_return
     update_preupgrade_backup "$cur" || { pause_return; return 1; }
-    v4_restore_test || { say_bad "$(t 'Khôi phục thử không đạt, nên không nâng.' 'The restore test failed, so the upgrade stops.')"; pause_return; return 1; }
+    v4_restore_test "$UPDATE_BACKUP_SET" || { say_bad "$(t 'Khôi phục thử không đạt, nên không nâng.' 'The restore test failed, so the upgrade stops.')"; pause_return; return 1; }
     update_confirm "$cur" "$target" "$UPDATE_BACKUP_SET" || return 1
     run_locked v4_apply "$cur" "$target" "$UPDATE_BACKUP_SET"; rc=$?
     case "$rc" in
@@ -378,8 +393,11 @@ v4_upgrade() {   # terminal: v4_upgrade <running> <target>
 }
 
 # ---- v3 -> v4 for the web page (called by immich.update) ---------------------
+# The checks of every update (backup disk, space, release exists) come first.
 v4_api_plan() {
-    local cur; cur=$(get_running_version "$APP_DIR") || cur=""
+    local cur
+    flow_args_only version && flow_update_check "$1" full || { api_refuse "$FLOW_CODE" "$FLOW_VI" "$FLOW_EN"; return 1; }
+    cur=$(get_running_version "$APP_DIR") || cur=""
     if ! v4_preflight "$cur" "$1"; then
         api_refuse V4_NOT_READY "Chưa lên v4 được:"$'\n'"$(LANG_UI="vi" v4_notes block)" "Cannot move to v4 yet:"$'\n'"$(LANG_UI="en" v4_notes block)"; return 1
     fi
@@ -393,13 +411,16 @@ v4_api_run() {
         upgrade "Chuyển đổi database" "Convert the database" "Immich v4 trả lời" "Immich v4 answers" \
         verify "Kiểm chứng" "Verify" "Đủ ảnh, người dùng, album" "All photos, users and albums present"
     ev_step check run
+    if ! { flow_args_only version && flow_update_check "$target" full; }; then
+        ev_step check fail; ev_result failed "Chưa lên v4 được" "Cannot move to v4 yet" "$FLOW_VI" "$FLOW_EN"; return 1
+    fi
     cur=$(get_running_version "$APP_DIR") || cur=""
     if ! v4_preflight "$cur" "$target"; then
         ev_step check fail; v4_notes block
-        ev_result failed "Chưa lên v4 được" "Cannot move to v4 yet" "Chưa thay đổi gì. Xem lại điều kiện." "Nothing was changed. Review the conditions."; return 1
+        ev_result failed "Chưa lên v4 được" "Cannot move to v4 yet" "$(LANG_UI="vi" v4_notes block)" "$(LANG_UI="en" v4_notes block)"; return 1
     fi
     ev_step check ok; ev_step backup run
-    if ! update_preupgrade_backup "$cur" || ! v4_restore_test; then
+    if ! update_preupgrade_backup "$cur" || ! v4_restore_test "$UPDATE_BACKUP_SET"; then
         ev_step backup fail; ev_result failed "Sao lưu không đạt" "The backup did not pass" "Chưa thay đổi gì ở Immich." "Immich was not changed."; return 1
     fi
     ev_step backup ok
@@ -550,6 +571,6 @@ pg19_upgrade() {   # terminal, optional
     say_info "$(t 'Bước này không bắt buộc với Immich v4.' 'Immich v4 does not require this step.')"
     ask "$(t 'Nâng database lên PostgreSQL 19 ngay bây giờ?' 'Move the database to PostgreSQL 19 now?')" 9 70 || return 1
     cur=$(get_running_version "$APP_DIR")
-    update_preupgrade_backup "$cur" && v4_restore_test && run_locked pg19_apply "$UPDATE_BACKUP_SET"; rc=$?
+    update_preupgrade_backup "$cur" && v4_restore_test "$UPDATE_BACKUP_SET" && run_locked pg19_apply "$UPDATE_BACKUP_SET"; rc=$?
     pause_return; return "$rc"
 }

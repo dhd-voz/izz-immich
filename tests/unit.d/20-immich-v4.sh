@@ -59,6 +59,8 @@ firewall_sync_after_compose(){ :; }
 immich_http_ok(){ [ ! -e "$TT/noanswer" ] && [ ! -e "$TT/stopped" ]; }
 immich_service_state(){ [ ! -e "$TT/unhealthy" ]; }
 update_backup_set_valid(){ [ ! -e "$TT/badset" ]; }
+BACKUP_MOUNT="$TT/bk"; flow_args_only(){ :; }; flow_update_check(){ [ ! -e "$TT/flowbad" ] || { flow_err BACKUP_DISK_OFFLINE "chưa gắn" "not mounted"; return 1; }; }
+flow_err(){ FLOW_CODE="$1"; FLOW_VI="$2"; FLOW_EN="$3"; return 1; }
 image(){ awk '/^  database:/{f=1} f&&/image:/{print $2; exit}' "$TT/app/docker-compose.yml"; }
 docker(){
   echo "docker $* [${IMMICH_VERSION:-}]" >> "$TT/docker.log"
@@ -104,7 +106,8 @@ X
 }
 v4case() { fresh; v4_yaml > "$TT/app/docker-compose.yml"; cp "$TT/app/docker-compose.yml" "$TT/orig.yml"; mkdir "$TT/app/postgres/base"
     echo v3.4.3 > "$TT/running"; echo "12 2 1" > "$TT/counts"; echo 0 > "$TT/phones"; echo 140019 > "$TT/pg"
-    echo "140019 0.4.3 0.4.3 0.8.1 0.8.1" > "$TT/facts"; export V4_REAL; }
+    echo "140019 0.4.3 0.4.3 0.8.1 0.8.1" > "$TT/facts"; export V4_REAL
+    mkdir -p "$TT/bk"; printf 'time=1\nset=x\nresult=ok\n' > "$TT/bk/.izz-restoretest"; }
 v4run() { run "$(v4_pre)"$'\n'"$1"; }
 same_compose() { cmp -s "$TT/orig.yml" "$TT/app/docker-compose.yml" && ok "$1" || bad "$1" "$(diff "$TT/orig.yml" "$TT/app/docker-compose.yml")"; }
 v4_js='import json,sys
@@ -170,7 +173,8 @@ v4case; echo "140012 0.3.0 0.3.0 0.8.0 0.8.0" > "$TT/facts"; sed -i 's/14-vector
 o=$(v4run "$ap"); has "old VectorChord: upgrade succeeds" "rc=0" "$o"; has "old VectorChord: image is raised" "14-vectorchord0.4.3" "$(cat "$TT/app/docker-compose.yml")"
 
 # ---- API ----------------------------------------------------------------------
-api='exec 3>&1 1>>"$TT/log" 2>&1; API_OUT=3; API_MODE=true; API_ACTIONS[immich.update]=high; msg(){ :; }; update_preupgrade_backup(){ UPDATE_BACKUP_SET="$TT/bk/sets/x"; }; OP_LOCK_HELD=false;'
+api='exec 3>&1 1>>"$TT/log" 2>&1; API_OUT=3; API_MODE=true; API_ACTIONS[immich.update]=high; msg(){ :; }; update_preupgrade_backup(){ UPDATE_BACKUP_SET="$TT/bk/sets/x"; }; OP_LOCK_HELD=false; declare -A API_ARG=([version]=v4.0.1)
+api_run_backup_restoretest(){ [ "${#API_ARG[@]}" = 0 ] || return 1; printf "time=2\nset=x\nresult=ok\n" > "$TT/bk/.izz-restoretest"; ev_result succeeded a b; };'
 v4case; o=$(v4run "$api v4_api_plan v4.0.1"); has "plan is JSON" "json ok" "$(python3 -c "$v4_js" <<< "$o" 2>&1)"; has "plan is high risk" '"risk":"high"' "$o"
 v4case; echo v3.4.0 > "$TT/running"; o=$(v4run "$api v4_api_plan v4.0.1"); has "blocked plan is an error" '"error":"V4_NOT_READY"' "$o"
 v4case; o=$(v4run "$api v4_api_run v4.0.1"); has "run: events are JSON" "json ok" "$(python3 -c "$v4_js" <<< "$o" 2>&1)"
@@ -179,6 +183,16 @@ has "run: no return is announced" "no_return" "$o"
 v4case; echo "11 2 1" > "$TT/after"; o=$(v4run "$api v4_api_run v4.0.1"); has "run: missing photo is verify_failed" '"state":"verify_failed"' "$(tail -1 <<< "$o")"
 v4case; touch "$TT/pullfail"; o=$(v4run "$api v4_api_run v4.0.1"); has "run: failed download is failed" '"state":"failed"' "$(tail -1 <<< "$o")"; hasnt "run: and never passed the point of no return" "no_return" "$o"
 v4case; o=$(v4run "$api api_run_backup_restoretest(){ ev_result failed a b; return 1; }; v4_api_run v4.0.1"); has "run: failed restore test stops" '"state":"failed"' "$(tail -1 <<< "$o")"; hasnt "run: before any change" "up -d" "$(cat "$TT/docker.log")"
+
+v4case; o=$(v4run "$api unset -f api_run_backup_restoretest; v4_api_run v4.0.1"); has "run: no restore test, no upgrade" '"state":"failed"' "$(tail -1 <<< "$o")"; hasnt "run: untested backup changes nothing" "up -d" "$(cat "$TT/docker.log")"
+v4case; o=$(v4run "$api api_run_backup_restoretest(){ printf 'set=older\nresult=ok\n' > \"\$TT/bk/.izz-restoretest\"; }; v4_api_run v4.0.1"); has "run: a test of another backup does not count" '"state":"failed"' "$(tail -1 <<< "$o")"; hasnt "run: other backup changes nothing" "up -d" "$(cat "$TT/docker.log")"
+v4case; touch "$TT/flowbad"; o=$(v4run "$api v4_api_plan v4.0.1"); has "plan: backup disk away is refused early" "BACKUP_DISK_OFFLINE" "$o"
+v4case; touch "$TT/flowbad"; o=$(v4run "$api v4_api_run v4.0.1"); has "run: backup disk away is refused" '"state":"failed"' "$(tail -1 <<< "$o")"; hasnt "run: refused before the backup" '"id":"backup","state":"run"' "$o"
+for x in none skipped other; do v4case; case $x in none) rm "$TT/bk/.izz-restoretest" ;; skipped) printf 'set=x\nresult=skipped\n' > "$TT/bk/.izz-restoretest" ;; other) printf 'set=y\nresult=ok\n' > "$TT/bk/.izz-restoretest" ;; esac
+    o=$(v4run "$ap"); has "restore test $x: the upgrade itself refuses" "rc=1" "$o"; hasnt "restore test $x: nothing pulled" "pull" "$(cat "$TT/docker.log")"; done
+v4case; touch "$TT/dies"; o=$(v4run "state_write_pairs UPDATE_ASSETS 999; $ap; echo assets=[\$(state_get UPDATE_ASSETS)]"); has "old photo count is replaced" "assets=[12]" "$o"
+v4case; o=$(v4run 'for p in "v3.4.3 v4.0.1" "v3.4.3 v3.4.4" "v4.0.0 v4.0.1" "v2.1.0 v4.0.1" " v4.0.1"; do set -- $p; v4_is_move "${2:+$1}" "${2:-$1}" && echo -n Y || echo -n n; done; echo; IZZ_ENABLE_V4=; v4_is_move v3.4.3 v4.0.1 && echo open || echo closed')
+has "only a move from below v4 takes the v4 road" "YnnYY" "$o"; has "without the switch it still routes there, and is refused there" "open" "$o"
 
 # ---- PostgreSQL 19 ------------------------------------------------------------
 v4pg() { v4case; echo v4.0.1 > "$TT/running"; sed -i 's/^IMMICH_VERSION=.*/IMMICH_VERSION=v4.0.1/' "$TT/app/.env"; echo keep > "$TT/app/postgres/base/1"; }

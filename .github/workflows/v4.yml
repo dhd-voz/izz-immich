@@ -6,6 +6,20 @@ on:
 permissions:
   contents: read
 jobs:
+  # The suite on the branch as it is, and with the calls into lib/35 applied.
+  unit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        source: [as-is, wired]
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq tmux whiptail shellcheck
+      - if: matrix.source == 'wired'
+        run: grep -q '^pg_cluster_dir() {' izz-immich.sh || git apply tests/v4-wiring.patch
+      - run: sudo tests/unit.sh
   real:
     runs-on: ubuntu-24.04
     timeout-minutes: 75
