@@ -51,4 +51,4 @@ em{font-style:normal}em.crit{color:var(--ember-soft)}em.warn{color:var(--amber)}
 :root:has(#jobdock button) #page::after{content:"";display:block;height:88px}
 @media(max-width:1099.98px){
 #jobdock button{left:12px;right:12px;width:auto;max-width:620px;margin:auto;bottom:calc(16px + env(safe-area-inset-bottom))}
-.job-now{padding-top:10px;background:none}.job-now::before{content:"";position:absolute;inset:0 -24px;z-index:-1;background:#232528}}
+.job-now{padding-top:10px;background:var(--ground) fixed}}

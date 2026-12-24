@@ -99,7 +99,7 @@ const flat = list => `<ol class="iss">${list.map(i => `<li>${row(i, rootOf(i) !=
 App.panelIssues = () => {
   const d = App.issueDetail(); if (d) return d;
   const job = App.panelJob(); if (S.open === '@job' && job) return job;
-  const all = problems(); if (!all.length) return job;
+  const doing = job && App.busy() ? S.job.job.action : null, all = problems().filter(i => !doing || !i.action || i.action.id !== doing); if (!all.length) return job;
   /* While a job or its result is on screen, that comes first and there is no second big button. */
   if (job) return `${job}<section class="iss-list"><h3>${t('Còn lại', 'Still to do')}</h3>${flat(all)}</section>`;
   const first = all.find(i => rootOf(i) === i) || all[0], rest = all.filter(i => i !== first);

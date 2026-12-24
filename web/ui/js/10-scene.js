@@ -18,7 +18,7 @@ const GEO = {
 /* These have no object of their own: the picture shows where they are at work. */
 const AT = { phone: 'phone', net: 'phone', immich: 'immich', system: 'immich', disk: 'disk', backup: 'backup' };
 const PILLS = Object.keys(GEO), PARTS = ['phone', 'net', 'immich', 'disk', 'backup', 'system'];
-const HOME = [0, 20, 100, 96], CLOSE = [24.5, 27, 70.5, 82], TRAY = [20.5, 27, 70.5, 82];     // whole scene, the server alone, the server with a tray out
+const HOME = [0, 20, 100, 96], CLOSE = [23.6, 27, 71.4, 82], TRAY = [19.6, 27, 71.4, 82];     // whole scene, the server alone, the server with a tray out
 const NAME = { phone: ['Điện thoại', 'Phone'], net: ['Truy cập từ xa', 'Remote access'], immich: ['Immich', 'Immich'], disk: ['Ổ chính', 'Main disk'], backup: ['Ổ sao lưu', 'Backup disk'], system: ['Máy chủ', 'Server'] };
 const WORD = { ok: ['đang ổn', 'fine'], warn: ['nên xem', 'worth a look'], bad: ['cần sửa', 'needs a fix'], off: ['chưa dùng', 'not in use'], unknown: ['không rõ', 'unknown'] };
 
@@ -80,7 +80,7 @@ function build(host) {
   el = host;
   const ims = (half, l) => l.map(k => `<div class="im ${half}" data-k="${k}"></div>`).join('');
   /* A press on the picture is a shortcut for the mouse; the pills and the list carry the names and the keyboard. */
-  el.innerHTML = `<div class="cam" aria-hidden="true"><div class="ly">${ims('nas', ['ok', 'disk', 'bar', 'off'])}${ims('copy', ['ok', 'warn', 'off'])}</div><div class="halo"></div><div class="shade"></div>
+  el.innerHTML = `<div class="cam" aria-hidden="true"><div class="ly">${ims('nas', ['ok', 'disk', 'bar', 'off'])}${ims('copy', ['ok', 'warn', 'off'])}</div><div class="halo"></div>
 ${PILLS.map(p => `<div class="zone" data-part="${p}" data-a="part:${p}"></div>`).join('')}</div>
 <div class="spots" role="group">${PILLS.map(p => `<button type="button" class="hs ${GEO[p].dn ? 'dn' : ''}" id="hs-${p}" data-part="${p}" data-a="part:${p}"><span><b></b><span></span></span>${App.ic('right', 18)}<i class="run"><u></u></i></button>`).join('')}</div>`;
   cam = el.querySelector('.cam');
@@ -112,8 +112,8 @@ function aim(resized) {
   let s = part ? Math.min(w * .72 / bw, h * .78 / bh) : slim.matches ? Math.min(w / bw, h * 1.02 / bh) : home;
   if (part && !slim.matches) s = Math.min(s, home * 1.7);
   const cx = (box[0] + box[2]) / 200 * W, cy = (box[1] + box[3]) / 200 * H, x = w / 2 - cx * s, y = h / 2 - cy * s, key = [x, y, s].map(v => v.toFixed(3)).join();
-  attr(el, 'data-near', part ? '1' : ''); 
-  if (part) { const sh = el.querySelector('.shade'); css(sh, '--x', ((cx / W * 100 + 60) / 2.2).toFixed(2) + '%'); css(sh, '--y', ((cy / H * 100 + 60) / 2.2).toFixed(2) + '%'); css(sh, '--w', (bw / W * 100 * .95 / 2.2 + 3).toFixed(1) + '%'); css(sh, '--g', (bh / H * 100 * .95 / 2.2 + 4).toFixed(1) + '%'); }
+  attr(el, 'data-near', part ? '1' : '');
+  if (part || slim.matches) { const l = el.querySelector('.ly'), m = part && !['immich', 'disk'].includes(part) ? GEO[part].box : Scene.look().nas === 'disk' ? TRAY : CLOSE; css(l, '--x0', m[0] + (m === TRAY ? .4 : -.3) + '%'); css(l, '--x1', m[2] - .4 + '%'); }
   attr(el, 'data-busy', doing ? '1' : ''); if (doing) { const b = GEO[doing].box, mx = (b[2] - b[0]) * .25, my = (b[3] - b[1]) * .25; place(el.querySelector('.halo'), [b[0] - mx, b[1] - my, b[2] + mx, b[3] + my]); }
   if (key === was) return;
   was = key;
@@ -147,9 +147,9 @@ function update() {
     if (p === 'phone' && tone === 'on') { const n = Scene.state('net'); if (['bad', 'warn'].includes(n) && rank.indexOf(n) < rank.indexOf(st)) { st = n; fact = 'Tailscale: ' + (Scene.fact('net') || Scene.word(n)); } }
     if (p === 'immich' && st === 'ok' && fact) fact = t('Đang chạy, ', 'Running, ') + fact;
     const now = on === p ? t('Đang làm, ', 'Working, ') + Math.round(done * 100) + '%' : '', show = now || fact || (tone === 'dark' ? '' : Scene.word(st));
-    attr(b.hs, 'data-state', tone === 'dark' ? 'off' : st);
+    attr(b.hs, 'data-state', now ? 'ok' : tone === 'dark' ? 'off' : st); b.hs.disabled = tone === 'dark';
     attr(b.hs, 'aria-label', [Scene.name(p), fact, now || Scene.word(tone === 'dark' ? 'off' : st)].filter(Boolean).join(', '));
-    text(b.name, Scene.name(p)); text(b.fact, show.charAt(0).toUpperCase() + show.slice(1));
+    text(b.name, Scene.name(p)); text(b.fact, /^v\d/.test(show) ? show : show.charAt(0).toUpperCase() + show.slice(1));
     if (b.hs.classList.contains('on') !== (on === p)) b.hs.classList.toggle('on', on === p);
     if (on === p) css(b.run, 'width', Math.max(3, done * 100).toFixed(1) + '%');
   }
@@ -160,6 +160,7 @@ function update() {
 function whole() { const p = S.sel; S.open = null; App.select(null); return p; }
 App.on('whole', whole);
 App.on('part', p => {
+  if (Scene.tone() === 'dark') return;                // nothing is installed or paired yet: there is no part to show
   /* The backup has a page of its own. While something is wrong with it, the problem comes first. */
   const go = p === 'backup' && !App.unknown() && !App.issueOfPart('backup') ? () => App.go('backup') : () => App.select(p);
   if (S.view === 'home') { S.open = null; return go(); }

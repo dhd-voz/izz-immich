@@ -10,9 +10,10 @@
 .im[data-on="1"]{opacity:1}
 #scene[data-tone=lost] .ly{opacity:.55;filter:grayscale(1)}
 
-/* Close up, everything but the chosen part steps back. */
-.shade{position:absolute;inset:-60%;opacity:0;transition:opacity .4s;pointer-events:none;--w:24%;--g:26%;background:radial-gradient(var(--w) var(--g) at var(--x) var(--y),#0000 55%,#141517c7 100%)}
-#scene[data-near="1"] .shade{opacity:1}
+/* Close up, everything but the chosen part fades out, so no neighbour is cut off at the border of the scene. */
+@property --dim{syntax:"<number>";inherits:false;initial-value:1}
+.ly{--dim:1;transition:filter .3s,opacity .3s,--dim .45s;-webkit-mask:linear-gradient(90deg,rgb(0 0 0/var(--dim)) calc(var(--x0,0%) - .9%),#000 var(--x0,0%),#000 var(--x1,100%),rgb(0 0 0/var(--dim)) calc(var(--x1,100%) + 4%));mask:linear-gradient(90deg,rgb(0 0 0/var(--dim)) calc(var(--x0,0%) - .9%),#000 var(--x0,0%),#000 var(--x1,100%),rgb(0 0 0/var(--dim)) calc(var(--x1,100%) + 4%))}
+#scene[data-near="1"] .ly{--dim:.05}
 /* A soft light on the part that is being worked on. */
 .halo{position:absolute;opacity:0;transition:opacity .4s;pointer-events:none;background:radial-gradient(closest-side,#ffffff2e,#fff0);mix-blend-mode:screen}
 #scene[data-busy="1"] .halo{opacity:1;animation:breathe 2.6s ease-in-out infinite}
@@ -32,4 +33,6 @@
 .hs .run{position:absolute;left:14px;right:14px;bottom:4px;height:2px;border-radius:2px;overflow:hidden;background:#ffffff26;opacity:0}.hs .run u{display:block;width:0;height:100%;background:#fff;transition:width .4s linear}
 .hs.on .run{opacity:1}
 #scene[data-near="1"] .hs{opacity:0;visibility:hidden}
-@media(max-width:699.98px){.hs{display:none}}
+#scene[data-tone=dark] .hs{pointer-events:none}#scene[data-tone=dark] .hs>.ic{display:none}#scene[data-tone=dark] .zone{cursor:default}
+/* One column: the picture runs out softly to the right, where the cable goes, and below, where its shadow ends. */
+@media(max-width:699.98px){.hs{display:none}.ly{--dim:0!important}#scene{-webkit-mask:linear-gradient(90deg,#000 88%,#0000),linear-gradient(#000 84%,#0000);-webkit-mask-composite:source-in;mask:linear-gradient(90deg,#000 88%,#0000),linear-gradient(#000 84%,#0000);mask-composite:intersect}}
