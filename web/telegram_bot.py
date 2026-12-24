@@ -402,7 +402,7 @@ def public_state(store):
         state = "waiting"
     if people is None:
         state = "unknown"
-    return {"state": state, "people": len(people or []), "since": num(h.get("since")), "last_sent_at": num(h.get("last_sent_at")),
+    return {"enabled": True, "state": state, "recipients": None if people is None else len(people), "since": num(h.get("since")), "last_sent_at": num(h.get("last_sent_at")),
             "blocked": num(h.get("blocked")) or 0, "summary": None if conf["summary"] == "off" else conf["summary"]}
 
 
@@ -1073,7 +1073,8 @@ def print_status(store, lang):
         "unknown": ("❓ Không rõ bot có hoạt động không", "❓ It is not known whether the bot works"),
     }[d["state"]]
     print(words[lang == "en"] + (f" (@{conf['bot']})" if conf["bot"] and d["state"] == "ok" else ""))
-    print(L(lang, f"   Đã ghép: {d['people']} người", f"   People paired: {d['people']}"))
+    n = L(lang, "không rõ", "unknown") if d["recipients"] is None else d["recipients"]
+    print(L(lang, f"   Đã ghép: {n} người", f"   People paired: {n}"))
     if d["blocked"]:
         print(L(lang, f"⚠️  Không gửi được cho {d['blocked']} người, có thể họ đã chặn bot", f"⚠️  {d['blocked']} of them cannot be reached; they may have blocked the bot"))
     print(L(lang, "   Lần gửi gần nhất: ", "   Last message sent: ") + (clock(d["last_sent_at"], lang, now) if d["last_sent_at"] else L(lang, "chưa có", "none yet")))

@@ -89,7 +89,7 @@ sent45() { local i; for i in $(seq 60); do grep -qF -- "$1" "$TT/sent" 2>/dev/nu
 
 box45
 o=$(x45 status); has "nothing connected: said so" "telegram setup" "$o"; has "and not a success" "rc=1" "$o"
-has "status document: off" '"state": "off"' "$(x45 fn tele_state_json)"
+has "status document: off" '{"enabled": false, "state": "off", "recipients": null, "last_sent_at": null}' "$(x45 fn tele_state_json)"
 o=$(x45 setup); has "no terminal: no setup" "ssh -t" "$o"
 o=$(tty45 '\n' setup); has "Enter at the privacy note changes nothing" "Không thay đổi gì" "$o"; has "the note says where messages go" "máy chủ của Telegram" "$o"; [ ! -e "$TT/state/telegram-token" ] && ok "no token stored" || bad "token stored"
 o=$(tty45 "dongy\njunk\n${TOK45%?}x\n\n" setup); has "junk is not a token" "không phải token" "$o"; has "a refused token is named" "không nhận token" "$o"; [ ! -e "$TT/state/telegram-token" ] && ok "and none is stored" || bad "token stored"
@@ -109,11 +109,13 @@ sent45 "Paired." && ok "the person gets a welcome in the language of their phone
 echo "1001 /status" >> "$TT/say"; sent45 "Measured at" && ok "a question is answered" || bad "no answer" "$(cat "$TT/journal")"
 o=$(x45 status); has "status is good" "rc=0" "$o"; has "one person" "Đã ghép: 1" "$o"
 o=$(L45=en x45 status); has "English status" "connected to Telegram" "$o"; hasnt "without Vietnamese" "Đã" "$o"
-o=$(x45 fn tele_state_json); has "status document: ok" '"state": "ok", "people": 1' "$o"; hasnt "no ids in it" 1001 "$o"
+o=$(x45 fn tele_state_json); has "status document: ok" '"enabled": true, "state": "ok", "recipients": 1' "$o"; hasnt "no ids in it" 1001 "$o"
 o=$(x45 test); has "test message" "rc=0" "$o"
 o=$(x45 summary 25:00); has "a wrong time is refused" "rc=1" "$o"; o=$(x45 summary 7:30); has "a time is accepted" "07:30" "$o"; has "and shown" "07:30" "$(x45 status)"
 o=$(x45 notify backup on); has "choice stored" "rc=0" "$o"; o=$(x45 notify everything on); has "unknown choice refused" "rc=2" "$o"
 o=$(x45 "$TOK45"); hasnt "a token given as an argument is not logged" "$SEC45" "$(cat "$TT/log")"; x45 summary "$TOK45" >/dev/null; hasnt "nor as a wrong argument" "$SEC45" "$(cat "$TT/log")"
+o=$(PAIR=1 tty45 '\n' setup); has "setup with a working bot adds a person" "MÃ GHÉP" "$o"; hasnt "without asking for the token" "Dán token" "$o"
+o=$(tty45 'token\n\n' setup); hasnt "or replaces the token when asked" "MÃ GHÉP" "$o"; has "after the same note" "máy chủ của Telegram" "$o"; has "the bot goes on" "rc=0" "$(x45 status)"
 o=$(PAIR=1 x45 pair); has "nobody sends the code: said so" "rc=1" "$o"
 o=$(x45 fn tele_after_install); has "after an upgrade the bot runs again" "bản mới" "$o"
 o=$(x45 off); has "off" "rc=0" "$o"; has "status document: off again" '"state": "off"' "$(x45 fn tele_state_json)"; o=$(x45 fn tele_after_install); hasnt "an upgrade does not switch it on" "bản mới" "$o"
@@ -132,7 +134,7 @@ import json, re, sys
 src = open(sys.argv[1]).read(); a = src.index("# ---- Telegram bot: a bot"); code = src[a:src.index("# ---- Root causes", a)]
 got = []
 env = {"json": json, "NOW": 10000, "fact": lambda n: sys.argv[2] or None, "guide": lambda *a: a, "T": lambda *a: a, "issue": lambda c, *a, **k: got.append(c), "unknown": lambda c, *a, **k: got.append(c + "_UNKNOWN")}
-exec(code, env); print(got, (env["telegram"] or {}).get("state"))
+exec(code, env); print(got, (env["telegram"] or {}).get("state")); assert env["telegram"] is None or set(env["telegram"]) == {"enabled", "state", "recipients", "last_sent_at"}, env["telegram"]
 P
 }
 has "revoked is an issue" "['TELEGRAM_FAILED'] revoked" "$(pr45 '{"state":"revoked"}')"; has "stopped is an issue" "['TELEGRAM_FAILED']" "$(pr45 '{"state":"stopped"}')"

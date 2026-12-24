@@ -812,7 +812,7 @@ class Commands(Base):
         self.assertEqual((rc, json.loads(out)["state"]), (0, "unknown"))
         self.paired()
         d = json.loads(self.cli("state-json")[1])
-        self.assertEqual((d["state"], d["people"]), ("ok", 1))
+        self.assertEqual((d["enabled"], d["state"], d["recipients"]), (True, "ok", 1))
         self.assertNotIn(str(ME), json.dumps(d))
         self.people()
         self.assertEqual(json.loads(self.cli("state-json")[1])["state"], "waiting")

@@ -22,7 +22,7 @@ tele_usage() {
     cat <<USAGE
 izz-immich v${VERSION}: $(t 'bot Telegram' 'Telegram bot')
 
-  sudo izz-immich telegram setup              $(t 'nối bot, hoặc thay token' 'connect a bot, or replace its token')
+  sudo izz-immich telegram setup              $(t 'nối bot, thêm người, hoặc thay token' 'connect a bot, add a person, or replace the token')
   sudo izz-immich telegram status             $(t 'xem bot có hoạt động không' 'see if the bot works')
   sudo izz-immich telegram test               $(t 'gửi tin thử' 'send a test message')
   sudo izz-immich telegram pair               $(t 'thêm một người' 'add a person')
@@ -59,7 +59,8 @@ tele_do() {   # also called by the menu
     local verb="$1"; shift
     case "$verb" in
         status)  tele_status ;;
-        setup)   web_locked tele_setup && tele_pair ;;
+        setup)   if [ "${1:-}" != token ] && tele_add_instead; then tele_pair
+                 else web_locked tele_setup && tele_pair; fi ;;
         pair)    tele_pair ;;
         people)  tele_need_setup && tele_people ;;
         unpair)  tele_need_setup && tele_unpair "${1:-}" ;;
@@ -108,6 +109,17 @@ tele_need_user() {
     [ "$uid" -gt 0 ] && [ "$uid" -lt 1000 ] && [[ "$shell" == */nologin || "$shell" == */false ]] && [ "$g" = "$TELE_USER" ] && [ "$uid" != "$(id -u "$WEB_USER")" ] \
         || { say_bad "$(t "Người dùng $TELE_USER có quyền quá rộng hoặc là người thật. Dừng lại." "The user $TELE_USER has too many rights or is a real person. Stopping.")"; return 1; }
     install -d -m 700 -o "$TELE_USER" -g "$WEB_USER" "$TELE_DIR"      # as StateDirectory= in the unit
+}
+
+# The page says "telegram setup" to add somebody: with a bot that works nobody
+# should need the token again for that.
+tele_add_instead() {
+    local a
+    web_installed && tele_has_token && [ -d "$TELE_DIR" ] && tele_enabled && tele_active || return 1
+    case "$(tele_state)" in ok|waiting) ;; *) return 1 ;; esac
+    web_has_tty || return 0
+    read -rp "$(t "Bot đang hoạt động. Enter để thêm một người, hoặc gõ 'token' để thay token:" "The bot is working. Press Enter to add a person, or type 'token' to replace the token:") " a < /dev/tty || a=""
+    [ "$a" != token ]
 }
 
 # ---- Setup ---------------------------------------------------------------------
@@ -349,12 +361,12 @@ tele_remove() {
 
 # For the status document: numbers and one word, no names.
 tele_state_json() {
-    local word out
-    if ! tele_has_token || ! tele_enabled; then word=off
+    local word out on=true
+    if ! tele_has_token || ! tele_enabled; then word=off; on=false
     elif ! tele_active; then word=stopped
-    elif out=$(tele_py state-json) && [[ "$out" == '{"state": "'* ]]; then printf '%s\n' "$out"; return 0
+    elif out=$(tele_py state-json) && [[ "$out" == '{"enabled": true, "state": "'* ]]; then printf '%s\n' "$out"; return 0
     else word=unknown; fi
-    printf '{"state": "%s", "people": null, "since": null, "last_sent_at": null, "blocked": 0, "summary": null}\n' "$word"
+    printf '{"enabled": %s, "state": "%s", "recipients": null, "last_sent_at": null}\n' "$on" "$word"
 }
 
 # ---- Menu ------------------------------------------------------------------------------
@@ -390,7 +402,7 @@ telegram_menu() {
                clear; tele_do summary "$a"; pause_return ;;
             5) tele_menu_notify ;;
             6) clear; if tele_enabled; then tele_do off; else tele_do on; fi; pause_return ;;
-            7) clear; tele_do setup; pause_return ;;
+            7) clear; tele_do setup token; pause_return ;;
             8) clear; tele_do remove; pause_return ;;
         esac
     done

@@ -1026,7 +1026,7 @@ try:
     telegram = json.loads(fact("telegram") or "null")
 except ValueError:
     pass
-telegram = telegram if isinstance(telegram, dict) else {"state": "unknown", "people": None, "since": None, "last_sent_at": None, "summary": None} if fact("telegram") is not None else None
+telegram = telegram if isinstance(telegram, dict) else {"enabled": True, "state": "unknown"} if fact("telegram") is not None else None
 tg = (telegram or {}).get("state")
 tg_words = {"revoked": ("Telegram không nhận token của bot nữa.", "Telegram no longer accepts the token of the bot."),
             "conflict": ("Có chương trình khác đang dùng cùng token.", "Another program is using the same token."),
@@ -1038,6 +1038,7 @@ if tg == "unknown":
 elif tg in tg_words and (tg != "offline" or (telegram.get("since") and NOW - telegram["since"] > 3600)):
     issue("TELEGRAM_FAILED", "warning", "system", T("Bot Telegram không hoạt động", "The Telegram bot is not working"), T(*tg_words[tg]),
           T("Bạn sẽ không nhận được cảnh báo qua Telegram.", "You will not get alerts through Telegram."), guide_=tg_guide)
+telegram = telegram and {k: telegram.get(k) for k in ("enabled", "state", "recipients", "last_sent_at")}      # what the page knows
 
 # ---- Root causes ---------------------------------------------------------------------------
 STOPPED = ["IMMICH_DOWN", "IMMICH_PARTIAL", "IMMICH_NO_ANSWER"]
