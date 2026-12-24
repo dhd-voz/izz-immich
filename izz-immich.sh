@@ -906,6 +906,22 @@ backup_status_get() {
     grep -m1 "^$1=" "$f" 2>/dev/null | cut -d= -f2-
 }
 
+# What the checks of the backup job left on the backup disk (lib/40-backup.sh).
+# Read only from the registered disk; a missing file means "never checked".
+bk_note_get() { [ -f "${BACKUP_MOUNT}/$1" ] && grep -m1 "^$2=" "${BACKUP_MOUNT}/$1" 2>/dev/null | cut -d= -f2-; }
+backup_findings() {   # sets H_BK_SUSPECT H_BK_DAMAGED H_BK_TESTFAIL H_BK_ONLY_SUSPECT
+    local uuid
+    H_BK_SUSPECT=false; H_BK_DAMAGED=false; H_BK_TESTFAIL=false; H_BK_ONLY_SUSPECT=false
+    uuid=$(state_get BACKUP_UUID)
+    [ -n "$uuid" ] && [ "$(findmnt -no UUID "$BACKUP_MOUNT" 2>/dev/null)" = "$uuid" ] || return 0
+    [ -f "${BACKUP_MOUNT}/.izz-suspect" ] && H_BK_SUSPECT=true
+    [ "$(bk_note_get .izz-integrity result)" = damaged ] && H_BK_DAMAGED=true
+    [ "$(bk_note_get .izz-restoretest result)" = failed ] && H_BK_TESTFAIL=true
+    # Such a run is recorded as "partial" although every part was saved.
+    [ "$H_BK_SUSPECT" = true ] && [ "$(backup_status_get db)$(backup_status_get library)$(backup_status_get config)" = okokok ] && H_BK_ONLY_SUSPECT=true
+    return 0
+}
+
 # =============================================================================
 #  HEALTH SNAPSHOT — single source of truth for the dashboard, module
 #  preconditions and the diagnostic report.
@@ -983,6 +999,8 @@ health_snapshot() {
         fi
     fi
 
+    backup_findings
+
     [ "$TS_OK" = true ] && H_SERVE=$(quick 5 tailscale serve status 2>/dev/null | count_matches "^https://")
 
     # ---- Things the user should do ----------------------------------------
@@ -1034,12 +1052,18 @@ health_snapshot() {
                        "Only ${H_DISK_FREE}GB free on ${H_DISK_WHERE} — Immich crashes when it fills")")
     fi
     if [ "$IMMICH_INSTALLED" = true ]; then
+        [ "$H_BK_SUSPECT" = true ] && H_TODO+=("$(t 'Ảnh thay đổi BẤT THƯỜNG, ĐỪNG xoá gì. Vào Kiểm tra bản sao lưu' \
+                                                    'UNUSUAL changes to the photos, delete NOTHING. Open Check the backup')")
+        [ "$H_BK_DAMAGED" = true ] && H_TODO+=("$(t 'Có tệp hỏng trong bản sao lưu hoặc ảnh gốc. Vào Kiểm tra bản sao lưu' \
+                                                    'Damaged files in the backup or the originals. Open Check the backup')")
+        [ "$H_BK_TESTFAIL" = true ] && H_TODO+=("$(t 'Khôi phục thử KHÔNG đạt. Vào Kiểm tra bản sao lưu' \
+                                                     'The restore test FAILED. Open Check the backup')")
         case "$H_BACKUP" in
             off)      H_TODO+=("$(t 'Chưa có sao lưu tự động — ảnh chưa được bảo vệ' 'No automatic backup — photos are unprotected')") ;;
             inactive) H_TODO+=("$(t 'Lịch sao lưu đã bật nhưng KHÔNG hoạt động' 'Backup timer is enabled but NOT active')") ;;
             offline)  H_TODO+=("$(t 'Ổ sao lưu đã cấu hình KHÔNG được mount đúng UUID' 'The configured backup disk is NOT mounted with the expected UUID')") ;;
             failed)   H_TODO+=("$(t 'Lần sao lưu/systemd gần nhất THẤT BẠI — xem nhật ký' 'The last backup/systemd run FAILED — check the log')") ;;
-            partial)  H_TODO+=("$(t 'Lần sao lưu gần nhất KHÔNG ĐẦY ĐỦ' 'The last backup was INCOMPLETE')") ;;
+            partial)  [ "$H_BK_ONLY_SUSPECT" = true ] || H_TODO+=("$(t 'Lần sao lưu gần nhất KHÔNG ĐẦY ĐỦ' 'The last backup was INCOMPLETE')") ;;
             stale)    H_TODO+=("$(t "Bản sao lưu tốt gần nhất đã ${H_BACKUP_AGE} giờ" "Last good backup is ${H_BACKUP_AGE} hours old")") ;;
             unknown)  H_TODO+=("$(t 'Chưa từng có lần sao lưu thành công nào' 'No backup has ever succeeded yet')") ;;
         esac
@@ -6421,6 +6445,9 @@ module_diagnostics() {
          echo ""; hr; echo " $(t 'Sao lưu' 'Backup')"; hr
          echo "$(t 'Trạng thái' 'State'): $H_BACKUP   $(t 'ổ sao lưu còn' 'backup disk free'): ${H_BK_FREE:-?}GB"
          sed 's/^/  /' "${BACKUP_MOUNT}/.izz-last-status" 2>/dev/null
+         [ "$H_BK_SUSPECT" = true ] && say_warn "$(t 'Có thay đổi bất thường đang chờ bạn trả lời' 'An unusual change is waiting for your answer')"
+         [ "$H_BK_DAMAGED" = true ] && say_bad "$(t 'Có tệp hỏng trong bản sao lưu hoặc ảnh gốc' 'Damaged files in the backup or the originals')"
+         [ "$H_BK_TESTFAIL" = true ] && say_bad "$(t 'Khôi phục thử gần nhất không đạt' 'The last restore test failed')"
          pause_return ;;
       2) clear
          local home rpt
@@ -6464,19 +6491,30 @@ build_dashboard() {
         off)      bk_txt="$(t 'chưa thiết lập' 'not configured')" ;;
         *)        bk_txt="$H_BACKUP" ;;
     esac
+    # The last run may be fine and the backup still not: that must not look green.
+    local bk_dot="$H_BACKUP" bk_bad=""
+    if [ "$H_BK_SUSPECT" = true ]; then bk_bad="$(t 'BẤT THƯỜNG, cần bạn xem' 'UNUSUAL, needs a look')"
+    elif [ "$H_BK_DAMAGED" = true ]; then bk_bad="$(t 'CÓ TỆP HỎNG' 'DAMAGED FILES')"
+    elif [ "$H_BK_TESTFAIL" = true ]; then bk_bad="$(t 'KHÔI PHỤC THỬ KHÔNG ĐẠT' 'RESTORE TEST FAILED')"; fi
+    if [ -n "$bk_bad" ]; then
+        case "$H_BACKUP" in
+            ok|stale) bk_txt="$bk_bad"; bk_dot=bad ;;
+            partial)  bk_dot=bad; if [ "$H_BK_ONLY_SUSPECT" = true ]; then bk_txt="$bk_bad"; else bk_txt="$bk_txt, $bk_bad"; fi ;;
+        esac
+    fi
     local imm_txt; imm_txt="$(state_label "$H_IMMICH")"
     [ "$H_IMMICH" = none ] || imm_txt="${imm_txt}  —  :${H_PORT}"
     DASH="$(dot "$H_DOCKER")  Docker        $(state_label "$H_DOCKER")
 $(dot "$H_IMMICH")  Immich        ${imm_txt}
 $(dot "$H_DISK")  $(t 'Ổ đĩa' 'Disk')          $(t 'còn' 'free') ${H_DISK_FREE}GB  (${H_DISK_WHERE})
-$(dot "$H_BACKUP")  $(t 'Sao lưu' 'Backup')       ${bk_txt}
+$(dot "$bk_dot")  $(t 'Sao lưu' 'Backup')       ${bk_txt}
 $(dot "$([ "$GPU_READY" = true ] && echo up || echo down)")  GPU           ${HAS_GPU}
 $(dot "$([ "$TS_OK" = true ] && echo up || echo down)")  $(t 'Từ xa' 'Remote')        ${ts_txt}${todo_txt}"
 
     # Compact form for small windows: whiptail silently cuts long text, and the
     # part it cuts is the to-do list.
     local n=${#H_TODO[@]}
-    DASH_SMALL="$(dot "$H_DOCKER") Docker  $(dot "$H_IMMICH") Immich  $(dot "$H_DISK") $(t 'Ổ' 'Disk') ${H_DISK_FREE}GB  $(dot "$H_BACKUP") $(t 'Sao lưu' 'Backup')"
+    DASH_SMALL="$(dot "$H_DOCKER") Docker  $(dot "$H_IMMICH") Immich  $(dot "$H_DISK") $(t 'Ổ' 'Disk') ${H_DISK_FREE}GB  $(dot "$bk_dot") $(t 'Sao lưu' 'Backup')"
     if [ "$n" -eq 0 ]; then DASH_SMALL="${DASH_SMALL}\n✅ $(t 'Mọi thứ đang hoạt động tốt' 'Everything looks healthy')"
     else
         DASH_SMALL="${DASH_SMALL}\n⚠️  ${H_TODO[0]}"
