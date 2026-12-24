@@ -200,9 +200,24 @@ addresses, passwords or logs.'
     say_info "$(t 'Nhật ký' 'Log'): $LOG_FILE"
     return 1
 }
-# The unit may use no address of this machine except the two of systemd-resolved.
+# The unit denies all private addresses. A name service in the home network has
+# one of them, so exactly that address is let through, freshly read at each start.
+# One on this machine is not: that would open every other port here as well.
+TELE_RESOLV="/etc/resolv.conf"
+tele_dns_allow() {
+    local f="$WEB_UNIT_DIR/$TELE_UNIT.d/izz-immich-dns.conf" a list=""
+    while read -r a; do
+        case "$a" in 127.*|::1|0.0.0.0|::) continue ;; esac
+        # An address and nothing else: a "/0" here would open everything.
+        [[ "$a" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ || "$a" =~ ^[0-9A-Fa-f:]*:[0-9A-Fa-f:]+$ ]] && list+=" $a"
+    done < <(awk '$1 == "nameserver" { sub(/%.*/, "", $2); print $2 }' "$TELE_RESOLV" 2>/dev/null)
+    if [ -n "$list" ]; then web_dropin "$f" "[Service]" "IPAddressAllow=${list# }" || return 1
+    elif [ -e "$f" ]; then rm -f -- "${f:?}" || return 1
+    else return 0; fi
+    systemctl daemon-reload >>"$LOG_FILE" 2>&1
+}
 tele_resolver_hint() {
-    grep -E '^nameserver[[:space:]]+(127\.|::1)' /etc/resolv.conf 2>/dev/null | grep -qvE '127\.0\.0\.5[34]([[:space:]]|$)' || return 0
+    grep -E '^nameserver[[:space:]]+(127\.|::1)' "$TELE_RESOLV" 2>/dev/null | grep -qvE '127\.0\.0\.5[34]([[:space:]]|$)' || return 0
     say_info "$(t 'Máy này dùng dịch vụ DNS riêng trên chính nó, mà bot bị chặn không cho nối vào. Có thể đó là lý do.' 'This machine runs its own DNS service, which the bot is not allowed to reach. That may be the reason.')"
 }
 tele_save_token() {
@@ -224,6 +239,7 @@ tele_start() {
     local i pid uid s=""
     WEB_WHY=""
     rm -f -- "${TELE_DIR:?}/health.json"              # the old report says nothing about this start
+    tele_dns_allow || { WEB_WHY=$(t 'không ghi được cấu hình mạng của bot' 'the network settings of the bot could not be written'); return 1; }
     systemctl enable "$TELE_UNIT" >>"$LOG_FILE" 2>&1 && systemctl restart "$TELE_UNIT" >>"$LOG_FILE" 2>&1 \
         || { WEB_WHY=$(t 'dịch vụ không khởi động được' 'the service could not be started'); return 1; }
     for ((i = 0; i < TELE_WAIT_SEC; i++)); do
@@ -330,7 +346,10 @@ tele_status() {
     tele_need_setup || return 1
     if ! tele_enabled; then echo "○  $(t 'Bot Telegram: đang TẮT. Bật: sudo izz-immich telegram on' 'Telegram bot: OFF. Turn it on: sudo izz-immich telegram on')"; return 1; fi
     if ! tele_active; then echo "❌ $(t 'Dịch vụ của bot KHÔNG chạy. Thử: sudo izz-immich telegram on' 'The service of the bot is NOT running. Try: sudo izz-immich telegram on')"; return 1; fi
-    tele_py status "$LANG_UI"
+    tele_py status "$LANG_UI" && return 0
+    # A server that moved to another network has another name service.
+    say_info "$(t 'Nếu máy vừa đổi mạng hoặc DNS, chạy: sudo izz-immich telegram on' 'If the server has just changed its network or DNS, run: sudo izz-immich telegram on')"
+    return 1
 }
 tele_test() {
     tele_need_setup || return 1
@@ -344,7 +363,7 @@ tele_test() {
 tele_forget() {
     local f
     tele_stop || { say_bad "$(t 'Không dừng được bot Telegram' 'Could not stop the Telegram bot')"; return 1; }
-    rm -f -- "$(tele_token_file)" "$(tele_token_file).old"
+    rm -f -- "$(tele_token_file)" "$(tele_token_file).old" "${WEB_UNIT_DIR:?}/$TELE_UNIT.d/izz-immich-dns.conf"
     for f in config people pair state alert-state health test; do rm -f -- "${TELE_DIR:?}/${f:?}.json"; done
     rm -f -- "${TELE_DIR:?}/.lock"
     [ ! -d "$TELE_DIR" ] || rmdir -- "$TELE_DIR" 2>>"$LOG_FILE" || log "telegram: $TELE_DIR is not empty, kept"

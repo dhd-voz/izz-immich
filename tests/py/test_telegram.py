@@ -69,7 +69,7 @@ class Fake(ThreadingHTTPServer):
         self.updates.append({"update_id": self.uid, **update})
 
     def text(self, text, who=ME, chat=None, date=None, lang="vi"):
-        sender = {"id": who, "is_bot": False, "first_name": "Nguoi \x1b[31m" + str(who), "language_code": lang}
+        sender = {"id": who, "is_bot": False, "first_name": "Nguoi \x1b[31m\\n" + str(who), "language_code": lang}
         self.push(message={"message_id": 1, "from": sender, "chat": chat or {"id": who, "type": "private"},
                            "date": int(time.time() if date is None else date), "text": text})
 
@@ -270,6 +270,7 @@ class Pairing(Base):
         self.assertIn("Đã ghép", out[0])
         self.assertEqual([p["id"] for p in self.store().people()], [ME])
         self.assertNotIn("\x1b", self.store().people()[0]["name"])
+        self.assertNotIn("\\", self.store().people()[0]["name"])
         self.assertEqual(self.ask(b, code, who=STRANGER), [])      # used
         self.assertEqual(len(self.store().people()), 1)
 

@@ -845,7 +845,7 @@ def directives(name):
 
 class Units(unittest.TestCase):
     ALL = ["izz-immich-web.socket", "izz-immich-web-taken.service", "izz-immich-web.service", "izz-immich-helper.service", "izz-immich-collector.service",
-           "izz-immich-job@.service", "izz-immich-plan@.service"]
+           "izz-immich-job@.service", "izz-immich-plan@.service", "izz-immich-telegram.service"]
     # Any of these gives the unit its own view of the mounts (systemd.exec(5)).
     OWN_MOUNTS = re.compile(r"^(ProtectSystem|ProtectHome|PrivateTmp|PrivateDevices|PrivateMounts|ProtectKernelTunables|ProtectKernelModules|"
                             r"ProtectKernelLogs|ProtectControlGroups|ProtectProc|ProcSubset|ProtectHostname|ReadWritePaths|ReadOnlyPaths|"
@@ -884,6 +884,13 @@ class Units(unittest.TestCase):
         self.assertEqual(set(web["InaccessiblePaths"][0].split()), {"-/run/docker.sock", "-/run/dbus", "-/run/tailscale"})
         for d in (web, hlp):
             self.assertEqual((d["ProtectSystem"], d["ProtectHome"], d["NoNewPrivileges"]), (["strict"], ["yes"], ["yes"]))
+
+    def test_the_telegram_bot_cannot_reach_private_networks(self):
+        d = directives("izz-immich-telegram.service")
+        denied = " ".join(d["IPAddressDeny"]).split()
+        for a in ("localhost", "link-local", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "fc00::/7"):
+            self.assertIn(a, denied)
+        self.assertEqual(d["IPAddressAllow"], ["127.0.0.53 127.0.0.54"])
 
     def test_systemd_holds_the_port_whatever_happens_to_the_page(self):
         sock, web = directives("izz-immich-web.socket"), directives("izz-immich-web.service")
