@@ -137,7 +137,7 @@ izz-immich session 1\n<origin>\n<device id>\n<challenge>
 
 **How long.** A device stays paired for 30 days after its last visit, and each visit starts the 30 days again; nobody has to type anything in between. So whoever holds an unlocked paired device can look at everything and start low and medium risk actions. The PIN guards risk `high` and the removal of other devices. A token (`csrf`) ends after 15 quiet minutes and with every restart of the server.
 
-**Limits.** A wrong code never cancels the code; the right code passes whatever the limit says. Wrong codes, challenges and signatures are counted per caller: the paired device, else the tailnet address reported by tailscaled, else "local" (all tunnels and programs of the server together). One caller gets 8 answers at the same time, all unpaired ones together 16 of 32. When all places are taken, the connection that has been silent for longest is closed.
+**Limits.** A wrong code never cancels the code; the right code passes whatever the limit says. Wrong codes, challenges and signatures are counted per address: the tailnet address reported by tailscaled, else "local" (all tunnels and programs of the server together); never per device, or a stolen cookie could use up the share of its owner. One caller (a paired device, else an address) gets 8 answers at the same time, all unpaired ones together 16 of 32. When all places are taken, the connection that has been silent for longest is closed.
 
 **Secrets.** Every text in every answer passes the secret rules of `redact_report` (values of password, token, key, cookie; user parts of URLs; share links). Addresses and host names stay. This is the second layer: the tool must not print secrets.
 

@@ -942,7 +942,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if store.session_valid(d, csrf, self.now):
             self.server.allow((d["id"], False), GETS_PER_MINUTE)
             return self.welcome(d, csrf)
-        self.server.allow(("challenge", self.caller), CHALLENGES_PER_MINUTE)
+        self.server.allow(("challenge", self.address()), CHALLENGES_PER_MINUTE)
         self.answer({"paired": False, "challenge": store.challenge(d, self.now), "device": {"id": d["id"]}})
 
     def post_session(self):
@@ -950,7 +950,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         d = store.device(self.cookies(), self.origin, self.now)
         if not d:
             raise Refuse("NOT_PAIRED")
-        self.server.allow(("signature", self.caller), CHALLENGES_PER_MINUTE)
+        self.server.allow(("signature", self.address()), CHALLENGES_PER_MINUTE)
         b = self.body(["challenge", "signature"])
         if not isinstance(b["challenge"], str) or not store.answered(d, b["challenge"], b["signature"], self.now):
             raise Refuse("NOT_PAIRED")
@@ -1020,7 +1020,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             d, token = self.server.store.pair(read_object(self.server.cfg.pair), code, name, b["key"], self.origin, self.now)
         except Refuse:
             # Counted only now: whoever has the right code gets in, however busy others are guessing.
-            self.server.allow(("wrong code", self.caller), WRONG_PER_MINUTE)
+            self.server.allow(("wrong code", self.address()), WRONG_PER_MINUTE)
             raise
         self.note("paired", device=d["id"], name=name)
         self.answer(self.session(d, self.server.store.session_open(d, self.now)), cookie=self.cookie(token, DEVICE_IDLE))
