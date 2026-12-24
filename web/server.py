@@ -329,6 +329,16 @@ class Inline(html.parser.HTMLParser):
         return " ".join("'sha256-" + base64.b64encode(hashlib.sha256(t.encode()).digest()).decode() + "'" for t in self.found[tag]) or "'none'"
 
 
+# We have no service worker. If the browser asks for the script of one, another page that once answered on
+# this port left it behind, and it would stand between the browser and us for ever. This replaces it.
+NO_WORKER = b"""self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', e => e.waitUntil((async () => {
+  for (const name of await caches.keys()) await caches.delete(name);
+  await self.registration.unregister();
+  for (const c of await self.clients.matchAll({ type: 'window' })) c.navigate(c.url);
+})()));
+"""
+
 API_CSP = "default-src 'none'; frame-ancestors 'none'"
 
 
@@ -818,6 +828,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             path, _, self.query = self.path.partition("?")
             m = re.fullmatch(r"/api/jobs/([^/]+)", path) if self.command == "GET" else None
             self.job_id = m[1] if m else ""
+            if self.headers.get("Service-Worker") == "script" and self.command == "GET":
+                return self.send(NO_WORKER, "text/javascript; charset=utf-8", API_CSP)
             route = routes.get(path) or (Handler.get_job if m else None)
             if not route:
                 raise Refuse("NOT_FOUND")

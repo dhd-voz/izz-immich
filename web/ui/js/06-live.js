@@ -1,7 +1,8 @@
 /* The real data source: HTTP API of web/server.py (docs/CONTRACT.md 5). Same interface as 05-demo.js.
 
-   Who we are is in two halves: an HttpOnly cookie that no script can read, and a key in localStorage. The cookie
-   also reaches Immich, because cookies ignore the port; localStorage does not. The server wants both.
+   Who we are is in two halves: an HttpOnly cookie that no script can read, and a private key that no script can
+   export, kept by the browser in IndexedDB. The cookie alone gives a challenge; signing it gives the token for this
+   page. So a page that took over our port while the server was away has nothing in hand that works afterwards.
 
    Errors: an answer of the server has .code and .text {vi,en}. Without an answer there is no .text and .code is
    NETWORK or TIMEOUT: then nobody knows whether the request arrived, and nothing here sends a POST twice. */
@@ -10,7 +11,7 @@
 const App = window.App, S = App.s;
 const STALE = 120;                                  // seconds; the collector measures every 30
 const EVERY = { status: 10e3, away: 15e3, job: 1e3, tick: 1e3 };
-let key = App.store.get('key') || '', csrf = '';
+let csrf = '';
 let measured = null;                                // {age, at}: age of the measurement when it arrived, and our clock then
 let following = '', failed = 0, last = 0, timer = 0;
 
@@ -19,7 +20,6 @@ const lost = code => Object.assign(new Error(code), { code });
 async function send(method, path, body, seconds = 12) {
   const headers = {};
   if (csrf) headers['X-Izz-Csrf'] = csrf;
-  if (path === '/api/session') headers['X-Izz-Key'] = key;
   if (method === 'POST') headers['Content-Type'] = 'application/json';
   const stop = new AbortController(), t = setTimeout(() => stop.abort(), seconds * 1000);
   let r, j;
@@ -31,6 +31,39 @@ async function send(method, path, body, seconds = 12) {
   if (!j || typeof j.error !== 'string' || !j.message) throw lost('NETWORK');       // something else answers on this address
   const e = lost(j.error); e.text = j.message; e.status = r.status; throw e;
 }
+/* ---------- the key of this device ---------- */
+const ECDSA = { name: 'ECDSA', namedCurve: 'P-256', hash: 'SHA-256' };
+const keys = fn => new Promise((ok, no) => {
+  const r = indexedDB.open('izz-immich', 1);
+  r.onupgradeneeded = () => r.result.createObjectStore('keys');
+  r.onerror = () => no(r.error);
+  r.onsuccess = () => {
+    const db = r.result, tx = db.transaction('keys', 'readwrite'), q = fn(tx.objectStore('keys'));
+    tx.oncomplete = () => { db.close(); ok(q && q.result); };
+    tx.onerror = tx.onabort = () => { db.close(); no(tx.error); };
+  };
+});
+const b64 = raw => btoa(String.fromCharCode(...new Uint8Array(raw))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const sign = (key, text) => crypto.subtle.sign(ECDSA, key, new TextEncoder().encode(text));
+/* Not exportable, stored, and tried out as it came back from the store: a device whose key is gone after a reload
+   is no use. There is no weaker way in for a browser that cannot do this. */
+async function newKey() {
+  try {
+    const pair = await crypto.subtle.generateKey(ECDSA, false, ['sign', 'verify']);
+    await keys(s => s.put(pair.privateKey, 'new'));
+    const key = await keys(s => s.get('new'));
+    if (key.extractable || !await crypto.subtle.verify(ECDSA, pair.publicKey, await sign(key, 'x'), new TextEncoder().encode('x'))) throw new Error('key');
+    return { key, pub: b64(await crypto.subtle.exportKey('raw', pair.publicKey)) };
+  } catch (e) {
+    console.warn('izz-immich:', e);
+    throw Object.assign(lost('NO_WEBCRYPTO'), { text: {
+      vi: 'Trình duyệt này không giữ được khoá bảo mật nên không ghép được. Hãy cập nhật trình duyệt, tắt chế độ ẩn danh, và mở trang bằng địa chỉ http://127.0.0.1 hoặc https.',
+      en: 'This browser cannot keep a security key, so it cannot be paired. Update the browser, leave private mode, and open the page at http://127.0.0.1 or https.' } });
+  }
+}
+/* The marker tells the other tabs of this browser; it is no secret. */
+async function forgetKey() { App.store.set('device', ''); try { await keys(s => s.clear()); } catch (e) { console.warn('izz-immich:', e); } unpaired(); }
+
 /* The token of an open page ends after 15 quiet minutes. The server refuses such a request before doing
    anything, so it is safe to renew the token and send the same request again, once. */
 async function call(method, path, body, seconds) {
@@ -44,7 +77,14 @@ async function call(method, path, body, seconds) {
 }
 let opening = null;
 const session = () => opening || (opening = (async () => {
-  const j = await send('GET', '/api/session');
+  let j = await send('GET', '/api/session');
+  if (j.challenge) {
+    const me = await keys(s => s.get('device')).catch(() => null);
+    if (me && me.id === j.device.id) {
+      const signature = b64(await sign(me.key, `izz-immich session 1\n${location.origin}\n${me.id}\n${j.challenge}`));      // the same text as in web/server.py
+      try { j = await send('POST', '/api/session', { challenge: j.challenge, signature }); } catch (e) { if (e.code !== 'NOT_PAIRED') throw e; }
+    }
+  }
   if (j.paired) { csrf = j.csrf; S.session = { ...j, pin_set: j.pin_set == null && S.session && S.session.paired ? S.session.pin_set : j.pin_set }; } else unpaired();
 })().finally(() => { opening = null; }));
 function unpaired() {
@@ -155,7 +195,7 @@ function tick() {
 document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - last > 3000) refresh(false); });
 addEventListener('online', () => refresh(false));
 /* Paired, or removed, in another tab of this browser. */
-addEventListener('storage', e => { if (e.key === 'izz-key' && (e.newValue || '') !== key) { key = e.newValue || ''; csrf = ''; unpaired(); refresh(); } });
+addEventListener('storage', e => { if (e.key === 'izz-device') { unpaired(); refresh(); } });
 
 /* ---------- the data interface ---------- */
 App.data = {
@@ -177,19 +217,22 @@ App.data = {
     }
     following = ''; follow(r.job_id); App.render(); return r;
   },
-  async setPin(pin) { await call('POST', '/api/pin', { pin }); S.session = { ...S.session, pin_set: true }; App.render(); },
+  /* The PIN is set at the terminal of the server. This asks again whether there is one. */
+  async pinCheck() { await session(); App.render(); return !!S.session.pin_set; },
   async pair(code, device) {
-    const j = await send('POST', '/api/pair', { code, device: device || '' });
-    key = j.key; csrf = j.csrf; App.store.set('key', key);
-    const { key: _, ...rest } = j; S.session = rest; online(true);
+    const { key, pub } = await newKey();
+    const j = await send('POST', '/api/pair', { code, device: device || '', key: pub });
+    csrf = j.csrf; S.session = j; online(true);
+    await keys(s => { s.put({ id: j.device.id, key }, 'device'); return s.delete('new'); });
+    App.store.set('device', j.device.id);
     await refresh();
   },
   async devices() { return (await call('GET', '/api/devices')).devices; },
-  async revoke(id) { await call('POST', '/api/devices/revoke', { id }); if (S.session.device && S.session.device.id === id) { key = ''; App.store.set('key', ''); unpaired(); } },
+  async revoke(id, pin) { await call('POST', '/api/devices/revoke', pin ? { id, pin } : { id }); if (S.session.device && S.session.device.id === id) await forgetKey(); },
   async logout() {
     try { await call('POST', '/api/logout', {}); }
-    catch (e) { if (e.code !== 'NOT_PAIRED') { if (e.code === 'NOT_SAVED') { key = ''; App.store.set('key', ''); unpaired(); } throw e; } }
-    key = ''; App.store.set('key', ''); unpaired();
+    catch (e) { if (e.code !== 'NOT_PAIRED') { if (e.code === 'NOT_SAVED') await forgetKey(); throw e; } }
+    await forgetKey();
   },
   async adminCreated() { await refresh(); },
 };

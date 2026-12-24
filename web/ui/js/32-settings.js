@@ -128,7 +128,7 @@ const DETAIL = {
   },
   pin() {
     if (S.session && S.session.pin_set === false) return K.pinForm(false);
-    return `<p>${t('Trang hỏi mã này trước khi cài đặt hoặc cập nhật Immich. Nhập sai 5 lần thì khoá 15 phút.', 'The page asks for it before installing or updating Immich. Five wrong tries lock it for 15 minutes.')}</p><h3>${t('Đổi hoặc quên mã PIN', 'Change or forgot the PIN')}</h3><p class="dim">${t('Vì an toàn, chỉ xoá được mã cũ trên máy chủ. Xoá xong, mở lại trang này để đặt mã mới.', 'For safety the old PIN can only be cleared on the server. Then open this page again to set a new one.')}</p>${K.cmd('sudo izz-immich web pin-reset')}`;
+    return `<p>${t('Trang hỏi mã này trước khi cài đặt, cập nhật, chọn ổ sao lưu hoặc gỡ thiết bị khác. Nhập sai 5 lần thì khoá 15 phút.', 'The page asks for it before installing, updating, choosing a backup disk or removing another device. Five wrong tries lock it for 15 minutes.')}</p><h3>${t('Đổi hoặc quên mã PIN', 'Change or forgot the PIN')}</h3><p class="dim">${t('Vì an toàn, mã PIN chỉ đặt được trên máy chủ. Mã cũ còn dùng cho tới khi bạn gõ xong mã mới.', 'For safety the PIN can only be set on the server. The old one works until you have typed the new one.')}</p>${K.cmd('sudo izz-immich web pin-reset')}`;
   },
   alerts: () => `<p>${t('Công cụ có thể nhắn cho bạn qua ntfy hoặc Telegram khi sao lưu hỏng hay ổ sắp đầy, kể cả khi bạn không mở trang này.', 'The tool can message you through ntfy or Telegram when a backup fails or a disk fills up, even when this page is closed.')}</p><p class="su-note">${App.ic('wait', 22)}<span>${t('Trang này chưa đọc được báo tin đang bật hay tắt. Xem và đổi trong công cụ trên máy chủ.', 'This page cannot read yet whether alerts are on. See and change it in the tool on the server.')}</span></p>${K.cmd('sudo izz-immich')}`,
   off: () => `<p>${t('Lệnh này tắt trang điều khiển ngay. Immich, ảnh và lịch sao lưu vẫn chạy như thường.', 'This turns the control page off at once. Immich, your photos and the backup schedule keep running.')}</p>${K.cmd('sudo izz-immich web off')}<h3>${t('Bật lại', 'Turn it on again')}</h3>${K.cmd('sudo izz-immich web on')}<p class="dim">${t('Tắt rồi thì trang này không mở được nữa, nên hãy chép lệnh bật lại trước.', 'Once it is off this page cannot be opened, so copy the second command first.')}</p>`,
@@ -159,12 +159,14 @@ App.on('set.problem', part => { App.go('home'); App.select(part); });
 App.on('set.devices', loadDevices);
 App.on('set.revoke', id => {
   const d = (C.devices || []).find(x => String(x.id) === id); if (!d) return;
-  App.dialog({ title: t(`Gỡ ${d.name}?`, `Remove ${d.name}?`), body: `<p>${t('Thiết bị này sẽ không vào được trang điều khiển nữa. Ứng dụng Immich và ảnh trên đó không bị ảnh hưởng.', 'It will lose access to this control page. The Immich app and the photos on it are not affected.')}</p>`, actions: [{ label: t('Gỡ thiết bị', 'Remove the device'), a: 'set.revoke-yes:' + id, id: 'set-yes' }] });
+  App.dialog({ title: t(`Gỡ ${d.name}?`, `Remove ${d.name}?`), body: `<p>${t('Thiết bị này sẽ không vào được trang điều khiển nữa. Ứng dụng Immich và ảnh trên đó không bị ảnh hưởng.', 'It will lose access to this control page. The Immich app and the photos on it are not affected.')}</p>${S.session && S.session.pin_set === false ? '' : `<label class="field" for="set-rm-pin"><span>${t('Mã PIN 6 số', '6-digit PIN')}</span><input id="set-rm-pin" class="pin" type="password" inputmode="numeric" autocomplete="off" maxlength="6"></label>`}`, actions: [{ label: t('Gỡ thiết bị', 'Remove the device'), a: 'set.revoke-yes:' + id, id: 'set-yes' }] });
 });
 App.on('set.revoke-yes', async id => {
+  const f = document.getElementById('set-rm-pin'), pin = f ? f.value : '';
+  if (f && !/^\d{6}$/.test(pin)) { App.toast(t('Mã PIN gồm đúng 6 số.', 'The PIN has exactly 6 digits.')); return f.focus(); }
   App.closeDialog(); C.revoking = id; App.render();
   try {
-    await App.data.revoke(id); await loadDevices();
+    await App.data.revoke(id, pin); await loadDevices();
     // The list is read again: the device counts as removed only when it is really gone from it.
     if (C.devices && !C.devices.some(x => String(x.id) === id)) App.toast(t('Đã gỡ thiết bị.', 'Device removed.'));
     else if (C.devices && !App.data.demo) App.toast(t('Thiết bị vẫn còn trong danh sách. Thử lại.', 'The device is still on the list. Try again.'));

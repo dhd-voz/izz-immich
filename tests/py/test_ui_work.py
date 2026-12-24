@@ -163,15 +163,11 @@ class Work(unittest.TestCase):
         self.assertIsNone(p.evaluate("App.s.job")); self.assertIn("đã thay đổi", self.text(p, "#dlg"))
         p.click("#plan-go"); p.wait_for_selector("#job")
 
-    def test_no_pin_yet_sets_one_then_continues(self):
+    def test_no_pin_yet_says_where_to_set_one_then_continues(self):
         p = self.open("patch"); p.evaluate("App.s.session.pin_set = false")
-        p.click("#iss-UPDATE_SECURITY"); p.click("#fix-UPDATE_SECURITY")
-        p.fill("#pin-new", "111111"); p.fill("#pin-again", "111111"); p.click("#pin-save")
-        p.wait_for_function("document.querySelector('#plan-err').textContent.includes('khó đoán')")
-        p.fill("#pin-new", "482915"); p.fill("#pin-again", "482911"); p.click("#pin-save")
-        self.assertIn("không giống", self.text(p, "#plan-err"))
-        p.fill("#pin-new", "482915"); p.fill("#pin-again", "482915"); p.click("#pin-save")
-        p.wait_for_selector("#plan-read")
+        p.click("#iss-UPDATE_SECURITY"); p.click("#fix-UPDATE_SECURITY"); p.wait_for_selector("#pin-check")
+        self.assertIn("sudo izz-immich web pin-reset", self.text(p, "#dlg")); self.assertEqual(p.locator("#dlg input").count(), 0)
+        p.click("#pin-check"); p.wait_for_selector("#plan-read")
 
     def test_refusals_and_lost_connection_are_explained(self):
         p = self.open("bad")
