@@ -155,7 +155,7 @@ class Overview(unittest.TestCase):
         def shown(p): return p.evaluate("[...document.querySelectorAll('#scene .im')].filter(e => getComputedStyle(e).opacity === '1').map(e => e.className.slice(3) + '-' + e.dataset.k)")
         for sc, want in (("ok", ["nas-ok", "copy-ok"]), ("bad", ["nas-disk", "copy-warn"]), ("warn", ["nas-ok", "copy-warn"]), ("offline", ["nas-off", "copy-off"]), ("setup", ["nas-off", "copy-off"])):
             with self.subTest(sc): p = self.open(sc); p.wait_for_timeout(100); self.assertEqual(shown(p), want)
-        p = self.open("bad"); self.set_status(p, "s.issues = s.issues.filter(i => i.code !== 'DISK_FULL'); s.parts.disk.state = 'ok'")
+        p = self.open("bad"); self.set_status(p, "s.issues = s.issues.filter(i => i.code !== 'DISK_FULL'); s.parts.disk.state = 'ok'"); p.wait_for_timeout(150)
         self.assertEqual(shown(p), ["nas-bar", "copy-warn"])
         self.assertEqual([p.locator(f".hs[data-part={x}]").get_attribute("data-state") for x in PARTS], ["ok", "bad", "ok", "warn"])
 
