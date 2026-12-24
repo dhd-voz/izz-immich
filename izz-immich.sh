@@ -67,7 +67,7 @@ ESP_GUID="c12a7328-f81f-11d2-ba4b-00a0c93ec93b"
 # user's first run. apfs-fuse's submodule commits are fixed by the parent SHA.
 APFS_FUSE_REPO="https://github.com/sgan81/apfs-fuse.git"
 APFS_FUSE_COMMIT="66b86bd525e8cb90f9012543be89b1f092b75cf3"
-IMMICH_CLI_IMAGE="ghcr.io/immich-app/immich-cli@sha256:893e12b5de29e0a75212b8383632bb102b919f30fd93e09b776ce77f1f18565e"
+IMMICH_CLI_IMAGE="ghcr.io/immich-app/immich-cli@sha256:2db17e7205f997a8d860dea04f9dc94b8ed366dc36e4281b0f564f578ec783ba"
 NVIDIA_TEST_IMAGE="ubuntu@sha256:008173c23f95b170204355c12626cb5a965d779a7e1283b09e9cffbb1bf33ca3"
 UFW_DOCKER_COMMIT="78366b6afe6e566cd53f7e55341889c2e3c863e7"
 UFW_DOCKER_URL="https://raw.githubusercontent.com/chaifeng/ufw-docker/${UFW_DOCKER_COMMIT}/ufw-docker"
@@ -3130,6 +3130,7 @@ sync
 # Retention by STATUS, not only by age: the newest MIN_OK valid sets are never
 # deleted, however old — a long run of failures must not erase the last good
 # backup. The set just taken is never touched.
+KEEP_UPTO=\$(cat "\${BACKUP_MOUNT}/.izz-keep-upto" 2>/dev/null)
 okc=0
 for s in \$(ls -1d "\${BACKUP_MOUNT}/sets/"*/ 2>/dev/null | sort -r); do
     s="\${s%/}"
@@ -3139,6 +3140,9 @@ for s in \$(ls -1d "\${BACKUP_MOUNT}/sets/"*/ 2>/dev/null | sort -r); do
       && grep -q '^library=ok' "\$s/manifest" 2>/dev/null && valid=yes
     if [ "\$s" = "\$SET" ]; then [ "\$valid" = yes ] && okc=\$((okc+1)); continue; fi
     if [ "\$valid" = yes ] && [ "\$okc" -lt "\$MIN_OK" ]; then okc=\$((okc+1)); continue; fi
+    # Sets that were on the disk before this installation started using it may
+    # be the only copy of an earlier library: never deleted here.
+    { [ -z "\$KEEP_UPTO" ] || [[ "\${s##*/}" > "\$KEEP_UPTO" ]]; } || continue
     [ -n "\$(find "\$s" -maxdepth 0 -mtime "+\${KEEP_DAYS}" 2>/dev/null)" ] && rm -rf -- "\$s"
 done
 
@@ -7222,6 +7226,19 @@ EOF
 # /etc/fstab is edited as a TRANSACTION: backed up first, restored on any
 # failure. Something already mounted at BACKUP_MOUNT is only detached when it
 # is the disk this tool configured earlier — never a foreign one.
+# backup_protect_found_sets — this machine starts using a disk that already
+# holds backups (a reinstalled server, a disk from another one). Retention would
+# delete the old ones once a few new sets exist, possibly the only good copy.
+backup_protect_found_sets() {
+    local newest mark="${BACKUP_MOUNT}/.izz-keep-upto"
+    newest=$(find "${BACKUP_MOUNT}/sets" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' 2>/dev/null | sort | tail -1)
+    [ -n "$newest" ] || return 0
+    { printf '%s\n' "$newest" > "${mark}.tmp" && mv -f "${mark}.tmp" "$mark" && [ "$(cat "$mark")" = "$newest" ]; } || {
+        say_bad "$(t 'Không ghi được dấu bảo vệ các bộ sao lưu cũ' 'Could not protect the existing backup sets')"; return 1; }
+    say_warn "$(t "Ổ này đã có sẵn bộ sao lưu (mới nhất: $newest). Công cụ giữ nguyên, không tự xoá chúng. Nếu bạn vừa cài lại máy, hãy khôi phục trước khi dùng Immich." \
+                  "This disk already holds backups (newest: $newest). They are kept and never deleted automatically. If you just reinstalled, restore them before using Immich.")"
+}
+
 backup_setup_core() {
     backup_candidates
     if [ ${#BK_ITEMS[@]} -eq 0 ]; then
@@ -7317,6 +7334,7 @@ Format the disk with the Disks app, then try again.")" 16 76
     fi
 
     mkdir -p "${BACKUP_MOUNT}/sets" "${BACKUP_MOUNT}/library" || { rollback_backup_setup; return 1; }
+    [ "$prev" = "$uuid" ] || backup_protect_found_sets || { rollback_backup_setup; return 1; }
     write_backup_script "$APP_DIR" "$uuid" || { rollback_backup_setup; return 1; }
     backup_install_units || { rollback_backup_setup; return 1; }
     systemctl enable --now izz-immich-backup.timer || { rollback_backup_setup; return 1; }

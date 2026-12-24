@@ -20,6 +20,12 @@
 - Khôi phục bị ngắt giữa chừng được nhận ra, và Sửa lỗi đưa bạn về database cũ. Không xoá gì.
 - Khôi phục từ chối chạy trong phiên SSH thường, vì rớt mạng sẽ làm database bị nạp dở. Hãy dùng `tmux`.
 - Khôi phục về bản cũ sau một lần cập nhật lỗi không còn bị Sửa lỗi nâng cấp lại.
+- Không khởi động database khi ổ dữ liệu chưa gắn, thư mục database thiếu hoặc trống, hoặc khôi phục còn dở. Kiểm tra này chạy cả trước khi bật Docker.
+- Khôi phục dở nhận đúng database cũ, in lệnh thủ công an toàn và có thêm lựa chọn giữ database hiện tại.
+- Chọn ổ đã có sẵn bộ sao lưu (ví dụ sau khi cài lại máy): các bộ cũ được giữ nguyên, không bị tự xoá.
+- Sao lưu hằng đêm bỏ qua khi khôi phục còn dở.
+- Docker bị tắt thì được bật lại, chỉ cài lại khi gói thật sự hỏng. Khoá ký của kho Docker được kiểm trước khi gỡ bất cứ thứ gì.
+- Chế độ chỉ-Tailscale tự hoàn tác nếu bạn không xác nhận, kể cả khi máy khởi động lại giữa chừng.
 
 **Bảo mật**
 - Tạo lối tắt và báo cáo không còn ghi bằng quyền root vào thư mục người dùng. Trước đây có thể bị lợi dụng để ghi đè tệp hệ thống.
@@ -47,6 +53,12 @@
 - An interrupted restore is recognised, and Repair returns you to the old database. Nothing is deleted.
 - Restore refuses to run in a plain SSH session, where a dropped connection would leave the database half-loaded. Use `tmux`.
 - After restoring an older version, Repair no longer upgrades the database again.
+- The database is not started when the data disk is not mounted, the database folder is missing or empty, or a restore is unfinished. This is checked before Docker is started too.
+- An unfinished restore finds the right old database, prints safe manual commands, and offers to keep the current database.
+- Choosing a disk that already holds backups (for example after a reinstall) keeps the old sets; they are never deleted automatically.
+- The nightly backup is skipped while a restore is unfinished.
+- A stopped Docker is started again and reinstalled only when its packages are damaged. The Docker signing key is checked before anything is removed.
+- Tailscale-only mode undoes itself if you do not confirm it, even after a reboot.
 
 **Security**
 - Shortcuts and reports are no longer written into user folders as root, which could be abused to overwrite system files.
