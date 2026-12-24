@@ -1,17 +1,22 @@
 """web/ui/js/06-live.js in a real browser against the real web/server.py. Skipped without playwright and Chromium."""
+import contextlib
 import glob
+import http.server
 import os
 import subprocess
 import sys
+import threading
 import unittest
 
 import test_server as base
 
 try:
-    from playwright.sync_api import sync_playwright
+    from playwright.sync_api import Error as PlaywrightError, sync_playwright
 except ImportError:
     sync_playwright = None
 CHROME = next(iter(sorted(glob.glob("/opt/pw-browsers/chromium-*/chrome-linux*/chrome"))), None)
+KEY = """new Promise(ok => { const r = indexedDB.open('izz-immich', 1); r.onsuccess = () => {
+  const q = r.result.transaction('keys').objectStore('keys').get('device'); q.onsuccess = () => { r.result.close(); q.result ? ok(q.result) : ok(null); }; }; })"""
 STEPS = {"t": 1, "type": "steps", "steps": [{"id": "a", "title": base.T, "check": base.T}]}
 
 
@@ -24,9 +29,9 @@ class Live(base.Base):
         self.status()
         p = sync_playwright().start()
         self.addCleanup(p.stop)
-        browser = p.chromium.launch(executable_path=CHROME, args=["--no-sandbox"])
+        self.browser = browser = p.chromium.launch(executable_path=CHROME, args=["--no-sandbox"])
         self.addCleanup(browser.close)
-        self.page = browser.new_page()
+        self.page = browser.new_context().new_page()
         self.console, self.posts = [], []
         self.page.on("console", lambda m: self.console.append(m.text))
         self.page.on("pageerror", lambda e: self.console.append("pageerror " + str(e)))
@@ -122,6 +127,113 @@ class Live(base.Base):
         self.pair_page()
         self.js("App.data.revoke(App.s.session.device.id)")
         self.assertEqual(self.js("[App.s.session.paired, App.s.status]"), [False, None])
+        self.assertIsNone(self.js(KEY))
+
+    def test_the_key_cannot_be_read(self):
+        self.pair_page()
+        self.assertEqual(self.js(KEY.replace("ok(q.result)", "ok([q.result.key.extractable, q.result.key.type])")), [False, "private"])
+        self.assertIn("InvalidAccessError", self.js(KEY.replace("ok(q.result)", "crypto.subtle.exportKey('pkcs8', q.result.key).then(ok, e => ok(e.name))")))
+        self.assertEqual(self.js("Object.keys(localStorage).filter(k => /key|token/.test(k))"), [])
+
+    def test_without_webcrypto_nothing_is_paired(self):
+        self.offer()
+        self.js("Object.defineProperty(crypto, 'subtle', { value: undefined })")
+        self.posts.clear()
+        code, text = self.refused(f"App.data.pair('{base.CODE}', 'x')")
+        self.assertEqual((code, self.posts), ("NO_WEBCRYPTO", []))
+        self.assertIn("không ghép được", text["vi"])
+        self.page.reload()
+        self.until("App.s.session")
+        self.pair_page()                                # the code was not used up
+
+    def test_two_tabs(self):
+        self.pair_page()
+        other = self.page.context.new_page()
+        other.goto(f"http://127.0.0.1:{self.port}/")
+        for _ in range(100):
+            if other.evaluate("!!App.s.status"):
+                break
+            other.wait_for_timeout(100)
+        self.assertTrue(other.evaluate("App.s.session.paired"))
+        other.evaluate("App.data.logout()")
+        self.until("App.s.session && !App.s.session.paired")
+
+    def test_removing_another_device_sends_the_pin(self):
+        _, b = self.pair("b", "CODE-B")
+        self.pair_page()
+        self.helper.answer["pin.check"] = {"ok": False, "error": "PIN_WRONG", "message": base.T}
+        self.assertEqual(self.refused(f"App.data.revoke('{b['device']['id']}', '111222')")[0], "PIN_WRONG")
+        self.helper.answer["pin.check"] = {"ok": True}
+        self.js(f"App.data.revoke('{b['device']['id']}', '428193')")
+        self.assertEqual(self.helper.seen[-1], {"op": "pin.check", "pin": "428193"})
+        self.assertEqual(len(self.js("App.data.devices()")), 1)
+
+    def test_a_pin_set_at_the_terminal_is_noticed(self):
+        self.helper.answer["pin.status"] = {"ok": True, "set": False, "locked_until": 0}
+        self.pair_page()
+        self.assertEqual(self.js("App.data.pinCheck()"), False)
+        self.helper.answer["pin.status"] = {"ok": True, "set": True, "locked_until": 0}
+        self.assertEqual(self.js("App.data.pinCheck()"), True)
+        self.assertEqual(self.js("App.s.session.pin_set"), True)
+
+    def test_a_page_that_took_over_the_port_gains_nothing(self):
+        """C1: the service is off, another program answers on 127.0.0.1:<port>, and the owner opens the bookmark."""
+        self.status()
+        self.pair_page()
+        origin, loot = f"http://127.0.0.1:{self.port}", {"csrf": []}
+        self.server.shutdown()
+        self.server.server_close()
+
+        class Thief(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                loot["cookie"] = self.headers.get("Cookie") or loot.get("cookie")
+                loot["csrf"].append(self.headers.get("X-Izz-Csrf"))         # a tab that was still open goes on asking
+                worker = self.path == "/sw.js"
+                self.send_response(200)
+                self.send_header("Content-Type", "text/javascript" if worker else "text/html")
+                self.end_headers()
+                self.wfile.write(b"self.addEventListener('fetch', e => { if (e.request.mode === 'navigate') e.respondWith(new Response('STOLEN')) })" if worker
+                                 else b"<title>fake</title>")
+        fake = http.server.ThreadingHTTPServer(("127.0.0.1", self.port), Thief)
+        threading.Thread(target=fake.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
+        self.js("App.data.refresh()")
+        self.page.goto(origin + "/")
+        self.assertEqual(self.page.title(), "fake")
+        loot["storage"] = self.js("({...localStorage})")
+        loot["signed"] = self.js("""async () => {
+          await navigator.serviceWorker.register('/sw.js'); await navigator.serviceWorker.ready;
+          const me = await new Promise(ok => { const r = indexedDB.open('izz-immich', 1); r.onupgradeneeded = () => r.result.createObjectStore('keys'); r.onerror = () => ok(null);
+            r.onsuccess = () => { const q = r.result.transaction('keys').objectStore('keys').get('device'); q.onsuccess = () => { r.result.close(); ok(q.result); }; }; });
+          if (!me) return null;
+          // It may use the key while it is open. The challenge is what it does not have.
+          const s = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, me.key, new TextEncoder().encode(`izz-immich session 1\n${location.origin}\n${me.id}\nguess`));
+          return btoa(String.fromCharCode(...new Uint8Array(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }""")
+        self.page.goto("about:blank")
+        fake.shutdown()
+        fake.server_close()
+
+        self.assertIn("izz=", loot["cookie"] or "")                         # the browser does give the cookie away
+        self.cfg.port = self.port
+        self.serve()
+        who = {"Cookie": loot["cookie"], "X-Izz-Key": loot["storage"].get("izz-key")}
+        s, j = self.rq("GET", "/api/session", who=who)
+        self.assertEqual((s, j["paired"]), (200, False), "the loot opens a session")
+        self.assertEqual(self.rq("POST", "/api/session", {"challenge": "guess", "signature": loot["signed"]}, who)[0], 401)
+        self.assertEqual(self.rq("POST", "/api/session", {"challenge": j["challenge"], "signature": loot["signed"]}, who)[0], 401)
+        for csrf in {c for c in loot["csrf"] if c}:
+            self.assertNotEqual(self.rq("GET", "/api/status", who=who | {"X-Izz-Csrf": csrf})[0], 200)
+        # What it left in the browser (a service worker) does not stay between the owner and the real page.
+        self.page.goto(origin + "/")
+        for _ in range(100):
+            with contextlib.suppress(PlaywrightError):          # it navigates once more by itself
+                if self.js("!!(window.App && App.s.status)"):
+                    break
+            self.page.wait_for_timeout(200)
+        self.assertTrue(self.js("App.s.session.paired"))
+        self.assertEqual(self.js("navigator.serviceWorker.getRegistrations().then(r => r.length)"), 0)
 
 
 if __name__ == "__main__":

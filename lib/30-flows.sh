@@ -13,7 +13,7 @@
 # =============================================================================
 api_register immich.update high
 api_register immich.setup  high
-api_register backup.setup  medium
+api_register backup.setup  high
 
 FLOW_FSTAB="/etc/fstab"
 FLOW_DATA_MOUNT="/mnt/immich-data"         # the tool chooses the folder, never the caller
@@ -720,7 +720,7 @@ flow_backup_apply() {   # flow_backup_apply <uuid>
         flow_err NO_RSYNC "Không cài được rsync, công cụ dùng để chép ảnh." "rsync, which copies the photos, could not be installed."; return 1
     fi
     flow_backup_save || { flow_err STATE_WRITE "Không lưu được cấu hình sao lưu hiện tại." "The current backup configuration could not be saved."; return 1; }
-    flow_mount_disk "$uuid" "$BACKUP_MOUNT" "$FD_FSTYPE" "defaults,nofail,x-systemd.device-timeout=10s" "$prev" backup || return 1
+    flow_mount_disk "$uuid" "$BACKUP_MOUNT" "$FD_FSTYPE" "defaults,nofail,nosuid,nodev,x-systemd.device-timeout=10s" "$prev" backup || return 1
     if [ "$uuid" != "$prevset" ] && flow_backup_foreign; then
         flow_err BACKUP_DISK_HAS_SETS "Ổ này đang giữ bản sao lưu của một lần cài Immich khác. Công cụ không ghi lẫn vào để khỏi mất bản cũ. Hãy dùng ổ khác, hoặc khôi phục bản đó trong terminal: sudo izz-immich." \
             "This disk holds backups of another Immich installation. The tool does not mix them, so that the old ones are not lost. Use another disk, or restore them in the terminal: sudo izz-immich."
@@ -1077,7 +1077,7 @@ flow_setup_disk() {
     flow_disk_check "$FS_DISK" || return 1
     # Before docker.service: with nofail alone systemd may start Docker while
     # the disk is still being mounted.
-    flow_mount_disk "$FS_DISK" "$FLOW_DATA_MOUNT" "$FD_FSTYPE" "defaults,nofail,x-systemd.device-timeout=30s,x-systemd.before=docker.service" "$(state_get DATA_UUID)" data || return 1
+    flow_mount_disk "$FS_DISK" "$FLOW_DATA_MOUNT" "$FD_FSTYPE" "defaults,nofail,nosuid,nodev,x-systemd.device-timeout=30s,x-systemd.before=docker.service" "$(state_get DATA_UUID)" data || return 1
     flow_need_space "$FLOW_DATA_MOUNT" "$FLOW_NEED_GB" "ổ chứa ảnh" "the photo disk" || { flow_mount_undo; return 1; }
     state_write_pairs DATA_UUID "$FS_DISK" DATA_MOUNT "$FLOW_DATA_MOUNT" \
         || { flow_err STATE_WRITE "Không ghi nhớ được ổ chứa ảnh." "The photo disk could not be remembered."; flow_mount_undo; return 1; }

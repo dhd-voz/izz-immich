@@ -12,6 +12,7 @@ browser ── SSH tunnel / tailscale serve ──> izz-immich-web.service      
                                                │ systemctl start izz-immich-job@<job id>.service
                                                ▼
                                             izz-immich-job@.service     root, runs: izz-immich api run <action> k=v...
+izz-immich-web.socket         systemd holds 127.0.0.1:8686 and hands it to the page, also while the page restarts
 izz-immich-collector.service  root, every 30 s: izz-immich api status -> /run/izz-immich/status.json
 ```
 
@@ -22,10 +23,14 @@ izz-immich-collector.service  root, every 30 s: izz-immich api status -> /run/iz
 | `/run/izz-immich/status.json` | root:izz-web 0640 | Status, written atomically |
 | `/var/lib/izz-immich-jobs/<id>/` | root:izz-web 0750 | `job.json`, `events.jsonl` (0640) |
 | `/var/lib/izz-immich-history/history.db` | root:izz-web 0640 | SQLite, journal_mode=DELETE; web opens `mode=ro` |
-| `/var/lib/izz-immich-web/` | izz-web 0700 | `web.db`: devices, sessions (hashed), activity |
+| `/var/lib/izz-immich-web/` | izz-web 0700 | `web.db`: devices (cookie hashed, public key, address), used codes (hashed), activity. Sessions and challenges are only in memory |
 | `/var/lib/izz-immich/` | root 0700 | existing state; `pin` (scrypt), `alerts.json` (0600) |
 
 `izz-web` is a system user without shell, home, `docker` or `sudo` group. Python 3.12 standard library only. No CDN, no network request from the UI except to its own origin.
+
+`izz-immich web off` first withdraws the address in the tailnet and measures that nothing in Tailscale leads to the port any more, then closes the socket and the page; `web on` publishes it again. While the page is off its port is free, so nothing may point there. The port of a published page cannot be changed.
+
+Files that belong to other accounts (key files, cron) are read only when they are ordinary and at most 1 MB, with a time limit for each file and for the whole check; anything else is shown as "needs a look". Data, backup and source disks are mounted `nosuid,nodev`. Text from logs and file names loses bytes that are not UTF-8 (`j_str`).
 
 Text shown to people is always `{"vi": "...", "en": "..."}` (written **T** below). Times are epoch seconds.
 
@@ -78,7 +83,7 @@ Codes: DOCKER_DOWN, IMMICH_DOWN, IMMICH_PARTIAL, IMMICH_NO_ANSWER, RESTART_LOOP,
 | `backup.run` | low | | run a backup now |
 | `backup.mount` | low | | mount the registered backup disk |
 | `backup.timer` | low | | re-enable the nightly timer |
-| `backup.setup` | medium | `disk=<UUID>` | nightly backup on an already formatted free disk |
+| `backup.setup` | high | `disk=<UUID>` | nightly backup on an already formatted free disk |
 | `backup.verify` | low | | re-read and hash the backup |
 | `backup.restoretest` | low | | load the newest dump into a throw-away database |
 | `immich.update` | high | `version=vX.Y.Z` | backup, then update |
@@ -101,30 +106,46 @@ Events: `steps` (`steps:[{id,title:T,check:T}]`, always first), `step` (`id`, `s
 | `{"op":"plan","action","args","device"}` | `{"ok":true,"plan_id","expires_at","plan":Plan}`; plan ids are random, single use, 5 minutes |
 | `{"op":"run","plan_id","pin":"......"}` | `{"ok":true,"job_id"}`; `pin` is required for risk `high`; checked here, not in the web process |
 | `{"op":"pin.status"}` | `{"ok":true,"set":true,"locked_until":0}` |
-| `{"op":"pin.set","pin"}` | only while no PIN exists |
+| `{"op":"pin.check","pin":"......"}` | `{"ok":true}` or a `PIN_*` error; wrong tries count together with those of `run` |
 | any failure | `{"ok":false,"error":"CODE","message":T}` |
+
+A PIN cannot be set through the socket, not even the first one: that happens only at the terminal of the server (`sudo izz-immich web install` or `web pin-reset`, which run `helper.py set-pin <state dir>` as root with the PIN on standard input).
 
 PIN: exactly 6 digits; all-equal and sequential PINs are rejected; scrypt; 5 wrong tries lock for 15 minutes, doubling.
 `job.json`: `{"id","action","args","device","title":T,"risk","state":"running|succeeded|verify_failed|failed|interrupted|needs_reboot","started_at","ended_at"}`. One job at a time. After a reboot a `running` job without a live unit becomes `interrupted` and is never restarted by itself.
 
-## 5. HTTP API (JSON; every POST needs header `X-Izz-Csrf` and a matching `Origin`)
+## 5. HTTP API (JSON; every POST needs a matching `Origin` and, except `pair` and `session`, the header `X-Izz-Csrf`)
 
 | Method, path | Answer |
 |---|---|
-| `GET /api/session` | `{"paired":false}` or `{"paired":true,"csrf","device":{"id","name"},"pin_set":true}` |
-| `POST /api/pair` `{"code","device"}` | sets the cookie; code from `sudo izz-immich web pair` |
+| `GET /api/session` | `{"paired":true,"csrf","device":{"id","name"},"pin_set":true}` with a valid token; `{"paired":false,"challenge","device":{"id"}}` with only the cookie; else `{"paired":false}` |
+| `POST /api/session` `{"challenge","signature"}` | the first answer above, or 401 |
+| `POST /api/pair` `{"code","device","key"}` | sets the cookie, answers like a session; code from `sudo izz-immich web pair` |
 | `GET /api/status` | Status + `"age_s"` |
 | `GET /api/history?days=30` | `{"disk":[[t,free_gb]],"nights":[{"date":"2026-12-23","state":"ok|partial|failed|none"}],"cpu":[[t,pct]]}` |
 | `GET /api/jobs/current` | `{"job":Job|null}` |
 | `GET /api/jobs/<id>?offset=0` | `{"job":Job,"events":[...],"next":1234}` |
 | `POST /api/plan` `{"action","args"}` | `{"plan_id","expires_at","plan"}` |
 | `POST /api/run` `{"plan_id","pin"}` | `{"job_id"}` |
-| `POST /api/pin` `{"pin"}` | first PIN only |
-| `GET /api/devices`, `POST /api/devices/revoke` `{"id"}` | `{"devices":[{"id","name","last_seen","current"}]}` |
+| `GET /api/devices`, `POST /api/devices/revoke` `{"id","pin"}` (`pin` for every device but the own one) | `{"devices":[{"id","name","last_seen","current"}]}` |
 | `GET /api/activity` | `{"items":[{"at","device","title":T,"state"}]}` |
 | `POST /api/logout` | |
 
-Errors: `{"error":"CODE","message":T}` with 400, 401 (not paired), 403 (CSRF/origin/PIN), 409 (busy), 421 (unknown Host), 429 (locked), 503 (no measurement yet).
+Errors: `{"error":"CODE","message":T}` with 400, 401 (not paired), 403 (CSRF/origin/PIN), 409 (busy), 421 (unknown Host), 429 (locked, too many requests), 503 (no measurement yet, busy).
+
+**Who is a paired device.** While pairing the browser makes an ECDSA P-256 key pair with WebCrypto, private key not exportable, kept in IndexedDB (`izz-immich`, store `keys`, entry `device` = `{id,key}`). `key` is the public key: uncompressed point, 65 bytes, base64url without padding. A browser that cannot do this is refused (`NO_WEBCRYPTO`, made by the page); there is no weaker way in. To open a session it signs, with SHA-256, the UTF-8 text
+
+```
+izz-immich session 1\n<origin>\n<device id>\n<challenge>
+```
+
+`signature` is r and s, 64 bytes, base64url. A challenge is random, works once, for one device, for 60 seconds, and ends when the server restarts. A device is valid only at the origin where it was paired: another port, `localhost` instead of `127.0.0.1`, or a new tailnet name means pairing again.
+
+**How long.** A device stays paired for 30 days after its last visit, and each visit starts the 30 days again; nobody has to type anything in between. So whoever holds an unlocked paired device can look at everything and start low and medium risk actions. The PIN guards risk `high` and the removal of other devices. A token (`csrf`) ends after 15 quiet minutes and with every restart of the server.
+
+**Limits.** A wrong code never cancels the code; the right code passes whatever the limit says. Wrong codes, challenges and signatures are counted per address: the tailnet address reported by tailscaled, else "local" (all tunnels and programs of the server together); never per device, or a stolen cookie could use up the share of its owner. One caller (a paired device, else an address) gets 8 answers at the same time, all unpaired ones together 16 of 32. When all places are taken, the connection that has been silent for longest is closed.
+
+**Secrets.** Every text in every answer passes the secret rules of `redact_report` (values of password, token, key, cookie; user parts of URLs; share links). Addresses and host names stay. This is the second layer: the tool must not print secrets.
 
 ## 6. Bash modules (`lib/*.sh`)
 
@@ -149,7 +170,8 @@ App.go(view)             App.select(part|null)    App.render()
 App.toast(text)          App.dialog({title, body, actions:[{label, a, kind}]})   App.closeDialog()
 App.issues()             App.issue(code)          App.part(name)
 App.start(action, args)  // plan -> confirm by risk -> run; the only way to start work (js/21-jobs.js)
-App.data.{init, refresh, history, plan, run, setPin, pair, devices, revoke, activity, logout}   // promises
+App.data.{init, refresh, history, plan, run, pinCheck, pair, devices, revoke, activity, logout}   // promises
+                         // revoke(id, pin); pinCheck() asks again whether a PIN exists: it is only set at the terminal
 ```
 `App.sel` drives the scene: selecting a part moves the camera to it. Never insert text from the server with innerHTML without `App.esc`.
 

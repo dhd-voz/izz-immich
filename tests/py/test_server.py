@@ -1,6 +1,7 @@
 """Tests of web/server.py (docs/CONTRACT.md 1, 4, 5): run with python3 -m unittest in tests/py/.
 Nothing here needs root, systemd or a network. The root helper is a small fake on a real Unix socket."""
 import base64
+import contextlib
 import hashlib
 import http.client
 import importlib.util
@@ -8,6 +9,7 @@ import json
 import os
 import pathlib
 import re
+import secrets
 import shutil
 import socket
 import sqlite3
@@ -31,6 +33,27 @@ JOB = "20261223-aaaa0001"
 PLAN = "p" * 32
 T = {"vi": "Dọn ổ", "en": "Clean"}
 PAGE = "<!DOCTYPE html><html><head><style>\nb{color:red}\n</style></head><body><script>\nlet a = '<b>&amp;';\n</script></body></html>\n"
+
+
+def b64(raw):
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
+
+
+class Key:
+    """A browser: makes a key pair and signs like WebCrypto (r and s, 32 bytes each)."""
+    def __init__(self):
+        self.d = secrets.randbelow(srv.EC_N - 1) + 1
+        x, y = srv.ec_mul_add(self.d, srv.EC_G, 0, None)
+        self.public = b64(b"\x04" + x.to_bytes(32) + y.to_bytes(32))
+
+    def sign(self, text):
+        k = secrets.randbelow(srv.EC_N - 1) + 1
+        x = srv.ec_mul_add(k, srv.EC_G, 0, None)[0] % srv.EC_N
+        z = int.from_bytes(hashlib.sha256(text.encode()).digest())
+        return b64(x.to_bytes(32) + (pow(k, -1, srv.EC_N) * (z + x * self.d) % srv.EC_N).to_bytes(32))
+
+
+KEY = Key()                             # making one takes a moment; most tests need only one
 
 
 class FakeHelper(threading.Thread):
@@ -78,7 +101,7 @@ class Base(unittest.TestCase):
             "pin.status": {"ok": True, "set": True, "locked_until": 0},
             "plan": {"ok": True, "plan_id": PLAN, "expires_at": int(self.clock) + 300,
                      "plan": {"action": "disk.clean", "risk": "medium", "title": T, "changes": [], "warnings": [], "minutes": 1}},
-            "run": {"ok": True, "job_id": JOB}, "pin.set": {"ok": True}}
+            "run": {"ok": True, "job_id": JOB}, "pin.check": {"ok": True}}
         self.good_plan = self.helper.answer["plan"]
         self.serve()
 
@@ -98,6 +121,7 @@ class Base(unittest.TestCase):
     def restart(self):
         self.server.shutdown()
         self.server.server_close()
+        self.cfg.port = self.port       # a device belongs to an address, and the port is part of it
         self.serve()
 
     # ---- helpers of the tests ----
@@ -128,12 +152,25 @@ class Base(unittest.TestCase):
         with open(self.cfg.pair, "w") as f:
             json.dump({"code_sha256": hashlib.sha256(raw.encode()).hexdigest(), "expires_at": self.clock + ttl}, f)
 
-    def pair(self, name="Laptop", code=CODE, **headers):
+    def try_pair(self, code=CODE, **headers):
+        return self.rq("POST", "/api/pair", {"code": code, "device": "x", "key": KEY.public}, **headers)
+
+    def pair(self, name="Laptop", code=CODE, key=KEY, **headers):
         self.offer(code)
-        s, j = self.rq("POST", "/api/pair", {"code": code, "device": name}, **headers)
+        s, j = self.rq("POST", "/api/pair", {"code": code, "device": name, "key": key.public}, **headers)
         self.assertEqual(s, 200, j)
         cookie = self.headers["Set-Cookie"].split(";")[0]
-        return {"Cookie": cookie, "X-Izz-Key": j["key"], "X-Izz-Csrf": j["csrf"]}, j
+        return {"Cookie": cookie, "X-Izz-Csrf": j["csrf"]}, j
+
+    def answer(self, challenge, id_, key=KEY, origin=None):
+        return {"challenge": challenge, "signature": key.sign(srv.session_message(origin or f"http://127.0.0.1:{self.port}", id_, challenge))}
+
+    def session(self, who, key=KEY, **headers):
+        """What the page does when it opens: ask, sign, get a token."""
+        s, j = self.rq("GET", "/api/session", who=who, **headers)
+        if "challenge" not in j:
+            return s, j
+        return self.rq("POST", "/api/session", self.answer(j["challenge"], j["device"]["id"], key), who, **headers)
 
     def job(self, jid=JOB, events=(), **kw):
         d = os.path.join(self.cfg.jobs, jid)
@@ -231,6 +268,7 @@ class Limits(Base):
                 self.assertEqual(self.rq("POST", "/api/pair", raw=raw)[0], 400)
         self.assertEqual(self.rq("POST", "/api/pair", Content_Type="text/plain")[0], 400)
         self.assertEqual(self.rq("POST", "/api/pair", raw="{}", Content_Length="-1")[0], 400)
+        self.assertEqual(self.rq("POST", "/api/pair", {"code": CODE, "device": "x"})[0], 400)       # no key
 
     def test_chunked_bodies_are_refused(self):
         self.assertEqual(self.rq("POST", "/api/pair", raw="{}", Transfer_Encoding="chunked")[0], 400)
@@ -253,15 +291,51 @@ class Limits(Base):
             self.assertTrue(cut, "slow connection was never closed")
         self.assertEqual(self.rq("GET", "/api/session")[0], 200)
 
-    def test_number_of_connections_is_limited(self):
-        idle = [socket.create_connection(("127.0.0.1", self.port)) for _ in range(srv.MAX_THREADS)]
-        time.sleep(0.5)
-        with socket.create_connection(("127.0.0.1", self.port), timeout=5) as s, s.makefile("rb") as f:
-            self.assertIn(b" 503 ", f.readline())
+    def test_silent_connections_do_not_keep_others_out(self):
+        idle = [socket.create_connection(("127.0.0.1", self.port)) for _ in range(srv.MAX_THREADS + 8)]
+        time.sleep(0.3)
+        for _ in range(5):
+            t0 = time.time()
+            self.assertEqual(self.rq("GET", "/api/session")[0], 200)
+            self.assertLess(time.time() - t0, 1)
         for s in idle:
             s.close()
-        time.sleep(0.5)
+
+    def test_one_caller_cannot_take_every_thread(self):
+        who, _ = self.pair()
+        self.status()
+        # Complete heads, then a body that never comes: these are not silent any more.
+        head = (f"POST /api/pair HTTP/1.1\r\nHost: 127.0.0.1:{self.port}\r\nOrigin: http://127.0.0.1:{self.port}\r\n"
+                "Content-Type: application/json\r\nContent-Length: 100\r\n\r\n").encode()
+        slow = []
+        for _ in range(srv.MAX_THREADS):
+            c = socket.create_connection(("127.0.0.1", self.port))
+            c.sendall(head)
+            slow.append(c)
+        time.sleep(0.3)
+        self.assertEqual(self.rq("GET", "/api/session")[1]["error"], "SERVER_BUSY")
+        self.assertEqual(self.rq("GET", "/api/status", who=who)[0], 200)            # a paired device still gets in
+        for c in slow:
+            c.close()
+        time.sleep(0.3)
         self.assertEqual(self.rq("GET", "/api/session")[0], 200)
+        time.sleep(0.2)
+        self.assertEqual(self.server.places, {})
+
+    def test_strangers_with_invented_addresses_share_one_limit(self):
+        tail = {"Host": TAILNET + ":10443", "Origin": f"https://{TAILNET}:10443"}
+        with contextlib.ExitStack() as held:
+            for i in range(srv.UNPAIRED):
+                held.enter_context(self.server.place(f"tailnet 100.64.0.{i}", False))
+            self.assertEqual(self.rq("GET", "/api/session", **tail, X_Forwarded_For="100.64.9.9")[0], 503)
+        self.assertEqual(self.rq("GET", "/api/session", **tail, X_Forwarded_For="100.64.9.9")[0], 200)
+
+    def test_invented_addresses_do_not_fill_the_memory(self):
+        for i in range(srv.MAX_CALLERS + 50):
+            with contextlib.suppress(srv.Refuse):
+                self.server.allow(("wrong code", i), 5)
+        self.server.allow(("device", True), 1)              # those who are paired keep a count of their own
+        self.assertLessEqual(len(self.server.hits), srv.MAX_CALLERS + 2)
 
     def test_request_rate_per_device(self):
         who, _ = self.pair()
@@ -279,7 +353,7 @@ class Pairing(Base):
         for path in ("/api/status", "/api/history?days=30", "/api/jobs/current", f"/api/jobs/{JOB}?offset=0", "/api/devices", "/api/activity"):
             s, j = self.rq("GET", path)
             self.assertEqual((s, j["error"]), (401, "NOT_PAIRED"), path)
-        for path in ("/api/plan", "/api/run", "/api/pin", "/api/devices/revoke", "/api/logout"):
+        for path in ("/api/plan", "/api/run", "/api/session", "/api/devices/revoke", "/api/logout"):
             self.assertEqual(self.rq("POST", path)[0], 401, path)
         self.assertEqual(self.helper.seen, [])
 
@@ -292,13 +366,13 @@ class Pairing(Base):
 
     def test_code_may_be_typed_loosely(self):
         self.offer()
-        self.assertEqual(self.rq("POST", "/api/pair", {"code": " " + CODE.lower().replace("-", " "), "device": "x"})[0], 200)
+        self.assertEqual(self.try_pair(" " + CODE.lower().replace("-", " "))[0], 200)
 
     def test_code_works_once_even_after_a_restart(self):
         self.pair()
-        self.assertEqual(self.rq("POST", "/api/pair", {"code": CODE, "device": "x"})[0], 403)
+        self.assertEqual(self.try_pair()[0], 403)
         self.restart()
-        self.assertEqual(self.rq("POST", "/api/pair", {"code": CODE, "device": "x"})[0], 403)
+        self.assertEqual(self.try_pair()[0], 403)
 
     def test_two_requests_at_once_pair_one_device(self):
         self.offer()
@@ -307,7 +381,7 @@ class Pairing(Base):
 
         def go():
             c = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
-            c.request("POST", "/api/pair", json.dumps({"code": CODE, "device": "x"}), {"Origin": f"http://127.0.0.1:{port}", "Content-Type": "application/json"})
+            c.request("POST", "/api/pair", json.dumps({"code": CODE, "device": "x", "key": KEY.public}), {"Origin": f"http://127.0.0.1:{port}", "Content-Type": "application/json"})
             out.append(c.getresponse().status)
             c.close()
         ts = [threading.Thread(target=go) for _ in range(8)]
@@ -318,11 +392,11 @@ class Pairing(Base):
         self.assertEqual(sorted(out), [200] + [403] * 7)
 
     def test_expired_missing_or_too_long_lived_code(self):
-        ask = lambda: self.rq("POST", "/api/pair", {"code": CODE, "device": "x"})[0]
+        ask = lambda: self.try_pair()[0]
         self.assertEqual(ask(), 403)
         self.offer(ttl=-1)
-        self.assertEqual(self.rq("POST", "/api/pair", {"code": CODE})[1]["error"], "CODE_EXPIRED")
-        self.assertEqual(self.rq("POST", "/api/pair", {"code": "GUESS"})[1]["error"], "CODE_WRONG")   # a guesser learns nothing
+        self.assertEqual(self.try_pair()[1]["error"], "CODE_EXPIRED")
+        self.assertEqual(self.try_pair("GUESS")[1]["error"], "CODE_WRONG")   # a guesser learns nothing
         self.offer(ttl=86400)
         self.assertEqual(ask(), 403)
         for broken in ("", "[]", '{"code_sha256": 5, "expires_at": "x"}', '{"code_sha256": "", "expires_at": 9e99}'):
@@ -330,16 +404,23 @@ class Pairing(Base):
                 f.write(broken)
             self.assertEqual(ask(), 403)
 
-    def test_five_wrong_codes_cancel_the_code(self):
+    def test_wrong_codes_never_lock_out_the_owner(self):
         self.offer()
-        for i in range(5):
-            s, j = self.rq("POST", "/api/pair", {"code": f"WRONG{i}", "device": "x"})
-            self.assertEqual((s, j["error"]), (403, "CODE_WRONG"))
-        s, j = self.rq("POST", "/api/pair", {"code": CODE, "device": "x"})
-        self.assertEqual((s, j["error"]), (429, "TOO_MANY_TRIES"))
-        self.restart()
-        self.assertEqual(self.rq("POST", "/api/pair", {"code": CODE, "device": "x"})[0], 429)
-        self.pair(code="A-NEW-CODE-FROM-ROOT")
+        got = [self.try_pair(f"WRONG{i}")[1]["error"] for i in range(srv.WRONG_PER_MINUTE + 3)]
+        self.assertEqual(got, ["CODE_WRONG"] * srv.WRONG_PER_MINUTE + ["SLOW_DOWN"] * 3)
+        # Somebody else is not held back, and the right code passes even from the busy address.
+        tail = {"Host": TAILNET + ":10443", "Origin": f"https://{TAILNET}:10443"}
+        self.assertEqual(self.try_pair("WRONG", **tail, X_Forwarded_For="100.64.0.7")[1]["error"], "CODE_WRONG")
+        self.assertEqual(self.try_pair()[0], 200)
+
+    def test_only_a_real_public_key_is_accepted(self):
+        self.offer()
+        raw = base64.urlsafe_b64decode(KEY.public + "=")
+        for key in ("", None, 5, "x" * 87, b64(b"\x04" + b"\0" * 64), b64(raw[:-1] + bytes([raw[-1] ^ 1])), b64(b"\x02" + raw[1:]), KEY.public + "=",
+                    b64(b"\x04" + (int.from_bytes(raw[1:33]) + srv.EC_P).to_bytes(33)[-32:] + raw[33:])):
+            with self.subTest(key=key):
+                self.assertEqual(self.rq("POST", "/api/pair", {"code": CODE, "device": "x", "key": key})[0], 400)
+        self.assertEqual(self.try_pair()[0], 200)       # and the code was not used up
 
     def test_cookie_flags(self):
         self.pair()
@@ -357,30 +438,66 @@ class Pairing(Base):
 
     def test_secrets_are_stored_hashed_and_never_logged(self):
         with self.assertLogs("izz-web", "INFO") as log:
+            _, other = self.pair("b", "CODE-B")
             who, j = self.pair()
-            self.rq("POST", "/api/pin", {"pin": "428193"}, who)
+            self.rq("POST", "/api/devices/revoke", {"id": other["device"]["id"], "pin": "428193"}, who)
             self.rq("POST", "/api/plan", {"action": "disk.clean", "args": {}}, who)
             self.rq("POST", "/api/run", {"plan_id": PLAN, "pin": "428193"}, who)
         raw = pathlib.Path(self.cfg.db).read_bytes() + "\n".join(log.output).encode()
-        for secret in (who["Cookie"].split("=")[1], j["key"], j["csrf"], CODE, "428193"):
+        for secret in (who["Cookie"].split("=")[1], j["csrf"], CODE, "428193"):
             self.assertNotIn(secret.encode(), raw)
         self.assertEqual(os.stat(self.cfg.db).st_mode & 0o077, 0)
 
 
 class Sessions(Base):
     def test_cookie_alone_is_not_enough(self):
-        # Cookies ignore the port, so Immich on the same name receives this one (W4).
-        who, _ = self.pair()
+        # Cookies ignore the port, so Immich on the same name receives this one (W4), and so does
+        # whatever answers on our port while we are off (C1).
+        who, me = self.pair()
         self.status()
         only = {"Cookie": who["Cookie"]}
-        self.assertEqual(self.rq("GET", "/api/session", who=only), (200, {"paired": False}))
+        s, j = self.rq("GET", "/api/session", who=only)
+        self.assertEqual((s, set(j), j["paired"]), (200, {"paired", "challenge", "device"}, False))
+        self.assertIsNone(self.headers["Set-Cookie"])
         self.assertEqual(self.rq("GET", "/api/status", who=only)[0], 403)
-        self.assertEqual(self.rq("GET", "/api/session", who={"X-Izz-Key": who["X-Izz-Key"]}), (200, {"paired": False}))
+        for signature in ("", None, "A" * 86, b64(b"\0" * 64), Key().sign(srv.session_message(f"http://127.0.0.1:{self.port}", me["device"]["id"], j["challenge"]))):
+            c = self.rq("GET", "/api/session", who=only)[1]["challenge"]
+            self.assertEqual(self.rq("POST", "/api/session", {"challenge": c, "signature": signature}, only)[0], 401)
+
+    def test_an_answer_is_good_once_for_one_challenge_device_and_address(self):
+        who, me = self.pair()
+        b, other = self.pair("b", "CODE-B")
+        id_, ask = me["device"]["id"], lambda: self.rq("GET", "/api/session", who={"Cookie": who["Cookie"]})[1]["challenge"]
+        post = lambda body, cookie=who: self.rq("POST", "/api/session", body, {"Cookie": cookie["Cookie"]})[0]
+        good = self.answer(ask(), id_)
+        self.assertEqual((post(good), post(good)), (200, 401))
+        self.assertEqual(post(self.answer(ask(), id_, origin=f"http://localhost:{self.port}")), 401)
+        self.assertEqual(post(self.answer(ask(), other["device"]["id"])), 401)
+        self.assertEqual(post(self.answer(ask(), other["device"]["id"]), b), 401)   # asked for one device, used for another
+        self.assertEqual(post(self.answer("made-up", id_)), 401)
+        late = self.answer(ask(), id_)
+        self.clock += srv.CHALLENGE_LIFE + 1
+        self.assertEqual(post(late), 401)
+        early = self.answer(ask(), id_)
+        self.restart()                                                              # what was collected while we ran is worthless later
+        self.assertEqual(post(early), 401)
+
+    def test_a_device_belongs_to_the_address_where_it_was_paired(self):
+        who, _ = self.pair()
+        there = {"Host": f"localhost:{self.port}", "Origin": f"http://localhost:{self.port}"}
+        self.assertEqual(self.rq("GET", "/api/session", who=who, Host=there["Host"]), (200, {"paired": False}))
+        self.assertEqual(self.rq("POST", "/api/plan", {"action": "disk.clean", "args": {}}, who | there)[0], 401)
+
+    def test_a_restart_ends_every_token(self):
+        # The page keeps sending its token while something else answers on our port.
+        who, _ = self.pair()
+        self.restart()
+        self.assertEqual(self.rq("GET", "/api/status", who=who)[1]["error"], "CSRF")
 
     def test_another_cookie_of_the_same_name_does_not_get_in_the_way(self):
         who, _ = self.pair()
         who["Cookie"] = "a=b; izz=planted; " + who["Cookie"]
-        self.assertTrue(self.rq("GET", "/api/session", who=who)[1]["paired"])
+        self.assertTrue(self.session(who)[1]["paired"])
 
     def test_csrf_is_required_and_belongs_to_the_device(self):
         a, _ = self.pair("a", "CODE-A")
@@ -397,7 +514,7 @@ class Sessions(Base):
             self.assertEqual(self.rq("GET", "/api/status", who=who)[0], 200)
         self.clock += srv.SESSION_IDLE + 1
         self.assertEqual(self.rq("GET", "/api/status", who=who)[1]["error"], "CSRF")
-        s, j = self.rq("GET", "/api/session", who=who)
+        s, j = self.session(who)
         self.assertNotEqual(j["csrf"], who["X-Izz-Csrf"])
         self.assertEqual(self.rq("GET", "/api/status", who=who | {"X-Izz-Csrf": j["csrf"]})[0], 200)
 
@@ -409,7 +526,7 @@ class Sessions(Base):
     def test_device_survives_a_restart_of_the_web_server(self):
         who, _ = self.pair()
         self.restart()
-        self.assertTrue(self.rq("GET", "/api/session", who=who)[1]["paired"])
+        self.assertTrue(self.session(who)[1]["paired"])
 
     def test_revoke(self):
         a, ja = self.pair("a", "CODE-A")
@@ -418,11 +535,23 @@ class Sessions(Base):
         self.assertEqual([(d["name"], d["current"]) for d in j["devices"]], [("a", True), ("b", False)])
         self.assertEqual(set(j["devices"][0]), {"id", "name", "last_seen", "current"})
         self.assertEqual(self.rq("POST", "/api/devices/revoke", {"id": "nope"}, a)[0], 400)
-        self.assertEqual(self.rq("POST", "/api/devices/revoke", {"id": jb["device"]["id"]}, a)[0], 200)
+        # Removing another device needs the PIN, checked by the root helper; without it nothing changes.
+        self.helper.answer["pin.check"] = {"ok": False, "error": "PIN_WRONG", "message": T}
+        self.assertEqual(self.rq("POST", "/api/devices/revoke", {"id": jb["device"]["id"], "pin": "111222"}, a)[0], 403)
+        self.helper.answer["pin.check"] = b"nonsense"
+        self.assertEqual(self.rq("POST", "/api/devices/revoke", {"id": jb["device"]["id"]}, a)[0], 503)
+        self.assertEqual(self.helper.seen[-1], {"op": "pin.check"})
+        self.assertEqual(self.rq("GET", "/api/devices", who=b)[0], 200)
+        self.helper.answer["pin.check"] = {"ok": True}
+        self.assertEqual(self.rq("POST", "/api/devices/revoke", {"id": jb["device"]["id"], "pin": "428193"}, a)[0], 200)
+        self.assertEqual(self.helper.seen[-1], {"op": "pin.check", "pin": "428193"})
         self.assertEqual(self.rq("GET", "/api/devices", who=b)[0], 401)
         self.restart()
         self.assertEqual(self.rq("GET", "/api/session", who=b), (200, {"paired": False}))
-        self.assertTrue(self.rq("GET", "/api/session", who=a)[1]["paired"])
+        self.assertTrue(self.session(a)[1]["paired"])
+        self.helper.answer["pin.check"] = {"ok": False, "error": "PIN_WRONG", "message": T}
+        a["X-Izz-Csrf"] = self.session(a)[1]["csrf"]
+        self.assertEqual(self.rq("POST", "/api/devices/revoke", {"id": ja["device"]["id"]}, a)[0], 200)     # itself: no PIN
 
     def test_damaged_database_is_set_aside(self):
         self.pair()
@@ -555,6 +684,41 @@ class Data(Base):
             self.assertNotIn(secret, ev[1]["line"])
         self.assertEqual(ev[2]["url"], "https://login.tailscale.com/a/123")
 
+    def test_secrets_are_hidden_in_every_text(self):
+        who, _ = self.pair()
+        hid = {"vi": "DB_PASSWORD=hunter2 với dấu cách", "en": "postgres://immich:hunter2@db/x"}
+        self.job(state="failed", ended_at=int(self.clock), title=hid, events=[
+            {"t": 1, "type": "result", "state": "failed", "title": hid, "detail": hid},
+            {"t": 1, "type": "measure", "label": T, "before": "Authorization: Bearer hunter2", "after": "ok"},
+            {"t": 1, "type": "steps", "steps": [{"id": "a", "title": hid, "check": T}]}])
+        self.status(issues=[{"code": "X", "title": T, "evidence": [{"label": T, "value": "token: hunter2"}], "tech": "a\nsecret = 'hunter2'\nb",
+                             "guide": {"text": hid, "command": "x --password hunter2"}}], links=[{"id": "immich", "url": "https://u:hunter2@h/"}])
+        self.helper.answer["plan"]["plan"] |= {"title": hid, "warnings": [hid]}
+        for method, path, body in (("GET", f"/api/jobs/{JOB}?offset=0", None), ("GET", "/api/jobs/current", None), ("GET", "/api/status", None),
+                                   ("POST", "/api/plan", {"action": "disk.clean", "args": {}}), ("GET", "/api/activity", None)):
+            s, j = self.rq(method, path, body, who)
+            self.assertEqual(s, 200, path)
+            self.assertNotIn("hunter2", json.dumps(j), path)
+        self.helper.answer["plan"] = {"ok": False, "error": "FAILED", "message": hid}
+        self.assertNotIn("hunter2", json.dumps(self.rq("POST", "/api/plan", {"action": "disk.clean", "args": {}}, who)[1]))
+        self.assertIn("\nb", self.rq("GET", "/api/status", who=who)[1]["issues"][0]["tech"])
+
+    def test_the_same_secrets_as_the_report_and_no_more(self):
+        for text, secret in (("password: a b c", "b c"), ("password='a b' next", "a b"), ('{"client_secret":"q\\"w"}', "w"), ("x?key=abc&y=1", "abc"), ("/share/AbCd123", "AbCd"),
+                             ("rediss://:p@ss@h:1", "p@ss"), ("Cookie: a=1; b=2", "b=2"), ("X-API-KEY abc", "abc"), ("tskey-auth-k1", "k1"), ("secret=" + "x" * 5000, "xx"),
+                             ('password="a ' + "b " * 3000, "b b")):
+            self.assertNotIn(secret, srv.redact(text), text[:60])
+        for text in ("Đặt mã PIN bằng: sudo izz-immich web pin-reset", "https://login.tailscale.com/a/123", "/usr/share/doc/x", "http://192.168.1.5:2283",
+                     "me@example.com", "Khoá Tailscale sắp hết hạn", "https://photos.example.ts.net", "a\n\nb"):
+            self.assertEqual(srv.redact(text), text)
+        self.assertEqual(srv.redact_all({"db_password": "a", "n": 5, "x": [None, True, {"token": 7}]}), {"db_password": "***", "n": 5, "x": [None, True, {"token": 7}]})
+
+    def test_no_text_keeps_the_patterns_busy(self):
+        for text in ("password" * 500, "key=" * 1000, 'key="' * 800, "a" * 4000, "http://" + "a" * 4000, "http://" * 570, "key \\" * 800, "postgres://" * 360, "a@" * 2000, "token " * 660):
+            t0 = time.process_time()
+            srv.redact(text)
+            self.assertLess(time.process_time() - t0, 0.3, text[:20])
+
     def test_history(self):
         who, _ = self.pair()
         get = lambda days: self.rq("GET", "/api/history?days=" + days, who=who)
@@ -613,7 +777,7 @@ class Work(Base):
         self.assertEqual(items()[0]["state"], "verify_failed")
         shutil.rmtree(os.path.join(self.cfg.jobs, JOB))                  # old jobs are cleaned up; the outcome stays
         self.restart()
-        who["X-Izz-Csrf"] = self.rq("GET", "/api/session", who=who)[1]["csrf"]
+        who["X-Izz-Csrf"] = self.session(who)[1]["csrf"]
         self.assertEqual(items()[0]["state"], "verify_failed")
         self.assertEqual(set(items()[0]), {"at", "device", "title", "state"})
         self.assertIn("Laptop", [i["device"] for i in items()[1:]])      # the pairing itself is on record
@@ -648,9 +812,15 @@ class Work(Base):
         for path, body in (("/api/plan", {"action": ["disk.clean"], "args": {}}), ("/api/plan", {"action": "sh -c id", "args": {}}),
                            ("/api/plan", {"action": "disk.clean", "args": "x"}), ("/api/plan", {"action": "disk.clean", "args": {"a": {"b": 1}}}),
                            ("/api/plan", {"action": "disk.clean", "args": {}, "cmd": "id"}), ("/api/plan", {"action": "disk.clean\n", "args": {}}),
-                           ("/api/run", {"plan_id": 5}), ("/api/run", {}), ("/api/pin", {"pin": "12345"}), ("/api/pin", {"pin": 428193}), ("/api/pin", {"pin": "42819३"})):
+                           ("/api/run", {"plan_id": 5}), ("/api/run", {}), ("/api/devices/revoke", {"id": 5})):
             with self.subTest(body=body):
                 self.assertEqual(self.rq("POST", path, body, who)[0], 400)
+        self.assertEqual(self.helper.seen, [])
+
+    def test_the_page_cannot_set_a_pin(self):
+        who, _ = self.pair()
+        self.helper.seen.clear()
+        self.assertEqual(self.rq("POST", "/api/pin", {"pin": "428193"}, who)[0], 404)
         self.assertEqual(self.helper.seen, [])
 
     def test_helper_errors_keep_their_meaning(self):
@@ -674,6 +844,81 @@ class Work(Base):
         self.assertIsNone(self.rq("GET", "/api/session", who=who)[1]["pin_set"])    # not known is not "false"
         self.server.cfg.helper += ".gone"
         self.assertEqual(self.plan(who)[0], 503)
+
+
+class Signatures(unittest.TestCase):
+    PUBLIC = ("60FED4BA255A9D31C961EB74C6356D68C049B8923B61FA6CE669622E60F29FB6", "7903FE1008B8BC99A41AE9E95628BC64F2F1B20C2D7E9F5177A3C294D4462299")
+    SIGNED = ("EFD48B2AACB6A8FD1140DD9CD45E81D69D2C877B56AAF991C34D0EA84EAF3716", "F7CB1C942D657C41D436C7A1B6E29F65F3E900DBB9AFF4064DC4AB2F843ACDA8")
+
+    def test_known_answer(self):        # RFC 6979, A.2.5, SHA-256, "sample"
+        key, sig = b64(bytes.fromhex("04" + "".join(self.PUBLIC))), bytes.fromhex("".join(self.SIGNED))
+        self.assertTrue(srv.signed(key, "sample", b64(sig)))
+        self.assertFalse(srv.signed(key, "Sample", b64(sig)))
+        for i in (0, 31, 32, 63):
+            self.assertFalse(srv.signed(key, "sample", b64(sig[:i] + bytes([sig[i] ^ 1]) + sig[i + 1:])))
+        zero, n = b"\0" * 32, srv.EC_N.to_bytes(32)
+        for bad in (zero + sig[32:], sig[:32] + zero, n + sig[32:], sig[:32] + n, zero * 2, sig[:-1], sig + b"x"):
+            self.assertFalse(srv.signed(key, "sample", b64(bad)))
+
+    @unittest.skipUnless(shutil.which("openssl"), "needs openssl")
+    def test_against_openssl(self):
+        with tempfile.TemporaryDirectory() as t:
+            run = lambda *a, **k: subprocess.run(["openssl", *a], cwd=t, check=True, capture_output=True, **k).stdout
+            run("ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", "k")
+            key = b64(run("ec", "-in", "k", "-pubout", "-outform", "DER")[-65:])
+            for i in range(12):
+                der = run("dgst", "-sha256", "-sign", "k", input=f"text {i}".encode())
+                size = der[3]
+                r, s = der[4:4 + size], der[6 + size:]
+                raw = b64(int.from_bytes(r).to_bytes(32) + int.from_bytes(s).to_bytes(32))
+                self.assertTrue(srv.signed(key, f"text {i}", raw))
+                self.assertFalse(srv.signed(key, f"text {i + 1}", raw))
+
+
+class Activation(unittest.TestCase):
+    """The port is held by systemd, so that nobody can take it while the page restarts."""
+    MAIN = ("import importlib.util, sys; s = importlib.util.spec_from_file_location('m', sys.argv[1]); m = importlib.util.module_from_spec(s); sys.modules['m'] = m; "
+            "s.loader.exec_module(m); x = m.make_server(m.Config(port=int(sys.argv[2]), db=sys.argv[3])); x.handle_request(); __import__('time').sleep(1)")
+
+    def start(self, listener, port, **env):
+        """Like systemd: the socket is descriptor 3."""
+        d = tempfile.mkdtemp(prefix="izz13-")
+        self.addCleanup(shutil.rmtree, d)
+        pid = os.fork()
+        if not pid:
+            try:
+                os.dup2(listener.fileno(), 3)
+                os.set_inheritable(3, True)
+                os.dup2(os.open(d + "/err", os.O_WRONLY | os.O_CREAT), 2)
+                os.execve(sys.executable, [sys.executable, "-I", "-c", self.MAIN, str(SERVER), str(port), d + "/web.db"],
+                          {"LISTEN_PID": str(os.getpid()), "LISTEN_FDS": "1"} | env)
+            finally:
+                os._exit(99)
+        return pid, d + "/err"
+
+    def listener(self, address="127.0.0.1"):
+        s = socket.create_server((address, 0))
+        self.addCleanup(s.close)
+        return s
+
+    def test_uses_the_socket_of_systemd_and_leaves_it_open(self):
+        s = self.listener()
+        port = s.getsockname()[1]
+        for _ in range(2):              # the second round is the restart: a request in between waits, it is not refused
+            c = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+            c.request("GET", "/api/session")
+            pid, err = self.start(s, port)
+            self.assertEqual(json.loads(c.getresponse().read()), {"paired": False})
+            self.assertEqual(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]), 0, open(err).read())
+            c.close()
+
+    def test_another_kind_of_socket_is_refused(self):
+        s = self.listener()
+        port = s.getsockname()[1]
+        for listener, want, env in ((s, port + 1, {}), (self.listener("0.0.0.0"), None, {}), (s, port, {"LISTEN_FDS": "2"})):
+            pid, err = self.start(listener, want or listener.getsockname()[1], **env)
+            self.assertEqual(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]), 1)
+            self.assertIn("OSError", open(err).read())
 
 
 class Process(unittest.TestCase):

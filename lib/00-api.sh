@@ -21,13 +21,31 @@ api_register() { API_ACTIONS["$1"]="$2"; }
 
 # ---- JSON output -------------------------------------------------------------
 j_str() {   # j_str <text> -> "escaped"
-    local s="$1"
+    # Bytes, not characters: a log line or a file name can hold anything.
+    local LC_ALL=C s="$1"
     s="${s//\\/\\\\}"; s="${s//\"/\\\"}"; s="${s//$'\n'/\\n}"; s="${s//$'\r'/}"; s="${s//$'\t'/\\t}"
-    s=$(LC_ALL=C tr -d '\000-\010\013\014\016-\037' <<< "$s")
+    # One byte that is not UTF-8 would make the whole document unreadable, and
+    # the page would then show no state at all. iconv exits 1 when it drops one.
+    if [[ "$s" == *[!\ -~]* ]]; then s=$(tr -d '\000-\037' <<< "$s" | iconv -f UTF-8 -t UTF-8 -c 2>/dev/null); fi
     printf '"%s"' "$s"
 }
 j_t()  { printf '{"vi":%s,"en":%s}' "$(j_str "$1")" "$(j_str "$2")"; }   # bilingual text
 api_emit() { printf '%s\n' "$1" >&"$API_OUT"; }
+
+# api_limit <seconds> <function> [args]: 124 when it does not end in time.
+# timeout(1) cannot run a function. The function itself runs in the background;
+# the clock is a foreground program, so no leftover keeps our locks open.
+api_limit() {
+    local secs="$1" pid rc; shift
+    "$@" & pid=$!
+    timeout "$secs" tail -s 0.1 --pid="$pid" -f /dev/null >/dev/null 2>&1; rc=$?
+    if [ "$rc" = 124 ]; then
+        pkill -KILL -P "$pid" 2>/dev/null; kill -KILL "$pid" 2>/dev/null
+        wait "$pid" 2>/dev/null
+        return 124
+    fi
+    wait "$pid"
+}
 
 # ---- Events of a running action ----------------------------------------------
 # ev_steps id "vi" "en" "check vi" "check en" [id ...]   (5 arguments per step)

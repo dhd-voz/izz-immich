@@ -2481,19 +2481,19 @@ mount_one() {
     case "$fstype" in
         apfs)
             [ -z "${APFS_BIN:-}" ] && { rmdir "$mp" 2>/dev/null; say_warn "$dev: $(t 'thiếu apfs-fuse' 'apfs-fuse missing')"; return 1; }
-            "$APFS_BIN" -o allow_other,ro "$dev" "$mp" >>"$LOG_FILE" 2>&1 || true ;;
+            "$APFS_BIN" -o allow_other,ro,nosuid,nodev "$dev" "$mp" >>"$LOG_FILE" 2>&1 || true ;;
         ntfs|ntfs3)
-            mount -t ntfs-3g -o ro "$dev" "$mp" >>"$LOG_FILE" 2>&1 \
-                || mount -t ntfs3 -o ro "$dev" "$mp" >>"$LOG_FILE" 2>&1 || true ;;
+            mount -t ntfs-3g -o ro,nosuid,nodev "$dev" "$mp" >>"$LOG_FILE" 2>&1 \
+                || mount -t ntfs3 -o ro,nosuid,nodev "$dev" "$mp" >>"$LOG_FILE" 2>&1 || true ;;
         ext2|ext3|ext4)
-            mount -t "$fstype" -o ro,noload "$dev" "$mp" >>"$LOG_FILE" 2>&1 \
-                || mount -t "$fstype" -o ro "$dev" "$mp" >>"$LOG_FILE" 2>&1 || true ;;
+            mount -t "$fstype" -o ro,nosuid,nodev,noload "$dev" "$mp" >>"$LOG_FILE" 2>&1 \
+                || mount -t "$fstype" -o ro,nosuid,nodev "$dev" "$mp" >>"$LOG_FILE" 2>&1 || true ;;
         xfs)
-            mount -t xfs -o ro,norecovery "$dev" "$mp" >>"$LOG_FILE" 2>&1 || true ;;
+            mount -t xfs -o ro,nosuid,nodev,norecovery "$dev" "$mp" >>"$LOG_FILE" 2>&1 || true ;;
         btrfs)
-            mount -t btrfs -o ro,rescue=nologreplay "$dev" "$mp" >>"$LOG_FILE" 2>&1 \
-                || mount -t btrfs -o ro,nologreplay "$dev" "$mp" >>"$LOG_FILE" 2>&1 || true ;;
-        *)  mount -o ro "$dev" "$mp" >>"$LOG_FILE" 2>&1 || true ;;
+            mount -t btrfs -o ro,nosuid,nodev,rescue=nologreplay "$dev" "$mp" >>"$LOG_FILE" 2>&1 \
+                || mount -t btrfs -o ro,nosuid,nodev,nologreplay "$dev" "$mp" >>"$LOG_FILE" 2>&1 || true ;;
+        *)  mount -o ro,nosuid,nodev "$dev" "$mp" >>"$LOG_FILE" 2>&1 || true ;;
     esac
     if mountpoint -q "$mp" 2>/dev/null; then
         MOUNTED_LIST+=("$mp")
@@ -7413,7 +7413,7 @@ Format the disk with the Disks app, then try again.")" 16 76
     mkdir -p "$BACKUP_MOUNT" || { rollback_backup_setup; return 1; }
     fbak="${STATE_DIR}/fstab.bak-$(date +%s)"
     cp -p /etc/fstab "$fbak" || { rollback_backup_setup; return 1; }
-    opts="defaults,nofail,x-systemd.device-timeout=10s"
+    opts="defaults,nofail,nosuid,nodev,x-systemd.device-timeout=10s"
     if ! { grep -vE "[[:space:]]${BACKUP_MOUNT}[[:space:]]" "$tx/fstab"; \
            printf 'UUID=%s %s %s %s 0 2\n' "$uuid" "$BACKUP_MOUNT" "$fstype" "$opts"; } > "$tx/fstab.new" \
        || ! cat "$tx/fstab.new" > /etc/fstab; then

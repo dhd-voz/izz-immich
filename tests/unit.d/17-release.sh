@@ -19,6 +19,18 @@ u="${a[1]:-none}"; [ "${a[0]:-}" = show ] && u="${!#}"; u="${u%.service}"
 alive() { [ -n "$1" ] && grep -qE '^State:[[:space:]]+[^ZX]' "/proc/$1/status" 2>/dev/null; }
 pid() { cat "$S/$u.pid" 2>/dev/null; }
 stop() { local p; p=$(pid); if [ -n "$p" ]; then kill "$p" 2>/dev/null; for _ in $(seq 40); do alive "$p" || break; sleep .05; done; fi; rm -f -- "${S:?}/${u:?}.pid"; }
+# The socket unit: only remembered; the fake page opens the port by itself.
+case "${a[0]:-} ${a[*]: -1}" in *" izz-immich-web.socket"|"stop "*)
+  k="$S/web.socket"
+  case "${a[0]}" in
+    enable) [ -e "$TT/units/$u" ]; exit ;;
+    start) [ -z "${FAKE_SOCKET_FAILS:-}" ] && touch "$k"; exit ;;
+    disable) [ $now = false ] || rm -f -- "${k:?}"; exit 0 ;;
+    is-active) [ -e "$k" ]; exit ;;
+    show) l=$(cat "$TT/units/$u" "$TT/units/$u.d/"*.conf 2>/dev/null | sed -n 's/^ListenStream=//p' | tail -1); echo "$l (Stream)"; exit ;;
+    stop) for u in "${a[@]:1}"; do case "$u" in *.socket) rm -f -- "${k:?}" ;; *) u="${u%.service}"; stop ;; esac; done; exit 0 ;;
+  esac ;;
+esac
 case "${a[0]:-}" in
   daemon-reload) ;;
   enable)  [ -e "$TT/units/$u.service" ] || exit 1; touch "$S/$u.on" ;;
@@ -45,7 +57,7 @@ f="$TT/serve.json"; [ -f "$f" ] || echo '{}' > "$f"
 case "$*" in
   "serve status --json") [ -z "${FAKE_TS_DOWN:-}" ] && cat "$f" ;;
   "status --json") echo '{"Self":{"DNSName":"box.tail1.ts.net."}}' ;;
-  "serve --https=10443 off") echo '{}' > "$f" ;;
+  "serve --https=10443 off") [ -n "${FAKE_TS_STUCK:-}" ] || echo '{}' > "$f" ;;
   "serve --bg --https=10443 "*) printf '{"TCP":{"10443":{"HTTPS":true}},"Web":{"box.tail1.ts.net:10443":{"Handlers":{"/":{"Proxy":"%s"}}}}}' "${!#}" > "$f" ;;
   *) exit 1 ;;
 esac
@@ -107,6 +119,8 @@ X
     echo 'X = 1' > "$d/web/extra.py"
     for f in helper collector job_runner history; do echo "print('$f')" > "$d/web/$f.py"; done
     for f in web helper collector job@ plan@; do printf '[Unit]\nDescription=%s %s\n' "$f" "$v" > "$d/web/units/izz-immich-$f.service"; done
+    printf '[Socket]\nListenStream=127.0.0.1:%s\n' "$P17" > "$d/web/units/izz-immich-web.socket"
+    cp "$R17/web/helper.py" "$d/web/helper.py"      # it stores the PIN
     cat > "$d/web/ui/build_ui.py" <<'X'
 import sys, pathlib
 pathlib.Path(sys.argv[2]).write_text("<title>izz-immich</title> 'a' \"b\" $HOME `id` \\\\ end")
@@ -145,7 +159,7 @@ if [ -f "$R17/web/server.py" ] && [ -f "$R17/web/helper.py" ] && [ -f "$R17/web/
     "$R17/build/build.sh" --root "$TT/s" --out "$TT/d" >/dev/null 2>&1
     o=$(x17 "$TT/d/izz-immich.sh" web install; echo "rc=$?"); has "real page: install succeeds" "rc=0" "$o"
     code=$(grep -E '^    [A-Z2-7]{5} [A-Z2-7]{5} ' <<< "$o")
-    pair17() { curl -s --noproxy '*' -H "Origin: http://127.0.0.1:$P17" -H 'Content-Type: application/json' -H 'X-Izz-Csrf: pair' -d "{\"code\":\"$code\",\"device\":\"t\"}" "http://127.0.0.1:$P17/api/pair"; }
+    pair17() { curl -s --noproxy '*' -H "Origin: http://127.0.0.1:$P17" -H 'Content-Type: application/json' -H 'X-Izz-Csrf: pair' -d "{\"code\":\"$code\",\"device\":\"t\",\"key\":\"BGD-1LolWp0xyWHrdMY1bWjASbiSO2H6bOZpYi5g8p-2eQP-EAi4vJmkGunpVii8ZPLxsgwtfp9Rd6PClNRGIpk\"}" "http://127.0.0.1:$P17/api/pair"; }
     o=$(pair17); hasnt "real page: accepts the printed code" '"error"' "${o:-\"error\"}"
     o=$(pair17); has "real page: the code works once" "CODE_WRONG" "$o"
     halt17
@@ -167,7 +181,9 @@ eq17 "history folder" "root:$U17 750" "$(stat -c '%U:%G %a' "$TT/history")"
 o=$(x17 "$I" web status; echo "rc=$?"); has "status is good" "rc=0" "$o"
 o=$(x17 "$I" web install; echo "rc=$?"); has "installing again is safe" "rc=0" "$o"
 o=$(FAKE_JOB=1 x17 "$D" web install; echo "rc=$?"); has "a running job blocks a reinstall" "rc=1" "$o"
-o=$(x17 "$I" web off; echo "rc=$?"); has "off" "rc=0" "$o"; eq17 "nothing answers when off" "" "$(page17)"
+[ -e "$TT/sys/web.socket" ] && ok "systemd holds the port" || bad "no socket"; grep -q 'stop izz-immich-web.socket' <(tail -n +"$(grep -n 'start izz-immich-web.socket' "$TT/sys/log" | head -1 | cut -d: -f1)" "$TT/sys/log") && bad "the port was let go during a reinstall" || ok "a reinstall never lets go of the port"
+has "install without a terminal says that there is no PIN" "web pin-reset" "$(x17 "$I" web install)"
+o=$(x17 "$I" web off; echo "rc=$?"); has "off" "rc=0" "$o"; [ ! -e "$TT/sys/web.socket" ] && ok "off: the socket is closed" || bad "socket still open"; eq17 "nothing answers when off" "" "$(page17)"
 [ -s "$TT/sys/izz-immich-collector.pid" ] && ok "alerts keep running when off" || bad "collector stopped"
 o=$(x17 "$I" web status; echo "rc=$?"); has "off is reported" "rc=1" "$o"
 o=$(x17 "$I" web pair; echo "rc=$?"); has "no code while off" "rc=1" "$o"
@@ -187,6 +203,15 @@ x17 "$I" web on >/dev/null
 
 # ---- tailscale
 o=$(x17 "$I" web tailscale; echo "rc=$?"); has "tailscale works" "rc=0" "$o"; has "the page knows its name" "box.tail1.ts.net" "$(page17)"
+# Off must not leave an address that leads to a free port (security review, C1).
+o=$(x17 "$I" web install --port 8999; echo "rc=$?"); has "a published page does not change its port" "rc=1" "$o"
+o=$(x17 "$I" web off; echo "rc=$?"); has "off while published" "rc=0" "$o"; eq17 "off: Tailscale no longer leads here" '{}' "$(cat "$TT/serve.json")"
+o=$(x17 "$I" web on; echo "rc=$?"); has "on again" "rc=0" "$o"; has "on: Tailscale leads here again" "127.0.0.1:$P17" "$(cat "$TT/serve.json")"; has "on: the page knows its name" "box.tail1.ts.net" "$(page17)"
+o=$(FAKE_TS_STUCK=1 x17 "$I" web off; echo "rc=$?"); has "off, but Tailscale keeps the address: not a success" "rc=1" "$o"; has "and the command is given" "tailscale serve --https=10443 off" "$o"; eq17 "the page itself is off" "" "$(page17)"
+o=$(FAKE_TS_DOWN=1 x17 "$I" web off; echo "rc=$?"); has "off, Tailscale cannot be asked: not a success" "rc=1" "$o"
+echo "{\"TCP\":{\"443\":{\"HTTPS\":true}},\"Web\":{\"box.tail1.ts.net:443\":{\"Handlers\":{\"/\":{\"Proxy\":\"http://localhost:$P17\"}}}}}" > "$TT/serve.json"
+o=$(x17 "$I" web off; echo "rc=$?"); has "an address made by hand on another port is found" "rc=1" "$o"; has "and named" "box.tail1.ts.net:443/" "$o"
+echo '{}' > "$TT/serve.json"; x17 "$I" web on >/dev/null
 o=$(x17 "$I" web tailscale off; echo "rc=$?"); has "tailscale off" "rc=0" "$o"; hasnt "the name is forgotten" "box.tail1" "$(page17)"
 echo '{"AllowFunnel":{"box.tail1.ts.net:443":true}}' > "$TT/serve.json"; o=$(x17 "$I" web tailscale; echo "rc=$?"); has "Funnel is refused" "rc=1" "$o"; has "and named" "Funnel" "$o"
 echo '{"Foreground":{"a":{"AllowFunnel":{"b:443":true}}}}' > "$TT/serve.json"; o=$(x17 "$I" web tailscale); has "a foreground Funnel is refused" "Funnel" "$o"
@@ -196,14 +221,25 @@ x17 "$I" web tailscale off >/dev/null; eq17 "and never touched" "$b" "$(cat "$TT
 o=$(FAKE_TS_DOWN=1 x17 "$I" web tailscale; echo "rc=$?"); has "unreadable state changes nothing" "rc=1" "$o"; echo '{}' > "$TT/serve.json"
 
 # ---- pin-reset and remove ask first (typed on a terminal of their own)
-touch "$TT/state/pin" "$TT/state/pin-tries"
 tty17() { local a="$1"; shift; PATH="$B17:$PATH" FAKE_WEB_USER="$U17" timeout 60 python3 "$HERE/ptyrun.py" "$a" bash "$I" web "$@" 2>&1 </dev/null; }
-tty17 '\n' pin-reset >/dev/null; [ -e "$TT/state/pin" ] && ok "Enter keeps the PIN" || bad "PIN lost"
-o=$(tty17 'datlai\n' pin-reset); [ ! -e "$TT/state/pin" ] && [ ! -e "$TT/state/pin-tries" ] && ok "the PIN is reset" || bad "PIN still there" "$o"
+pin17() { printf '%s\n' "$1" | python3 -I -c 'import importlib.util, sys, time
+s = importlib.util.spec_from_file_location("h", sys.argv[1]); h = importlib.util.module_from_spec(s); sys.modules["h"] = h; s.loader.exec_module(h)
+print(h.Pin(sys.argv[2], time.time).compare(sys.stdin.readline().strip()))' "$R17/web/helper.py" "$TT/state"; }
+o=$(tty17 '\n' pin-reset); [ ! -e "$TT/state/pin" ] && ok "Enter sets no PIN" || bad "PIN set" "$o"
+o=$(tty17 '427193\n427193\n' pin-reset); eq17 "a PIN is set at the terminal" True "$(pin17 427193)"; hasnt "and not logged" 427193 "$(cat "$TT/log")"
+eq17 "only root reads it" "root 600" "$(stat -c '%U %a' "$TT/state/pin")"
+o=$(tty17 '123456\n123456\n918273\n918274\n\n' pin-reset); has "a weak PIN is refused" "quá dễ đoán" "$o"; has "a typing error is noticed" "khác nhau" "$o"; eq17 "and the old PIN stays" True "$(pin17 427193)"
+echo '{"fails": 0, "locks": 1, "locked_until": 9999999999}' > "$TT/state/pin-tries"; chmod 600 "$TT/state/pin-tries"
+o=$(tty17 '918273\n918273\n' pin-reset); eq17 "a new PIN replaces the old one" True "$(pin17 918273)"; [ ! -e "$TT/state/pin-tries" ] && ok "and ends the lock" || bad "still locked"
+o=$(x17 "$I" web pin-reset; echo "rc=$?"); has "no terminal: no PIN" "rc=1" "$o"
+echo x > "$TT/webdb/web.db"
 tty17 '\n' remove >/dev/null; has "Enter keeps the page" "5.0.0" "$(page17)"
 o=$(tty17 'go\n' remove); eq17 "remove: nothing answers" "" "$(page17)"; [ -z "$(ls "$TT/units"/*.service 2>/dev/null)" ] && [ ! -e "$TT/opt/current" ] && ok "remove: units are gone" || bad "units left" "$o"
 [ -d "$TT/history" ] && [ -d "$TT/webdb" ] && [ -x "$I" ] && ok "remove: history and tool are kept" || bad "data removed"
+[ -e "$TT/webdb/web.db" ] && ok "remove: the device list is kept unless asked" || bad "device list lost"
+x17 "$TT/dist-5.0.0/izz-immich.sh" web install >/dev/null; echo x > "$TT/webdb/web.db"; o=$(tty17 'go\nxoa\n' remove); [ ! -e "$TT/webdb/web.db" ] && ok "remove: the device list is deleted when asked" || bad "device list left" "$o"
 halt17
+new17; mk17 5.0.0 >/dev/null; o=$(FAKE_SOCKET_FAILS=1 x17 "$TT/dist-5.0.0/izz-immich.sh" web install; echo "rc=$?"); has "no socket, no page" "rc=1" "$o"; [ ! -e "$TT/opt/current" ] && ok "and nothing is left" || bad "leftovers" "$o"; halt17
 
 # ---- busy port, first install that fails, machine check
 new17; mk17 5.0.0 >/dev/null; D="$TT/dist-5.0.0/izz-immich.sh"
