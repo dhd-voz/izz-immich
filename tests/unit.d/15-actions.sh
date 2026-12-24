@@ -9,12 +9,16 @@ a15_new() {
     cat > "$TT/bin/docker" <<'D'
 #!/usr/bin/env bash
 a="$*"; d="$TT/d"; echo "docker $a [IMMICH_VERSION=${IMMICH_VERSION:-}]" >> "$FAKE_LOG"
+case "$a" in
+  "compose config --format json") [ -f "$d/cfg" ] && { cat "$d/cfg"; exit 0; }; exit 1 ;;    # needs no daemon
+esac
+[ -f "$d/hang" ] && exec /usr/bin/sleep 300
 [ -f "$d/up" ] || exit 1
 all='immich-server immich-machine-learning redis database'
 case "$a" in
   "info --format {{.DockerRootDir}}") echo / ;;
   info*|"compose version"*) echo ok ;;
-  "compose config --services") printf '%s\n' $all ;;
+  "compose config --services") [ -f "$d/nosvc" ] && exit 1; printf '%s\n' $all ;;
   "compose config --images") [ -f "$d/noconfig" ] && exit 1; v=${IMMICH_VERSION:-v3.4.3}; echo "ghcr.io/immich-app/immich-server:$v"; echo "ghcr.io/immich-app/postgres:14" ;;
   "compose config"*) exit 1 ;;
   "compose ps --status running --services") if [ -f "$d/running" ]; then printf '%s\n' $all; fi ;;
@@ -93,6 +97,7 @@ mkdir -p "$S" "$B/library"; echo "=== backup $D start ==="
 echo "OK database 1M"
 [ -f "$TT/copylie" ] || cp -a "$TT/app/library/." "$B/library/"
 echo "OK library"; echo "OK config"
+[ -f "$TT/suspect" ] && { printf 'set=%s\ndb=ok\nlibrary=ok\nconfig=ok\nsuspect=assets:900>3\n' "$D" > "$S/manifest"; exit 76; }
 printf 'set=%s\ndb=ok\nlibrary=ok\nconfig=ok\n' "$D" > "$S/manifest"
 printf 'time=%s\nset=%s\nresult=ok\nuuid=u-1\n' "$(date +%s)" "$D" > "$B/.izz-last-status"
 D
@@ -101,6 +106,7 @@ D
     cat > "$TT/bin/tailscale" <<'D'
 #!/usr/bin/env bash
 t="$TT/ts"; echo "tailscale $*" >> "$TT/events.log"
+[ -f "$t/hang" ] && [ "$1" != ip ] && exec /usr/bin/sleep 300
 case "$*" in
   "status --json") s=$(cat "$t/state"); on=false; url=""; [ "$s" = Running ] && on=true; [ "$s" = NeedsLogin ] && [ -f "$t/asked" ] && url=https://login.tailscale.com/a/abc123
      printf '{"BackendState":"%s","AuthURL":"%s","TailscaleIPs":["100.64.0.5"],"Self":{"Online":%s,"DNSName":"box.t.ts.net."%s}}' "$s" "$url" "$on" "$(cat "$t/key" 2>/dev/null)" ;;
@@ -118,7 +124,7 @@ D
 # a15 <plan|run> <action> [k=v]: prints the JSON lines, then "rc=N".
 a15() {
     run 'PATH="$TT/bin:$PATH"; . "'"$HERE"'/../lib/00-api.sh"; . "'"$HERE"'/../lib/20-actions.sh"
-sleep() { :; }; ACT_BY_UUID="$TT/uuid"; ACT_APT_CACHE="$TT/apt"; ACT_BACKUP_SCRIPT="$TT/bin/job"; ACT_BACKUP_TIMER_FILE="$TT/bin/job"
+sleep() { :; }; ACT_VOLUMES="$TT/volumes"; ACT_BY_UUID="$TT/uuid"; ACT_APT_CACHE="$TT/apt"; ACT_BACKUP_SCRIPT="$TT/bin/job"; ACT_BACKUP_TIMER_FILE="$TT/bin/job"
 apt_get() { [ -f "$TT/aptlie" ] || rm -f "$TT"/apt/*.deb; }; lspci() { return 1; }
 '"${A15_PRE:-}"'
 api_main '"$*"'; echo "rc=$?" >&3'
@@ -149,6 +155,12 @@ a15_guard "restore interrupted" 'echo RESTORE_IN_PROGRESS=1 >> "$TT/state/state"
 a15_guard "data disk missing"   'echo "$TT/app/library u-9" > "$TT/fstab"'
 a15_guard "app disk missing"    'echo "$TT/app u-9" > "$TT/fstab"; rm "$TT/app/.env"'
 a15_guard "app disk missing, nothing recorded" 'echo "$TT/app u-9" > "$TT/fstab"; rm "$TT/app/.env" "$TT/state/state"'
+a15_guard "database on another missing disk" 'echo "{\"services\":{\"database\":{\"volumes\":[{\"type\":\"bind\",\"source\":\"$TT/db9\",\"target\":\"/var/lib/postgresql/data\"}]}}}" > "$TT/d/cfg"; mkdir "$TT/db9"; echo "$TT/db9 u-9" > "$TT/fstab"'
+has "docker.start: the missing disk is named as the reason" DATA_MOUNT_MISSING "$o"
+# A database in a Docker volume: only the files can answer while Docker is off.
+a15_vol='echo "{\"services\":{\"database\":{\"volumes\":[{\"type\":\"volume\",\"source\":\"pg\",\"target\":\"/var/lib/postgresql/data\"}]}},\"volumes\":{\"pg\":{\"name\":\"app_pg\"}}}" > "$TT/d/cfg"; mkdir -p "$TT/volumes/app_pg/_data"'
+a15_guard "database volume without a database" "$a15_vol"; has "docker.start: an unknown database is not called missing" DB_UNKNOWN "$o"
+a15_new; rm "$TT/d/up"; bash -c "$a15_vol"; echo 14 > "$TT/volumes/app_pg/_data/PG_VERSION"; o=$(a15 run docker.start); a15_is "docker.start, database in a volume" succeeded "$o"
 
 # immich.start
 a15_new; o=$(a15 run immich.start); a15_is "immich.start" succeeded "$o"
@@ -161,7 +173,7 @@ a15_new; touch "$TT/d/upfail"; o=$(a15 run immich.start); a15_is "immich.start, 
 a15_new; rm "$TT/d/up"; o=$(a15 run immich.start);        a15_is "immich.start, docker off" failed "$o"; has "docker off is named" "DOCKER_DOWN" "$o"
 a15_new; o=$(A15_PRE="$a15_busy" a15 run immich.start);   a15_is "immich.start, busy" failed "$o"; a15_noup "immich.start, busy"
 a15_new; rm "$TT/app/postgres/PG_VERSION"; o=$(a15 run immich.start); a15_is "immich.start, database missing" failed "$o"; a15_noup "immich.start, database missing"
-a15_new; A15_PRE='refuse_unsafe_db_start() { ask x; }' ; o=$(a15 run immich.start); A15_PRE=""; a15_is "a question in the guard means no" failed "$o"; a15_noup "a question in the guard"
+a15_new; touch "$TT/d/nosvc"; o=$(a15 plan immich.start); hasnt "plan does not claim services it could not measure" "Mọi dịch vụ đang chạy" "$o"
 a15_new; echo UPDATE_IN_PROGRESS=1 >> "$TT/state/state"; echo UPDATE_TARGET_VERSION=v3.4.3 >> "$TT/state/state"; o=$(a15 run immich.start); a15_is "immich.start, update unfinished" failed "$o"; a15_noup "immich.start, update unfinished"
 a15_new; o=$(a15 run immich.start x=1); has "unknown argument is refused" "BAD_ARGUMENT" "$o"; a15_noup "unknown argument"
 
@@ -177,6 +189,11 @@ a15_upd; echo 1 > "$TT/d/busy"; o=$(a15 run immich.repair); a15_is "immich.repai
 o=$(a15 plan immich.repair); has "plan refuses it too" "MIGRATION_RUNNING" "$o"
 a15_upd; touch "$TT/d/nosql"; o=$(a15 run immich.repair); a15_is "immich.repair, unfinished update, database gives no answer" failed "$o"; a15_noup "database gives no answer"
 a15_upd; touch "$TT/d/noimg"; o=$(A15_PRE='pull_guarded() { rm "$TT/d/noimg"; echo 1 > "$TT/d/busy"; }' a15 run immich.repair); a15_is "immich.repair, migration starts during the download" failed "$o"; a15_noup "migration starts during the download"
+# The update was prepared but the old version still runs: repairing would be the update itself.
+a15_old() { a15_upd; echo v3.3.5 > "$TT/d/version"; echo "UPDATE_STAGE=$1" >> "$TT/state/state"; }
+a15_old prepared; o=$(a15 run immich.repair); a15_is "immich.repair, update not started" failed "$o"; a15_noup "update not started"; has "it points to the update" "Cập nhật Immich, đúng phiên bản v3.4.3" "$o"
+# Update refuses this state and sends people here, so Repair must not send them back.
+a15_old starting; echo 1 > "$TT/d/busy"; o=$(a15 plan immich.repair); hasnt "old version at work is not a migration" MIGRATION_RUNNING "$o"; has "and the plan says the database may be converted" "database có thể được chuyển đổi" "$o"
 a15_new; o=$(A15_PRE="$a15_busy" a15 run immich.repair); a15_is "immich.repair, busy" failed "$o"
 
 # disk.clean
@@ -225,6 +242,7 @@ a15_bk; mv "$TT/app/library/upload/a.jpg" "$TT/app/library/upload/Ảnh Tết.jp
 a15_bk; mv "$TT/app/library/upload/a.jpg" "$TT/app/library/upload/a"$'\n'"b.jpg"; touch "$TT/copylie"; o=$(a15 run backup.run); a15_is "backup.run, a photo with a line break in its name is missing" verify_failed "$o"
 a15_bk; touch "$TT/copylie"; o=$(A15_PRE='date() { if [ "$*" = +%s ]; then stat -c %Z "$TT/app/library/upload/a.jpg"; else command date "$@"; fi; }' a15 run backup.run); a15_is "backup.run, a photo added in the second it began is missing" verify_failed "$o"
 a15_bk; touch "$TT/dumpcut"; o=$(a15 run backup.run); a15_is "backup.run, truncated dump" verify_failed "$o"
+a15_bk; touch "$TT/suspect"; o=$(a15 run backup.run); a15_is "backup.run, suspicious change" verify_failed "$o"; has "the suspicion is named" "đáng ngờ" "$o"
 a15_bk; touch "$TT/jobbusy"; o=$(a15 run backup.run); a15_is "backup.run, busy" failed "$o"
 a15_bk; rm "$TT/d/up"; o=$(a15 run backup.run); a15_is "backup.run, docker off" failed "$o"; [ ! -f "$TT/jobruns" ] && ok "job not started without docker" || bad "job ran"
 a15_bk; : > "$TT/mounts"; o=$(a15 run backup.run); has "backup disk offline is named" "BACKUP_DISK_OFFLINE" "$o"
@@ -254,3 +272,12 @@ for x in docker.start immich.start immich.repair disk.clean backup.run backup.mo
     if grep -v '^rc=' <<< "$o" | python3 -I -c 'import json,sys; p=json.loads(sys.stdin.read()); assert p["action"]==sys.argv[1] and p["risk"] in ("low","medium") and p["changes"] and all(set(c)=={"vi","en"} for c in p["changes"]+p["warnings"])' $x 2>/dev/null; then ok "plan $x"; else bad "plan $x" "$o"; fi
     hasnt "plan $x changes nothing" "compose up" "$(cat "$TT/docker.log")$(grep -E '^(mount|tailscale (up|serve --bg)|systemctl (start|enable))' "$TT/events.log" | sed 's/^/compose up /')"
 done
+
+# The control panel gives up on a plan after 55 seconds, so a program that hangs must not use them up.
+a15_slow() {   # a15_slow <action> <marker file>: the plan answers with valid JSON in time
+    local t0=$SECONDS o; a15_sv; touch "$TT/$2"; [ "$1" = data.mount ] && { touch "$TT/uuid/u-9"; echo "$TT/app/library u-9" > "$TT/fstab"; }
+    bash -c "$a15_vol"; echo 14 > "$TT/volumes/app_pg/_data/PG_VERSION"
+    o=$(A15_PRE='ACT_PLAN_SECONDS=4; ACT_INFO_SECONDS=2' a15 plan "$1")
+    if [ $((SECONDS - t0)) -lt 20 ] && grep -v '^rc=' <<< "$o" | python3 -I -c 'import json,sys; json.loads(sys.stdin.read())' 2>/dev/null; then ok "plan $1 with a hanging ${2%%/*}: in time"; else bad "plan $1 with a hanging ${2%%/*} took $((SECONDS - t0)) s" "$o"; fi; }
+for x in docker.start immich.start immich.repair disk.clean backup.run tailscale.serve data.mount; do a15_slow $x d/hang; done
+for x in tailscale.up tailscale.serve; do a15_slow $x ts/hang; done

@@ -27,6 +27,10 @@ ACT_BACKUP_SCRIPT="/usr/local/bin/izz-immich-backup.sh"
 ACT_BACKUP_TIMER_FILE="/etc/systemd/system/izz-immich-backup.timer"
 ACT_APT_CACHE="/var/cache/apt/archives"
 ACT_BY_UUID="/dev/disk/by-uuid"
+ACT_VOLUMES="/var/lib/docker/volumes"
+ACT_PLAN_SECONDS=35            # a plan is thrown away after 55 seconds
+ACT_INFO_SECONDS=20            # how long a healthy Docker may take to answer
+ACT_DEADLINE=""                # set while a plan is made, see act_plan_limits
 ACT_MIN_FREE_GB=20             # same limit as the DISK_LOW issue
 ACT_JOURNAL_KEEP_MB=500        # same limit as the interactive cleanup
 ACT_KEY_WARN_DAYS=14           # a Tailscale key this close to its end is not "fine"
@@ -71,10 +75,26 @@ act_tail_log() {   # act_tail_log <file> [lines]
 act_gb() { awk -v m="$1" 'BEGIN { printf "%.1f", m / 1024 }'; }        # MB -> GB
 act_when() { if [ "$(to_int "$1")" -gt 0 ]; then date -d "@$1" '+%F %H:%M'; else printf '?'; fi; }
 
+# act_left <seconds>: that long, or what the plan has left, but at least 1.
+act_left() {
+    local n="$1"
+    if [ -n "$ACT_DEADLINE" ] && [ $((ACT_DEADLINE - SECONDS)) -lt "$n" ]; then n=$((ACT_DEADLINE - SECONDS)); fi
+    [ "$n" -ge 1 ] || n=1
+    printf '%s' "$n"
+}
+# A program that hangs must not use up the time a plan has. The shared helpers
+# call docker and tailscale without a limit, so for the rest of this process, a
+# plan and nothing else, both names get one. Counted from the start of the tool.
+act_plan_limits() {
+    ACT_DEADLINE=$ACT_PLAN_SECONDS
+    docker()    { timeout "$(act_left 60)" docker "$@"; }
+    tailscale() { timeout "$(act_left 60)" tailscale "$@"; }
+}
+
 # ---- Shared preconditions ----------------------------------------------------
 act_docker_state() {   # up | down | missing
-    command -v docker >/dev/null 2>&1 || { printf 'missing'; return; }
-    if timeout 20 docker info >/dev/null 2>&1; then printf 'up'; else printf 'down'; fi
+    type -P docker >/dev/null || { printf 'missing'; return; }
+    if timeout "$(act_left "$ACT_INFO_SECONDS")" docker info >/dev/null 2>&1; then printf 'up'; else printf 'down'; fi
 }
 
 act_pre_docker() {
@@ -85,44 +105,35 @@ act_pre_docker() {
     esac
 }
 
-# The files of a PostgreSQL cluster are in place (up to 17, or 18 and later).
-# db_start_state knows more, for example Docker volumes, and has then answered.
-act_db_files() {
-    local d f
-    declare -F db_start_state >/dev/null && return 0
-    d=$(env_get DB_DATA_LOCATION "$APP_DIR/.env"); [ -n "$d" ] || return 1
-    [[ "$d" == /* ]] || d="$APP_DIR/${d#./}"
-    for f in "$d/PG_VERSION" "$d"/[0-9]*/docker/PG_VERSION; do [ -s "$f" ] && return 0; done
-    return 1
-}
-
 # May the EXISTING database be started now? Starting PostgreSQL on a missing
 # disk or an empty folder creates a new, empty database, and Immich then looks
 # as if every photo were gone. The mount is checked first: the app folder and
 # its .env may live on that same disk.
 act_pre_data() {
-    local p
-    while IFS= read -r p; do
-        restore_expected_mount_ok "$p" >>"$LOG_FILE" 2>&1 || {
-            act_no DATA_MOUNT_MISSING "Ổ chứa dữ liệu chưa được gắn, nên chưa khởi động gì. Ảnh vẫn nằm trên ổ đó. Hãy gắn ổ trước." \
-                                      "The data disk is not mounted, so nothing was started. Your photos are still on that disk. Mount it first."
-            return 1; }
-    done < <(printf '%s\n' "$APP_DIR"; data_paths)
+    if data_mount_missing "$APP_DIR" >>"$LOG_FILE" 2>&1; then act_no_data mount; return 1; fi
     [ -f "$APP_DIR/.env" ] && [ -f "$APP_DIR/docker-compose.yml" ] \
         || { act_no NOT_INSTALLED "Chưa thấy Immich được cài trên máy này" "Immich is not installed on this machine"; return 1; }
-    if restore_interrupted; then
-        act_no RESTORE_INTERRUPTED "Lần khôi phục trước bị ngắt giữa chừng. Mở terminal, chạy: sudo izz-immich, rồi chọn Sửa lỗi. Đừng tạo tài khoản mới." \
-                                   "A previous restore was interrupted. In a terminal run: sudo izz-immich, then choose Repair. Do not create a new account."
-        return 1
-    fi
-    # The guard may offer choices in the terminal. Here every question is
-    # answered "no", which is always the answer that starts nothing.
-    if ! ( whiptail() { return 1; }; ask() { return 1; }; plain_yes() { return 1; }; confirm_danger() { return 1; }
-           refuse_unsafe_db_start "$APP_DIR" ) >>"$LOG_FILE" 2>&1 </dev/null || ! act_db_files; then
-        act_no DB_MISSING "Chưa thấy database cũ ở đúng chỗ, nên chưa khởi động gì để tránh tạo database trống. Mở terminal, chạy: sudo izz-immich" \
-                          "The existing database is not in place, so nothing was started: that would create an empty one. In a terminal run: sudo izz-immich"
-        return 1
-    fi
+    # db_start_state looks at the mounts, an interrupted restore and the files of
+    # the database, asks nothing and starts nothing.
+    db_start_state "$APP_DIR" 2>>"$LOG_FILE" && return 0
+    # Only a running Docker says where a volume lives. While it is stopped, the
+    # standard place answers, provided the database really is there.
+    if [ "$DB_STATE" = unknown ] && [[ "$DB_STATE_AT" == "docker volume "* ]] \
+       && db_dir_has_cluster "$ACT_VOLUMES/${DB_STATE_AT#docker volume }/_data"; then return 0; fi
+    log "database must not be started: $DB_STATE $DB_STATE_AT"
+    act_no_data "$DB_STATE"
+}
+act_no_data() {   # act_no_data <DB_STATE>
+    case "$1" in
+        mount)   act_no DATA_MOUNT_MISSING "Ổ chứa dữ liệu chưa được gắn, nên chưa khởi động gì. Ảnh vẫn nằm trên ổ đó. Hãy gắn ổ trước." \
+                                           "The data disk is not mounted, so nothing was started. Your photos are still on that disk. Mount it first." ;;
+        restore) act_no RESTORE_INTERRUPTED "Lần khôi phục trước bị ngắt giữa chừng. Mở terminal, chạy: sudo izz-immich, rồi chọn Sửa lỗi. Đừng tạo tài khoản mới." \
+                                            "A previous restore was interrupted. In a terminal run: sudo izz-immich, then choose Repair. Do not create a new account." ;;
+        missing) act_no DB_MISSING "Chưa thấy database cũ ở đúng chỗ, nên chưa khởi động gì để tránh tạo database trống. Mở terminal, chạy: sudo izz-immich" \
+                                   "The existing database is not in place, so nothing was started: that would create an empty one. In a terminal run: sudo izz-immich" ;;
+        *)       act_no DB_UNKNOWN "Không xác định được database của Immich nằm ở đâu, nên chưa khởi động gì. Mở terminal, chạy: sudo izz-immich, rồi chọn Sửa lỗi." \
+                                   "It is not known where the Immich database is, so nothing was started. In a terminal run: sudo izz-immich, then choose Repair." ;;
+    esac
 }
 
 # The exact version to run: the same decision as the interactive Repair. A
@@ -268,6 +279,7 @@ act_docker_start_pre() {
     act_pre_data
 }
 api_plan_docker_start() {
+    act_plan_limits
     act_docker_start_pre || { act_refuse; return 1; }
     api_plan_json docker.start "Khởi động Docker" "Start Docker" \
         "$(act_arr "Bật dịch vụ Docker" "Start the Docker service" \
@@ -310,9 +322,11 @@ act_immich_start_pre() {
     [ "$ACT_UPD" = false ] || { act_no UPDATE_UNVERIFIED "Lần cập nhật trước chưa được xác minh. Hãy dùng Sửa Immich." "The last update is not verified. Use Repair Immich."; return 1; }
 }
 api_plan_immich_start() {
+    act_plan_limits
     act_immich_start_pre || { act_refuse; return 1; }
-    act_services >/dev/null; immich_service_state "$APP_DIR"
+    immich_service_state "$APP_DIR"
     local vi="Mọi dịch vụ đang chạy: chỉ kiểm tra lại" en="All services are running: only check again"
+    [ "$SVC_REQUIRED" -gt 0 ] || { vi="Khởi động các dịch vụ còn thiếu. Hiện chưa đo được thiếu dịch vụ nào."; en="Start the services that are missing. Which ones could not be measured."; }
     [ -n "$SVC_MISSING" ] && { vi="Khởi động: $SVC_MISSING"; en="Start: $SVC_MISSING"; }
     api_plan_json immich.start "Khởi động Immich" "Start Immich" \
         "$(act_arr "$vi" "$en" "Giữ nguyên phiên bản $ACT_VER, không tải gì về" "Keep version $ACT_VER, download nothing" \
@@ -340,12 +354,25 @@ act_immich_repair_pre() { act_args_only && act_pre_data && act_pre_docker && act
 # quiet. "idle in transaction" and lock waits count as work: a migration spends
 # time in both. Three looks, because it is idle for moments between statements.
 act_no_migration() {
-    local cid u d n i
+    local cid u d n i cur
     [ "$ACT_UPD" = true ] || return 0
+    cur=$(get_running_version "$APP_DIR" 2>/dev/null) || cur=""
+    if is_exact_immich_version "$cur" && [ "$cur" != "$ACT_VER" ]; then
+        # The old version is still in place. Before the start of the new one,
+        # "repair" would be the update itself, without its fresh backup.
+        if [ "$(state_get UPDATE_STAGE)" = prepared ]; then
+            act_no UPDATE_NOT_STARTED "Lần cập nhật lên $ACT_VER mới chuẩn bị, chưa bắt đầu. Hãy dùng Cập nhật Immich, đúng phiên bản $ACT_VER." \
+                                      "The update to $ACT_VER was prepared but not started. Use Update Immich with the same version $ACT_VER."
+            return 1
+        fi
+        # No migration of the new version can run without its container. Update
+        # refuses this state and sends people here, so it must not go back.
+        return 0
+    fi
     cid=$(svc_cid database immich_postgres); [ -n "$cid" ] || return 0
     u=$(env_get DB_USERNAME "$APP_DIR/.env"); d=$(env_get DB_DATABASE_NAME "$APP_DIR/.env")
     for i in 1 2 3; do
-        n=$(timeout 20 docker exec "$cid" psql -X -U "${u:-postgres}" -d "${d:-immich}" -tAc \
+        n=$(timeout "$(act_left 20)" docker exec "$cid" psql -X -U "${u:-postgres}" -d "${d:-immich}" -tAc \
             "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() AND backend_type = 'client backend' AND state <> 'idle'" 2>>"$LOG_FILE") || n=""
         if [ "$n" != 0 ]; then
             act_no MIGRATION_RUNNING "Lần cập nhật lên $ACT_VER chưa xong, database có thể còn đang chuyển đổi. Đừng tắt máy. Hãy dùng Cập nhật Immich, đúng phiên bản $ACT_VER, để theo dõi tới khi xong." \
@@ -362,6 +389,7 @@ act_images_local() {   # every image of version ACT_VER is on this machine
     while IFS= read -r r; do docker image inspect "$r" >/dev/null 2>&1 || return 1; done <<< "$refs"
 }
 api_plan_immich_repair() {
+    act_plan_limits
     act_immich_repair_pre || { act_refuse; return 1; }
     local -a c=("Tạo lại các container của Immich, đúng phiên bản $ACT_VER" "Recreate the Immich containers, exactly version $ACT_VER")
     local w="[]"
@@ -441,11 +469,11 @@ act_free_min() {   # sets ACT_FREE_MB (-1 = not measurable) and ACT_FREE_AT
 
 act_journal_mb() {   # size of the system journal in MB; empty = not measurable
     local s
-    s=$(LC_ALL=C journalctl --disk-usage 2>/dev/null) || return 0
+    s=$(LC_ALL=C timeout "$(act_left 10)" journalctl --disk-usage 2>/dev/null) || return 0
     [[ "$s" =~ ([0-9]+(\.[0-9]+)?)([BKMGT])[[:space:]] ]] || return 0
     awk -v n="${BASH_REMATCH[1]}" -v u="${BASH_REMATCH[3]}" 'BEGIN { f["B"]=1/1048576; f["K"]=1/1024; f["M"]=1; f["G"]=1024; f["T"]=1048576; printf "%d", n * f[u] }'
 }
-act_apt_mb() { local s; s=$(du -sm "$ACT_APT_CACHE" 2>/dev/null) || true; to_int "${s%%[!0-9]*}"; }
+act_apt_mb() { local s; s=$(timeout "$(act_left 10)" du -sm "$ACT_APT_CACHE" 2>/dev/null) || true; to_int "${s%%[!0-9]*}"; }
 
 # Images that may go: "<id>|<bytes>|<tags>". Kept: used by any container (also
 # stopped ones), named by the current Compose files, the pinned Immich version,
@@ -518,6 +546,7 @@ act_disk_clean_pre() {
     if [ "${ACT_ITEMS[*]}" = images ]; then act_pre_docker || return 1; fi
 }
 api_plan_disk_clean() {
+    act_plan_limits
     act_disk_clean_pre || { act_refuse; return 1; }
     local i list n mb names; local -a c=() w=()
     for i in "${ACT_ITEMS[@]}"; do
@@ -664,6 +693,7 @@ act_data_mount_pre() {
     return 0
 }
 api_plan_data_mount() {
+    act_plan_limits
     act_data_mount_pre || { act_refuse; return 1; }
     [ ${#ACT_MP[@]} -gt 0 ] || { api_refuse NOT_NEEDED "Ổ dữ liệu đã được gắn đúng" "The data disk is already mounted correctly"; return 1; }
     local i w="[]"; local -a c=("Dừng Immich trong vài phút" "Stop Immich for a few minutes")
@@ -764,6 +794,7 @@ act_backup_mount_pre() {
     [ -e "$ACT_BY_UUID/$ACT_BU" ] || { act_no BACKUP_DISK_ABSENT "Máy không thấy ổ sao lưu. Hãy cắm ổ, chờ 10 giây rồi thử lại." "The backup disk is not detected. Plug it in, wait 10 seconds, then try again."; return 1; }
 }
 api_plan_backup_mount() {
+    act_plan_limits
     act_backup_mount_pre || { act_refuse; return 1; }
     api_plan_json backup.mount "Gắn ổ sao lưu" "Mount the backup disk" \
         "$(act_arr "Gắn ổ có UUID $ACT_BU vào $BACKUP_MOUNT" "Mount the disk with UUID $ACT_BU on $BACKUP_MOUNT" "Không định dạng, không xoá gì" "Nothing is formatted or deleted")" "[]" 1
@@ -812,6 +843,7 @@ act_timer_next() {   # next run as text; empty = none planned
     [ -n "$v" ] && [ "$v" != n/a ] && date -d "$v" '+%F %H:%M' 2>/dev/null
 }
 api_plan_backup_timer() {
+    act_plan_limits
     act_backup_timer_pre || { act_refuse; return 1; }
     api_plan_json backup.timer "Bật lại lịch sao lưu" "Turn the backup schedule on again" \
         "$(act_arr "Bật lịch sao lưu hằng đêm" "Turn the nightly backup on" "Nếu đã lỡ một đêm, máy sẽ sao lưu bù ngay" "If a night was missed, a backup starts at once")" "[]" 1
@@ -856,6 +888,7 @@ act_backup_run_pre() {
     [ -n "$(svc_cid database immich_postgres)" ] || { act_no IMMICH_DOWN "Database của Immich chưa chạy nên chưa sao lưu được. Hãy khởi động Immich trước." "The Immich database is not running, so it cannot be backed up. Start Immich first."; return 1; }
 }
 api_plan_backup_run() {
+    act_plan_limits
     act_backup_run_pre || { act_refuse; return 1; }
     api_plan_json backup.run "Sao lưu ngay" "Back up now" \
         "$(act_arr "Chép database, ảnh mới và cấu hình sang ổ sao lưu" "Copy the database, new photos and settings to the backup disk" \
@@ -953,7 +986,12 @@ act_backup_run() {
         if [ -n "$set" ] && grep -q "^$k=ok" "$man" 2>/dev/null; then ev_step "$s" ok; else ev_step "$s" fail; fi
         cur=$((cur + 1))
     done
-    if [ "$rc" -eq 76 ]; then
+    if [ "$rc" -eq 76 ] && [ -n "$(sed -n 's/^suspect=//p' "$man" 2>/dev/null)" ]; then
+        act_fail verify verify_failed "Đã sao lưu, nhưng có thay đổi đáng ngờ" "Backed up, but there are suspicious changes" \
+            "Ảnh hoặc tài khoản thay đổi nhiều bất thường so với lần trước. Không bộ sao lưu cũ nào bị xoá. Hãy mở Immich xem ảnh còn đủ không." \
+            "Photos or accounts changed far more than usual since the last backup. No older backup is deleted. Open Immich and check that your photos are all there."
+        return 1
+    elif [ "$rc" -eq 76 ]; then
         act_fail verify verify_failed "Sao lưu chưa đầy đủ" "The backup is incomplete" "Database đã có bản sao, nhưng ảnh hoặc cấu hình còn lỗi. Các bộ sao lưu cũ vẫn còn." "The database is saved, but photos or settings had errors. Older backups are kept."
         return 1
     elif [ "$rc" -ne 0 ]; then
@@ -991,7 +1029,7 @@ act_backup_run() {
 # Tailscale service gives no answer.
 act_ts_read() {
     local j; local -a o=()
-    j=$(timeout 15 tailscale status --json 2>/dev/null) || true
+    j=$(timeout "$(act_left 15)" tailscale status --json 2>/dev/null) || true
     mapfile -t o < <(printf '%s' "$j" | python3 -I -c '
 import datetime, json, sys
 d = json.load(sys.stdin)
@@ -1014,10 +1052,11 @@ act_ts_link_ok()  { [[ "$1" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?/[A-Za-z0-9/_.?=
 
 act_tailscale_up_pre() {
     act_args_only || return 1
-    command -v tailscale >/dev/null 2>&1 || { act_no TAILSCALE_MISSING "Máy chưa cài Tailscale" "Tailscale is not installed"; return 1; }
+    type -P tailscale >/dev/null || { act_no TAILSCALE_MISSING "Máy chưa cài Tailscale" "Tailscale is not installed"; return 1; }
     command -v python3 >/dev/null 2>&1 || { act_no PYTHON_MISSING "Thiếu python3 nên không đọc được trạng thái Tailscale" "python3 is missing, so the Tailscale state cannot be read"; return 1; }
 }
 api_plan_tailscale_up() {
+    act_plan_limits
     act_tailscale_up_pre || { act_refuse; return 1; }
     local -a c=()
     if act_ts_online && act_ts_key_soon; then
@@ -1101,7 +1140,7 @@ act_tailscale_up() {
 # belongs to somebody as well.
 act_serve_owner() {   # act_serve_owner <immich port>
     local j v txt
-    j=$(timeout 15 tailscale serve status --json 2>/dev/null) || return 1
+    j=$(timeout "$(act_left 15)" tailscale serve status --json 2>/dev/null) || return 1
     v=$(printf '%s' "${j:-null}" | python3 -I -c '
 import json, sys
 root = json.load(sys.stdin) or {}
@@ -1144,6 +1183,7 @@ act_tailscale_serve_pre() {
     esac
 }
 api_plan_tailscale_serve() {
+    act_plan_limits
     act_tailscale_serve_pre || { act_refuse; return 1; }
     local vi="Mở Immich tại https://$TSS_DNS" en="Offer Immich at https://$TSS_DNS"
     [ "$ACT_OWNER" = ours ] && { vi="Địa chỉ https://$TSS_DNS đã có: chỉ kiểm tra lại"; en="https://$TSS_DNS exists already: only check it"; }
