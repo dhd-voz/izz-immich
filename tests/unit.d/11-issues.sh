@@ -234,7 +234,7 @@ S_MOUNTED=""; iss_box; S_FSTAB="$TT/app"; rm "$TT/app/.env"; st; is "app folder 
 iss_box; sed -i "s#^UPLOAD_LOCATION=.*#UPLOAD_LOCATION=$TT/gone#" "$TT/app/.env"; st; hit DATA_MOUNT_MISSING "photo folder is gone"
 export S_FINDMNT=fail; iss_box; st; hit DATA_MOUNT_MISSING_UNKNOWN "findmnt fails"; hit BACKUP_DISK_OFFLINE_UNKNOWN "findmnt fails"; no BACKUP_DISK_OFFLINE "findmnt fails"; unset S_FINDMNT
 
-export S_DB=fail S_INIT=null; iss_box; mv "$TT/app/postgres" "$TT/app/postgres.rollback-1"; st; unset S_DB S_INIT; hit RESTORE_INTERRUPTED "restore cut half-way"; is "it explains the missing database" 'I.get("DB_MISSING",{}).get("blocked_by")' "['RESTORE_INTERRUPTED']"
+export S_DB=fail S_INIT=null; iss_box; mv "$TT/app/postgres" "$TT/app/postgres.rollback-1"; st; unset S_DB S_INIT; hit RESTORE_INTERRUPTED "restore cut half-way"; is "only a guide, no button" '(I["RESTORE_INTERRUPTED"]["action"], bool(I["RESTORE_INTERRUPTED"]["guide"]))' "(None, True)"
 exec 8>"$TT/op.lock"; flock 8; st; hit RESTORE_INTERRUPTED_UNKNOWN "a restore still running"; no RESTORE_INTERRUPTED "a restore still running"; exec 8>&-
 fi; unset S_DB
 iss_box; printf 'UPDATE_IN_PROGRESS=1\nUPDATE_FROM_VERSION=v3.3.5\nUPDATE_TARGET_VERSION=v3.4.3\n' >> "$TT/state/state"; st; hit UPDATE_UNVERIFIED "marker left behind"
@@ -251,7 +251,8 @@ export S_GITHUB=down; iss_box; st; for _ in 1 2 3 4 5 6 7 8 9 10; do [ -e "$TT/s
 is "no version list: said, and nothing offered" '(I["UPDATE_SECURITY_UNKNOWN"]["part"], [(u["available"], u["checked"]) for u in s["updates"] if u["id"]=="immich"], s["overall"])' "('system', [(None, False)], 'ok')"; unset S_GITHUB
 
 export S_TIMER=off; iss_box; sed -i '/BACKUP_UUID/d' "$TT/state/state"; st; hit BACKUP_OFF "never set up"
-is "off, and the only free disk is offered" '(s["parts"]["backup"]["state"], s["backup"]["enabled"], I["BACKUP_OFF"]["action"]["args"])' "('off', False, {'disk': 'f-1'})"
+is "two free disks: the person chooses" '(I["BACKUP_OFF"]["action"], bool(I["BACKUP_OFF"]["guide"]))' "(None, True)"
+sed -i 's/UUID="u-1"/UUID=""/; s/"uuid":"u-1"/"uuid":null/' "$TT/stubs/lsblk"; st; is "off, and the only free disk is offered" '(s["parts"]["backup"]["state"], s["backup"]["enabled"], I["BACKUP_OFF"]["action"]["args"])' "('off', False, {'disk': 'f-1'})"
 iss_box; st; hit BACKUP_TIMER_OFF "timer disabled"; no BACKUP_OFF "timer disabled"; S_TIMER=stopped; iss_box; st; hit BACKUP_TIMER_OFF "timer stopped"; unset S_TIMER
 export S_SYSTEMCTL=hang; iss_box; st; hit BACKUP_OFF_UNKNOWN "systemctl hangs"; no BACKUP_OFF "systemctl hangs"; is "enabled is null" '(s["backup"]["enabled"], s["parts"]["backup"]["state"])' "(None, 'unknown')"; unset S_SYSTEMCTL
 export S_BKUUID=""; iss_box; st; hit BACKUP_DISK_OFFLINE "backup disk not mounted"; is "fix; time of last backup is unknown" '(I["BACKUP_DISK_OFFLINE"]["action"]["id"], s["backup"]["last_ok_at"], s["metrics"]["backup_free_gb"])' "('backup.mount', None, None)"
