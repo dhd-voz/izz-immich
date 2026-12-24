@@ -31,22 +31,6 @@ v4_is_move() {   # v4_is_move <running> <target>
     [ "${t:-0}" -ge 4 ] && [ "${c:-0}" -lt 4 ]
 }
 
-# ---- Where is the live PostgreSQL cluster? -----------------------------------
-# Up to 17 the cluster is the mounted folder itself. From 18 on it is <N> (old
-# mount path) or <N>/docker (new mount path). The numbered folder wins: when an
-# upgrade is cut off while the old files are moved aside, both exist.
-pg_cluster_dir() {
-    local d="${1%/}" n sub
-    [ -n "$d" ] || return 1
-    while IFS= read -r n; do
-        [ -n "$n" ] || continue
-        for sub in "$n" "$n/docker"; do
-            if [ -s "$d/$sub/PG_VERSION" ]; then printf '%s' "$d/$sub"; return 0; fi
-        done
-    done < <(find "$d" -mindepth 1 -maxdepth 1 -type d -name '[1-9][0-9]' -printf '%f\n' 2>/dev/null | sort -rn)
-    [ -s "$d/PG_VERSION" ] && { printf '%s' "$d"; return 0; }
-    return 1
-}
 pg_has_cluster() { pg_cluster_dir "$1" >/dev/null; }
 
 # ---- Notes shown before anything changes -------------------------------------

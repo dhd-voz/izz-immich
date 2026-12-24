@@ -113,9 +113,7 @@ flow_tick_stop() {
 
 # ---- Facts about Immich ------------------------------------------------------
 flow_db_has_cluster() {   # flow_db_has_cluster <database dir>
-    if declare -F db_dir_has_cluster >/dev/null; then db_dir_has_cluster "$1"; return $?; fi
-    # Old layout, and the layout of the PostgreSQL 18+ images.
-    [ -f "$1/PG_VERSION" ] || [ -n "$(compgen -G "$1/[0-9]*/docker/PG_VERSION")" ]
+    db_dir_has_cluster "$1"
 }
 
 # Number of photos and videos in the running database. Empty = not measured.
@@ -310,6 +308,7 @@ api_plan_immich_update() {
         api_plan_json immich.update "Xác minh bản cập nhật $target" "Verify the update to $target" "$(flow_list "${FLOW_CHANGES[@]}")" "[]" 5
         return 0
     fi
+    if v4_is_move "$FU_CURRENT" "$target"; then v4_api_plan "$target"; return; fi
     flow_change "Sao lưu đầy đủ một lần trước khi làm. Sao lưu lỗi thì dừng, không cập nhật." "Take one complete backup first. If the backup fails, there is no update."
     flow_change "Tải Immich $target." "Download Immich $target."
     flow_change "Chuyển Immich từ $FU_CURRENT lên $target. Immich tạm ngừng trong lúc này." "Move Immich from $FU_CURRENT to $target. Immich is unavailable meanwhile."
@@ -329,6 +328,7 @@ api_plan_immich_update() {
 api_run_immich_update() {
     local target="${API_ARG[version]:-}" mode rc
     mode=$(flow_update_mode "$target")
+    if [ "$mode" != verify ] && [ "$IMMICH_MAX_MAJOR" -ge 4 ] && v4_is_move "$(get_running_version "$APP_DIR" 2>/dev/null)" "$target"; then v4_api_run "$target"; return; fi
     if [ "$mode" = verify ]; then
         ev_steps check "Kiểm tra trước" "Check first" "Đúng lần cập nhật đang dở" "It is the update that is still open" \
                  verify "Đợi Immich và đo lại" "Wait for Immich and measure again" "Trả lời, đúng phiên bản, đủ ảnh" "It answers, right version, all photos"
