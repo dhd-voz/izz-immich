@@ -184,7 +184,7 @@ def page_ok():
 
 
 setup()
-ENV = dict(os.environ, IZZ_SSH_PORT=str(PORT), IZZ_LOCAL_PANEL=str(PANEL), IZZ_LOCAL_PHOTO=str(PHOTO),
+ENV = dict(os.environ, IZZ_LANG="en", IZZ_SSH_PORT=str(PORT), IZZ_LOCAL_PANEL=str(PANEL), IZZ_LOCAL_PHOTO=str(PHOTO),
            IZZ_BROWSER=os.path.join(T, "browser.cmd" if WIN else "browser"))
 if WIN:   # test the OpenSSH that ships with Windows, not the one from Git
     ENV["PATH"] = r"C:\Windows\System32\OpenSSH;" + ENV["PATH"]
@@ -256,7 +256,7 @@ try:
     log = os.path.join(T, "again.log")
     proc = client(good, ["", ""], log)
     check("second run connects", wait_for(log, "connected: " + PAGE), read(log))
-    check("second run: no fingerprint, no install", "fingerprint" not in read(log) and "WEB-INSTALL" not in read(log), read(log))
+    check("second run: no fingerprint, no install", "Fingerprint:" not in read(log) and "WEB-INSTALL" not in read(log), read(log))
     check("key was not added twice", read(authorized).count("ssh-ed25519 ") == 1, read(authorized))
     kill(proc)
     check("the user's ~/.ssh/config is untouched", read(user_config) == before)
@@ -278,9 +278,9 @@ try:
     write(extra, "Match User tam\n  PasswordAuthentication yes\n")
     rc, text = run(build("disable-password", sha), [], "match")
     check("a Match block that allows passwords is not called off", rc != 0 and "NOT fully off" in flat(text)
-          and "50-x.conf:2" in flat(text) and "OK: đã tắt" not in text, text)
+          and "50-x.conf:2" in flat(text) and "password login is off" not in flat(text), text)
     rc, text = run(build("disable-password", sha), [], "match-again")
-    check("nor on the second run", rc != 0 and "NOT fully off" in flat(text) and "Already off" not in flat(text), text)
+    check("nor on the second run", rc != 0 and "NOT fully off" in flat(text) and "already off" not in flat(text), text)
     os.remove(os.path.join(ST, "match")), os.remove(extra), os.remove(drop)
     rc, text = run(build("disable-password", sha), [], "lock")
     check("disable-password applies and confirms", rc == 0 and os.path.exists(drop)

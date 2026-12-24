@@ -2,10 +2,15 @@
 # Needs: the connect script has worked once on this computer.
 (
 set -u
+# Vietnamese on a computer set to Vietnamese, else English. IZZ_LANG=vi or en decides.
+LNG=${IZZ_LANG:-${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}}
+if [ -z "${IZZ_LANG:-}" ] && [ "$(uname -s)" = Darwin ]; then LNG=$(defaults read -g AppleLocale 2>/dev/null) || LNG=${LANG:-}; fi
+case $LNG in vi*) LNG=vi ;; *) LNG=en ;; esac
+t() { if [ "$LNG" = vi ]; then printf '%s' "$1"; else printf '%s' "$2"; fi; }
 if [ -n "${IZZ_SSH_DIR:-}" ]; then DIR=$IZZ_SSH_DIR; else DIR=$HOME/.ssh; fi
 CONF=$DIR/izz-immich.conf
-die() { echo "LỖI / ERROR: $*" >&2; exit 1; }
-[ -f "$CONF" ] || die "Chưa có $CONF. Chạy khối kết nối trước. / Run the connect block first."
+die() { echo "$(t 'LỖI' 'ERROR'): $*" >&2; exit 1; }
+[ -f "$CONF" ] || die "$(t "Chưa có $CONF. Chạy khối kết nối trước." "$CONF does not exist yet. Run the connect block first.")"
 remote_script() {
 cat <<'IZZ_REMOTE'
 set -u
@@ -15,6 +20,7 @@ drop=$R/etc/ssh/sshd_config.d/10-izz-immich.conf
 roll=$R/usr/local/sbin/izz-ssh-rollback.sh
 units=$R/etc/systemd/system
 say() { printf '%s\n' "$*"; }
+t() { if [ "${LNG:-en}" = vi ]; then printf '%s' "$1"; else printf '%s' "$2"; fi; }
 off() { t=$(sshd -T) || return 2; printf '%s\n' "$t" | grep -qx 'passwordauthentication no' && printf '%s\n' "$t" | grep -qx 'kbdinteractiveauthentication no'; }
 # A Match block turns passwords on again for some accounts or addresses, and plain
 # "sshd -T" does not show it. So every account that can log in is asked for, and
@@ -49,7 +55,7 @@ search() {  # search <file> <1: included from inside a Match block> <depth>
 report_left() {
   left=$(passwords_left)
   [ -n "$left" ] || return 0
-  say "Mật khẩu vẫn dùng được với / Passwords still work for (? = không kiểm được / could not be checked):"
+  say "$(t "Mật khẩu vẫn dùng được với (? = không kiểm được):" "Passwords still work for (? = could not be checked):")"
   say "$left"
   exit 16
 }
@@ -66,7 +72,7 @@ case ${1:-} in
 apply)
   min=${2:-10}
   off; rc=$?
-  [ "$rc" -eq 2 ] && { say "Không đọc được cấu hình SSH, không đổi gì. / Cannot read sshd settings."; exit 11; }
+  [ "$rc" -eq 2 ] && { say "$(t "Không đọc được cấu hình SSH, không đổi gì." "Could not read the SSH settings, nothing was changed.")"; exit 11; }
   [ "$rc" -eq 0 ] && { report_left; exit 10; }
   # The rollback is armed BEFORE the change. The timer covers a lost session;
   # the enabled service covers a reboot, which would forget a running timer.
@@ -98,18 +104,18 @@ AccuracySec=1s
 X
   if ! { systemctl daemon-reload && systemctl enable izz-ssh-rollback.service && systemctl restart izz-ssh-rollback.timer \
          && systemctl is-active --quiet izz-ssh-rollback.timer && systemctl is-enabled --quiet izz-ssh-rollback.service; }; then
-    say "Không đặt được hẹn giờ quay lui, không đổi gì. / Could not arm the rollback."
+    say "$(t "Không đặt được hẹn giờ quay lui, không đổi gì." "Could not set the rollback timer, nothing was changed.")"
     disarm; exit 12
   fi
   # 10- sorts before 50-cloud-init.conf, and sshd keeps the FIRST value it reads.
   if ! printf '%s\n' 'PasswordAuthentication no' 'KbdInteractiveAuthentication no' 'PermitRootLogin prohibit-password' > "$drop" \
      || ! sshd -t || ! systemctl try-reload-or-restart ssh.service || ! off; then
-    say "Cấu hình mới không có tác dụng, đã trả lại như cũ. / Change had no effect, undone."
+    say "$(t "Cấu hình mới không có tác dụng, đã trả lại như cũ." "The new settings had no effect, so they were undone.")"
     undo; exit 13
   fi
   exit 0 ;;
 confirm)
-  if [ ! -f "$drop" ] || ! off; then say "Đã quay lui trước khi xác nhận. / Already rolled back."; exit 14; fi
+  if [ ! -f "$drop" ] || ! off; then say "$(t "Đã quay lui trước khi xác nhận." "It was already rolled back before the confirmation.")"; exit 14; fi
   disarm
   [ -f "$drop" ] && [ ! -e "$units/izz-ssh-rollback.timer" ] || exit 15
   report_left
@@ -118,27 +124,27 @@ confirm)
 esac
 IZZ_REMOTE
 }
-LEFT="CHƯA tắt hẳn: mật khẩu vẫn mở cho những mục in ở trên, thường do một khối Match trong /etc/ssh. Trên máy chủ, đổi các dòng đó thành 'no', chạy 'sudo sshd -t && sudo systemctl reload ssh', rồi chạy lại khối này. / NOT fully off: passwords still work for the items listed above, usually because of a Match block in /etc/ssh. On the server change those lines to 'no', run 'sudo sshd -t && sudo systemctl reload ssh', then run this block again."
+LEFT=$(t "CHƯA tắt hẳn: mật khẩu vẫn mở cho những mục in ở trên, thường do một khối Match trong /etc/ssh. Trên máy chủ, đổi các dòng đó thành 'no', chạy 'sudo sshd -t && sudo systemctl reload ssh', rồi chạy lại khối này." "NOT fully off: passwords still work for the items listed above, usually because of a Match block in /etc/ssh. On the server change those lines to 'no', run 'sudo sshd -t && sudo systemctl reload ssh', then run this block again.")
 MIN=${IZZ_ROLLBACK_MIN:-10}
 case $MIN in *[!0-9]*|'') die "IZZ_ROLLBACK_MIN" ;; esac
 login() { ssh -n -F "$CONF" -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no izz-immich true; }
-login || die "Đăng nhập bằng khoá chưa chạy. Không đổi gì. / Key login does not work, nothing changed."
-payload=$(remote_script | base64 | tr -d '\n')
+login || die "$(t "Đăng nhập bằng khoá chưa chạy. Không đổi gì." "Logging in with the key does not work yet. Nothing was changed.")"
+payload=$( { printf "LNG='%s'\n" "$LNG"; remote_script; } | base64 | tr -d '\n')
 on_server() { ssh -t -F "$CONF" izz-immich "f=\$(mktemp) && echo $payload | base64 -d > \$f && sudo bash \$f $1; r=\$?; rm -f \$f; exit \$r"; }
 on_server "apply $MIN"
 rc=$?
 case $rc in
   0) ;;
   16) die "$LEFT" ;;
-  10) echo "Đăng nhập bằng mật khẩu đã tắt từ trước. / Already off."; exit 0 ;;
-  *) die "Không tắt được (mã $rc). Nếu đã đổi, máy chủ tự trả lại sau $MIN phút. / Not applied." ;;
+  10) echo "$(t "Đăng nhập bằng mật khẩu đã tắt từ trước." "Password login was already off.")"; exit 0 ;;
+  *) die "$(t "Không tắt được (mã $rc). Nếu đã đổi, máy chủ tự trả lại sau $MIN phút." "Could not turn it off (code $rc). If anything changed, the server undoes it within $MIN minutes.")" ;;
 esac
-echo "Đang thử đăng nhập lại bằng khoá... / Testing a new key login..."
-login || die "Không đăng nhập lại được. Đừng làm gì: máy chủ tự bật lại mật khẩu sau $MIN phút. / Wait $MIN minutes."
+echo "$(t "Đang thử đăng nhập lại bằng khoá..." "Testing a new login with the key...")"
+login || die "$(t "Không đăng nhập lại được. Đừng làm gì: máy chủ tự bật lại mật khẩu sau $MIN phút." "The new login failed. Do nothing: the server allows passwords again within $MIN minutes.")"
 on_server confirm
 rc=$?
 [ "$rc" -ne 16 ] || die "$LEFT"
-[ "$rc" -eq 0 ] || die "Chưa xác nhận được. Máy chủ tự bật lại mật khẩu sau tối đa $MIN phút. / Not confirmed."
-echo "OK: đã tắt đăng nhập bằng mật khẩu. Giữ kỹ máy này; mất khoá thì phải dùng màn hình máy chủ."
-echo "Bật lại (trên máy chủ) / to undo: sudo rm /etc/ssh/sshd_config.d/10-izz-immich.conf && sudo systemctl reload ssh"
+[ "$rc" -eq 0 ] || die "$(t "Chưa xác nhận được. Máy chủ tự bật lại mật khẩu sau tối đa $MIN phút." "Not confirmed. The server allows passwords again within $MIN minutes at most.")"
+echo "$(t "OK: đã tắt đăng nhập bằng mật khẩu. Giữ kỹ máy này; mất khoá thì phải dùng màn hình máy chủ." "OK: password login is off. Keep this computer safe; without its key you need the screen of the server.")"
+echo "$(t "Bật lại (trên máy chủ): sudo rm /etc/ssh/sshd_config.d/10-izz-immich.conf && sudo systemctl reload ssh" "To undo it (on the server): sudo rm /etc/ssh/sshd_config.d/10-izz-immich.conf && sudo systemctl reload ssh")"
 )

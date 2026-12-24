@@ -395,7 +395,7 @@ class Helper:
             self.drop_old_plans()
             plan = self.plans.get(plan_id)
             if plan is None:
-                raise Refuse("PLAN_EXPIRED", "Kế hoạch đã hết hạn hoặc đã dùng. Làm lại từ đầu.", "The plan expired or was already used. Start again.")
+                raise Refuse("PLAN_EXPIRED", "Kế hoạch đã hết hạn hoặc đã dùng. Làm lại từ đầu.", "The confirmation expired or was already used. Start again.")
             if device is not None and device != plan.device:
                 raise Refuse("PLAN_MISMATCH", "Kế hoạch này được lập trên thiết bị khác.", "This plan was made on another device.")
             self.check(plan.action, plan.args)           # the disk may have been pulled out since

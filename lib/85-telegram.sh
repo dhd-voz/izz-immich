@@ -39,17 +39,18 @@ USAGE
 # ---- Entry ---------------------------------------------------------------------
 tele_main() {
     local verb="${1:-help}"
+    LANG_UI=$(state_get LANG_UI); LANG_UI="${LANG_UI:-$(lang_default)}"
     case "$verb" in
         help|-h|--help) tele_usage; return 0 ;;
         setup|status|test|pair|people|unpair|summary|notify|off|on|remove) ;;
         *) echo "❌ $(t 'Không có lệnh này' 'Unknown command'): telegram $verb"; tele_usage; return 2 ;;
     esac
-    [ "$EUID" -eq 0 ] || { echo "❌ Cần quyền root / Requires root: sudo izz-immich telegram $verb"; return 1; }
+    [ "$EUID" -eq 0 ] || { echo "❌ $(t 'Cần quyền root' 'Root rights are needed'): sudo izz-immich telegram $verb"; return 1; }
     mkdir -p "$STATE_DIR" && chmod 700 "$STATE_DIR" || return 1
     touch "$LOG_FILE" && chmod 600 "$LOG_FILE" || return 1
     LANG_UI=$(state_get LANG_UI)
     if [ -z "$LANG_UI" ]; then
-        LANG_UI="vi"
+        LANG_UI=$(lang_default)
         [ "$verb" = setup ] && web_has_tty && choose_language
     fi
     log "telegram $verb"          # no arguments: somebody may paste the token there
@@ -146,7 +147,7 @@ anything.
 Before you start: messages pass through Telegram and are stored on its servers,
 and chats with bots are not end-to-end encrypted. They contain states, numbers,
 versions, names of tasks and, if you have set one up, the Tailscale address of
-the control page. They never contain photos, file names, e-mail addresses, IP
+the control panel. They never contain photos, file names, e-mail addresses, IP
 addresses, passwords or logs.'
     echo; echo
     plain_yes "$(t "  Gõ 'dongy' để tiếp tục (Enter để thôi):" "  Type 'ok' to go on (Enter to stop):")" "$(t dongy ok)" || { say_info "$(t 'Không thay đổi gì.' 'Nothing changed.')"; return 1; }
@@ -337,7 +338,7 @@ tele_notify() {
     echo "$(t 'Dùng: telegram notify <loại> on|off' 'Usage: telegram notify <kind> on|off')"
     echo "  backup    $(t 'sao lưu đêm đã xong' 'the nightly backup is complete')"
     echo "  security  $(t 'Immich cần vá bảo mật' 'Immich needs a security update')"
-    echo "  jobs      $(t 'việc từ trang điều khiển đã xong hoặc hỏng' 'a task from the control page finished or failed')"
+    echo "  jobs      $(t 'việc từ trang điều khiển đã xong hoặc hỏng' 'a task from the control panel finished or failed')"
     return 2
 }
 
@@ -402,8 +403,12 @@ telegram_menu() {
             tele_has_token || return 0
             continue
         fi
-        head=$(tele_status 2>&1 | head -12)
-        c=$(whiptail --backtitle "$BACKTITLE" --title "$(t 'Bot Telegram' 'Telegram bot')" --menu "$head" 27 88 8 \
+        # Folded by characters and cut to what 80x24 can show; item "status" of the
+        # command line has the rest.
+        head=$(tele_status 2>&1 | "$WEB_PYTHON" -I -X utf8 -c 'import sys, textwrap
+rows = [r for line in sys.stdin for r in textwrap.wrap(line.rstrip(), 73, subsequent_indent="   ", drop_whitespace=False) or [""]]
+print("\n".join(rows[:8]))')
+        c=$(whiptail --backtitle "$BACKTITLE" --title "$(t 'Bot Telegram' 'Telegram bot')" --menu "$head" 23 78 8 \
             "1" "$(t 'Gửi tin thử' 'Send a test message')" \
             "2" "$(t 'Thêm một người' 'Add a person')" \
             "3" "$(t 'Gỡ một người' 'Remove a person')" \
@@ -415,7 +420,7 @@ telegram_menu() {
         case "$c" in
             1) clear; tele_do test; pause_return ;;
             2) clear; tele_do pair; pause_return ;;
-            3) a=$(whiptail --backtitle "$BACKTITLE" --inputbox "$(tele_people)\n\n$(t 'Số thứ tự của người cần gỡ:' 'Number of the person to remove:')" 20 72 "" 3>&1 1>&2 2>&3) || continue
+            3) a=$(whiptail --backtitle "$BACKTITLE" --inputbox "$(tele_people | head -12)\n\n$(t 'Số thứ tự của người cần gỡ:' 'Number of the person to remove:')" 20 72 "" 3>&1 1>&2 2>&3) || continue
                clear; tele_do unpair "$a"; pause_return ;;
             4) a=$(whiptail --backtitle "$BACKTITLE" --inputbox "$(t 'Giờ gửi, ví dụ 07:00. Gõ off để tắt.' 'Time to send it, for example 07:00. Type off to turn it off.')" 11 72 "07:00" 3>&1 1>&2 2>&3) || continue
                clear; tele_do summary "$a"; pause_return ;;
@@ -430,10 +435,10 @@ tele_menu_notify() {
     local out k conf
     conf=$(tele_py settings) || return 1
     tele_onoff() { grep -qx "$1=on" <<< "$conf" && echo ON || echo OFF; }
-    out=$(whiptail --backtitle "$BACKTITLE" --separate-output --checklist "$(t 'Cảnh báo có vấn đề và đã hết vấn đề luôn được gửi. Chọn thêm:' 'Problems and their end are always reported. Also tell me when:')" 14 78 3 \
+    out=$(whiptail --backtitle "$BACKTITLE" --separate-output --checklist "$(t 'Cảnh báo có vấn đề và đã hết vấn đề luôn được gửi. Chọn thêm:' 'Problems and recoveries are always reported. Also tell me when:')" 14 78 3 \
         "backup" "$(t 'Sao lưu đêm đã xong' 'The nightly backup is complete')" "$(tele_onoff backup)" \
         "security" "$(t 'Immich cần vá bảo mật' 'Immich needs a security update')" "$(tele_onoff security)" \
-        "jobs" "$(t 'Việc từ trang điều khiển đã xong hoặc hỏng' 'A task from the control page finished or failed')" "$(tele_onoff jobs)" 3>&1 1>&2 2>&3) || return 0
+        "jobs" "$(t 'Việc từ trang điều khiển đã xong hoặc hỏng' 'A task from the control panel finished or failed')" "$(tele_onoff jobs)" 3>&1 1>&2 2>&3) || return 0
     for k in backup security jobs; do
         if grep -qx "$k" <<< "$out"; then tele_py set "$k" on; else tele_py set "$k" off; fi \
             || { msg "$(t 'Không lưu được' 'Could not save')" 8 50; return 1; }

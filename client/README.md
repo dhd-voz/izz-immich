@@ -2,7 +2,7 @@
 
 [Tiếng Việt](README.vi.md)
 
-After installation the Ubuntu server needs no screen. You paste one block on your own computer and the control page opens.
+After installation the Ubuntu server needs no screen. You paste one block on your own computer and the control panel opens.
 
 ## Once, at the server
 
@@ -17,7 +17,9 @@ After installation the Ubuntu server needs no screen. You paste one block on you
 
 ## Connect
 
-Copy the block from the **release page**, where the version and SHA-256 are filled in. The files here are unfilled templates and refuse to run.
+Copy the block from the **release page**, where the version and SHA-256 are filled in. The files here are unfilled templates and refuse to run. `build/build.sh` writes the filled ones to `dist/client/`.
+
+The blocks speak Vietnamese on a computer set to Vietnamese, else English. To choose, set the variable `IZZ_LANG` to `vi` or `en` before pasting.
 
 | Your computer | File | How |
 |---|---|---|
