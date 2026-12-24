@@ -481,6 +481,7 @@ web_install() {
         return 1
     fi
     web_prune_releases
+    if declare -F tele_after_install >/dev/null; then tele_after_install; fi
     if [ "$WEB_WAS_ON" = false ]; then
         say_ok "$(t "Đã đặt trang v$VERSION. Trang đang tắt nên chưa kiểm được. Bật: sudo izz-immich web on" "Page v$VERSION is in place. It is switched off, so it was not tested. Open it: sudo izz-immich web on")"; return 0
     fi
@@ -756,10 +757,11 @@ web_on() {
 web_remove() {
     local rel f; rel=$(web_current)
     web_need_installed && web_need_no_job || return 1
-    echo "$(t 'Sẽ gỡ trang điều khiển, các dịch vụ của nó, và cảnh báo ra điện thoại.' 'This removes the control panel, its services, and the alerts to your phone.')"
+    echo "$(t 'Sẽ gỡ trang điều khiển, các dịch vụ của nó, và cảnh báo ra điện thoại, gồm cả token và danh sách người dùng của bot Telegram.' 'This removes the control panel, its services, and the alerts to your phone, including the token and the paired people of the Telegram bot.')"
     echo "$(t 'Giữ lại: ảnh, Immich, sao lưu, lịch sử, công cụ sudo izz-immich.' 'Kept: photos, Immich, backups, history, the tool sudo izz-immich.')"
     plain_yes "$(t "  Gõ 'go' để gỡ (Enter để thôi):" "  Type 'remove' to go on (Enter to stop):")" "$(t go remove)" || { say_info "$(t 'Không thay đổi gì.' 'Nothing changed.')"; return 1; }
     web_ts_withdraw || { say_bad "$(t 'Không rõ Tailscale còn mở trang này không. Chưa gỡ gì.' 'Could not tell whether Tailscale still publishes the page. Nothing was removed.')"; return 1; }
+    if declare -F tele_forget >/dev/null; then tele_forget || return 1; fi
     web_take_down "$rel" || { say_bad "$(t 'Chưa gỡ hết. Xem nhật ký' 'Not everything was removed. See the log'): $LOG_FILE"; return 1; }
     WEB_NEW=""; WEB_PREV=""; web_prune_releases
     web_get "$(web_port)" / >/dev/null && { say_bad "$(t 'Vẫn có thứ trả lời ở cổng của trang' 'Something still answers on the port of the page')"; return 1; }

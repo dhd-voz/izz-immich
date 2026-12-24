@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """izz-immich collector (root). Every 30 s: run `izz-immich api status`, check it,
-publish /run/izz-immich/status.json, keep history, send alerts.
+publish /run/izz-immich/status.json, keep history, send alerts to ntfy.
+Telegram is the work of telegram_bot.py alone, which reuses Alerter from here.
 
 A failed measurement never touches status.json: the page then shows the old
 numbers with their real age. Alerts only send; nothing is ever received.
@@ -9,7 +10,6 @@ numbers with their real age. Alerts only send; nothing is ever received.
     collector.py --once              one cycle, exit 0 only if published
     collector.py --test-alert        send a test message on every configured channel
     collector.py --setup-ntfy [URL]  create a random topic and turn alerts on
-    collector.py --setup-telegram    read bot token and chat id from stdin
     collector.py --mute HOURS        silence alerts for a while (0 = unmute)
     collector.py --alerts-off
 """
@@ -37,7 +37,6 @@ DB_PATH = "/var/lib/izz-immich-history/history.db"
 ALERTS_PATH = "/var/lib/izz-immich/alerts.json"
 STATE_PATH = "/var/lib/izz-immich/alert-state.json"
 WEB_GROUP = "izz-web"
-TELEGRAM_API = "https://api.telegram.org"
 
 INTERVAL_S = 30
 TIMEOUT_S = 25
@@ -338,6 +337,7 @@ SENTENCES = {
     "SIGNS_OF_INTRUSION": ("Có dấu hiệu bị xâm nhập.", "Signs of intrusion."),
     "NO_MEASUREMENT": ("Không đo được tình trạng máy.", "The server cannot be measured."),
     "HISTORY_NOT_SAVED": ("Không ghi được lịch sử.", "History cannot be saved."),
+    "TELEGRAM_FAILED": ("Bot Telegram không hoạt động.", "The Telegram bot is not working."),
     "OTHER_ISSUE": ("Có vấn đề khác.", "Another problem."),
 }
 
@@ -370,21 +370,10 @@ def send_ntfy(c, text):
     return bool(post_json(server.rstrip("/") + "/", {"topic": topic, "title": "izz-immich", "message": text}, auth).get("id"))
 
 
-def telegram_ok(token, chat):
-    return bool(re.fullmatch(r"\d+:[A-Za-z0-9_-]+", token) and re.fullmatch(r"-?\d+|@\w+", chat))
-
-
-def send_telegram(c, text):
-    token, chat = str(c.get("token") or ""), str(c.get("chat_id") or "")
-    if not telegram_ok(token, chat):
-        raise ValueError("bad telegram settings")
-    return post_json(f"{TELEGRAM_API}/bot{token}/sendMessage", {"chat_id": chat, "text": text}).get("ok") is True
-
-
 def send_all(cfg, text, need_all=False):
     """True when a service confirmed the message (every configured one if need_all)."""
     results = []
-    for name, fn in (("ntfy", send_ntfy), ("telegram", send_telegram)):
+    for name, fn in (("ntfy", send_ntfy),):
         c = cfg.get(name)
         if not c:
             continue
@@ -395,7 +384,7 @@ def send_all(cfg, text, need_all=False):
         except urllib.error.HTTPError as e:
             ok = False
             log(f"{name}: HTTP {e.code}")
-        except Exception as e:          # the message may contain the token: type only
+        except Exception as e:          # the message may contain a secret: type only
             ok = False
             log(f"{name}: {type(e).__name__}")
         results.append(ok)
@@ -412,7 +401,20 @@ def compose(problems, recovered):
     return "\n".join(out)
 
 
+def find_problems(doc):
+    """({code: part}, {parts that could not be measured}) of a checked status."""
+    present, unmeasured = {}, set()
+    for i in doc["issues"]:
+        if i["code"].endswith("_UNKNOWN"):
+            unmeasured.add(i["part"])
+        elif i["severity"] != "info":
+            present[i["code"] if i["code"] in SENTENCES else "OTHER_ISSUE"] = i["part"]
+    return present, unmeasured
+
+
 class Alerter:
+    compose = staticmethod(compose)
+
     def __init__(self, cfg_path, state_path, send, now):
         self.cfg_path, self.state_path, self.send, self.now = cfg_path, state_path, send, now
         saved = load_json(state_path) or {}
@@ -444,9 +446,12 @@ class Alerter:
             except OSError as e:
                 log(f"cannot save alert state: {e}")
 
+    def settings(self):
+        return load_json(self.cfg_path) or {}
+
     def _deliver(self):
         now = self.now()
-        cfg = load_json(self.cfg_path) or {}
+        cfg = self.settings()
         mute = cfg.get("mute_until")
         if cfg.get("enabled") is not True or (is_num(mute) and now < mute) or now < self.retry_at:
             return
@@ -454,7 +459,7 @@ class Alerter:
         back = [c for c, s in self.state.items() if s["sent_at"] and s["good"] >= STREAK]
         if not due and not back:
             return
-        if not self.send(cfg, compose(due, back)):
+        if not self.send(cfg, self.compose(due, back)):
             self.retry_at = now + SEND_RETRY_S
             return
         for c in due:
@@ -494,13 +499,7 @@ class Collector:
             except (sqlite3.Error, OverflowError, ValueError) as e:
                 log(f"history skipped: {e}")
                 saved = False
-        present, unmeasured = {}, set()
-        for i in doc["issues"]:
-            if i["code"].endswith("_UNKNOWN"):
-                unmeasured.add(i["part"])
-            elif i["severity"] != "info":
-                code = i["code"] if i["code"] in SENTENCES else "OTHER_ISSUE"
-                present[code] = i["part"]
+        present, unmeasured = find_problems(doc)
         if not saved:
             present["HISTORY_NOT_SAVED"] = "*collector"
         self.alerts.observe(present, unmeasured)
@@ -528,13 +527,12 @@ def main(argv=None):
     g.add_argument("--once", action="store_true")
     g.add_argument("--test-alert", action="store_true")
     g.add_argument("--setup-ntfy", nargs="?", const="https://ntfy.sh", metavar="URL")
-    g.add_argument("--setup-telegram", action="store_true")
     g.add_argument("--mute", type=float, metavar="HOURS")
     g.add_argument("--alerts-off", action="store_true")
     p.add_argument("--alerts", default=ALERTS_PATH, help=argparse.SUPPRESS)
     a = p.parse_args(argv)
 
-    configuring = a.setup_ntfy or a.setup_telegram or a.alerts_off or a.mute is not None
+    configuring = a.setup_ntfy or a.alerts_off or a.mute is not None
     if not (configuring or a.test_alert):
         c = Collector(alerts_path=a.alerts)
         if a.once:
@@ -557,12 +555,6 @@ def main(argv=None):
             say("Địa chỉ máy chủ không hợp lệ.", "Invalid server address.")
             return 1
         cfg.update(enabled=True, ntfy={"server": a.setup_ntfy, "topic": "izz-" + secrets.token_urlsafe(24)})
-    elif a.setup_telegram:
-        token, chat = sys.stdin.readline().strip(), sys.stdin.readline().strip()
-        if not telegram_ok(token, chat):
-            say("Token hoặc chat id không hợp lệ.", "Invalid token or chat id.")
-            return 1
-        cfg.update(enabled=True, telegram={"token": token, "chat_id": chat})
     elif a.alerts_off:
         cfg["enabled"] = False
     else:

@@ -1,12 +1,12 @@
-# izz-immich v3.4.1 — Technical Specification
+# izz-immich v4.0.0: Technical Specification
 
 [English](TECHNICAL-SPECIFICATION.md) | [Tiếng Việt](TECHNICAL-SPECIFICATION.vi.md)  
 [User README](README.md) | [README tiếng Việt](README.vi.md)
 
-> **Document version:** 3.4.1  
-> **Applies to:** izz-immich v3.4.1  
-> **Last updated:** 2026-12-23  
-> **Implementation:** single Bash program, root execution, interactive TUI
+> **Document version:** 4.0.0  
+> **Applies to:** izz-immich v4.0.0  
+> **Last updated:** 2026-12-24  
+> **Implementation:** one Bash tool run as root (interactive menu) with an optional local control page written in Python
 
 ## 1. Purpose and scope
 
@@ -14,13 +14,13 @@
 
 The primary design goal is to make destructive host-level operations **observable and reversible where practical**, and to **fail closed** when the tool cannot prove that a dangerous assumption is true.
 
-This document describes the behavior implemented by v3.4.1. It intentionally records constraints and non-goals in addition to features.
+This document describes the behavior implemented by v4.0.0. It intentionally records constraints and non-goals in addition to features.
 
 ## 2. Supported platform policy
 
 ### 2.1 Full-mutation platform
 
-Ubuntu 24.04 LTS is the only platform on which v3.4.1 allows package/repository/driver mutation automatically.
+Ubuntu 24.04 LTS is the only platform on which v4.0.0 allows package/repository/driver mutation automatically.
 
 On this platform, the tool may:
 
@@ -81,6 +81,7 @@ State, temporary data, generated reports/configuration, and files that can conta
 | Backup mount | `/mnt/immich-backup` |
 | Import mount prefix | `/mnt/izz-src` |
 | Local homepage | `/opt/izz-immich/home.html` |
+| Release script | `/usr/local/bin/izz-immich` |
 | Generated backup script | `/usr/local/bin/izz-immich-backup.sh` |
 | Firewall rollback helper | `/usr/local/bin/izz-firewall-rollback.sh` |
 | Firewall subnet sync helper | `/usr/local/bin/izz-immich-firewall-sync.sh` |
@@ -146,8 +147,8 @@ Container lookup prefers Compose service identity and falls back to known histor
 
 For Compose mutations, the design distinguishes:
 
-- **base Compose** — user/upstream configuration that should be preserved where possible;
-- **izz-immich-managed override** — e.g. `izz-hwaccel.yml`, which may be regenerated completely by the tool.
+- **base Compose**: user/upstream configuration that should be preserved where possible;
+- **izz-immich-managed override**: e.g. `izz-hwaccel.yml`, which may be regenerated completely by the tool.
 
 `COMPOSE_FILE` is modified only for the entry owned by izz-immich; unrelated user entries are preserved.
 
@@ -250,7 +251,7 @@ Automatic mounting is scoped toward external/removable sources. Protected system
 
 Protection is layered:
 
-1. filesystem mount options request read-only behavior;
+1. filesystem mount options request read-only behavior, with `nosuid,nodev`;
 2. where possible, the underlying block device is marked read-only using `blockdev --setro`;
 3. cleanup only returns a device to read-write if the session itself changed it and it is safe to do so.
 
@@ -289,7 +290,7 @@ Diagnostic text from this value-producing function is written to stderr so comma
 
 ### 12.1 Layout and scheduling
 
-Default mount: `/mnt/immich-backup`.
+Default mount: `/mnt/immich-backup`, mounted `nosuid,nodev`. The job accepts `nightly`, `verify`, `restoretest`, `accept` and `offline [UUID]`; without an argument it backs up.
 
 The generated systemd timer runs at:
 
@@ -307,7 +308,7 @@ Each timestamped set contains:
 - configuration snapshot;
 - manifest.
 
-The library is maintained in a shared backup-library tree rather than duplicated into every timestamped set.
+Sets live in `sets/<timestamp>/`. The library is one shared tree `library/`, not copied into every set. `versions/<run>/` holds earlier copies of changed files, and `catalog/` holds the file list with hashes (`catalog.db`, `SHA256SUMS`, `problems.txt`).
 
 ### 12.3 Database backup
 
@@ -321,7 +322,7 @@ The generated job resolves the PostgreSQL service/container and runs:
 
 ### 12.4 Library backup
 
-`rsync -a` synchronizes the upload library without `--delete`.
+`rsync -a` synchronizes the upload library without `--delete`. With `--backup`, the old copy of a changed file is moved to `versions/<run>/` first.
 
 Immich's internal `UPLOAD_LOCATION/backups/` database-backup folder is excluded so the external backup job does not recursively preserve redundant internal dumps.
 
@@ -340,7 +341,7 @@ Copies are verified with `cmp`.
 Possible run outcomes include:
 
 - `ok`;
-- `partial` — database succeeded but library/configuration was incomplete;
+- `partial`: database succeeded but library/configuration was incomplete;
 - `failed`;
 - busy/skip when the operation lock is held.
 
@@ -348,15 +349,29 @@ The last-status file is itself written atomically and consumed by the dashboard.
 
 ### 12.7 Retention
 
-Old timestamped sets can be removed by age, but the newest configured minimum number of fully valid sets are retained regardless of age. A long sequence of failed backups therefore should not delete the last known-good sets.
-
-The shared library is intentionally not pruned by this retention mechanism.
+Sets older than 14 days are removed, but the newest 3 valid sets are always kept, as are sets that were already on a chosen disk. Old copies of original photos are never deleted automatically; only old thumbnails and encoded videos (older than 14 days) are.
 
 ### 12.8 Consistency limitation
 
 The database is dumped first and the media library is synchronized afterwards.
 
 Therefore the backup is **not a transactional point-in-time snapshot**. Concurrent uploads/deletions can produce a small mismatch between database state and copied files. The restore UI explicitly presents this limitation.
+
+### 12.9 Unusual changes
+
+More than 20 originals changed or vanished, a photo count of zero or down more than 20% (and at least 20), no users or more than half of them gone, or an empty database marks the run suspicious. Nothing is deleted and the run is `partial`. The operator accepts it with `izz-immich-backup.sh accept` only when the changes are their own.
+
+### 12.10 Verification and restore test
+
+Every night about 20 minutes are spent re-hashing part of the backup; `verify` reads everything. A damaged file is replaced only when the source is proven good, and the damaged copy is kept under `versions/damaged-<run>/`. While damage exists nothing is deleted.
+
+Monthly, the newest dump is loaded into a throw-away PostgreSQL container without network. It needs spare space plus a 10 GB reserve on the Docker disk. Counts are compared and a sample of photo files is checked (up to 200 SHA-1).
+
+### 12.11 Offline copy
+
+`offline` lists disks. `offline <UUID>` copies the library, the versions and the newest complete, non-suspect set to `izz-immich-offline` on an ext4, xfs or btrfs disk. Nothing is formatted or deleted there. Disks shared with the system, the photos or the backup are refused, as is a run while the backup is suspicious or damaged. A reminder appears after 35 days.
+
+Neither disk is encrypted by the tool. Both hold `.env` (database password) and a database dump with GPS positions and face data.
 
 ## 13. Restore and Disaster Recovery
 
@@ -476,7 +491,7 @@ Use Tailscale ACLs/grants for restrictions inside the tailnet.
 
 Maintainer-selected immutable references are embedded in the source for privileged external dependencies.
 
-v3.4.1 pins:
+v4.0.0 pins:
 
 - `apfs-fuse` by Git commit;
 - `immich-cli` by OCI digest;
@@ -579,7 +594,7 @@ This is deliberate: image/config rollback alone is not treated as a safe databas
 
 Repair is the preferred response when an existing installation is unhealthy.
 
-In v3.4.1, Repair is version-preserving by design:
+In v4.0.0, Repair is version-preserving by design:
 
 - when an exact version can be resolved from the existing server container, Repair normalizes `.env` to that exact version before pulling;
 - when an exact version already exists in `.env`, it is reused;
@@ -639,6 +654,8 @@ It evaluates, among other things:
 - managed firewall state;
 - an incomplete/unverified Immich Update recovery marker.
 
+The control page gets the same kind of information as JSON from `izz-immich api status`; a value that cannot be measured is `null`, never 0. Unused space in the data LVM volume group is reported with the command to extend it; the tool does not run it.
+
 The dashboard converts these into user-facing action items such as low disk space, missing/stale/partial backups, partially running Immich services, or an Update that requires Repair/Restore attention.
 
 Diagnostics can:
@@ -680,50 +697,165 @@ The TUI uses `whiptail` after the initial language/consent stage.
 
 Language selection is available in Vietnamese and English. Menus are structured into:
 
-- Simple mode — routine use;
-- Advanced mode — administration, backup/restore, controlled Immich Update, security, setup/repair, migration.
+- Simple mode: routine use;
+- Advanced mode: administration, backup/restore, controlled Immich Update, security, setup/repair, migration.
 
 Advanced mode contains operations with larger blast radius and is intentionally separated from common daily tasks.
 
-## 23. Explicit limitations and non-goals
+The control page (sections 23 and 24) is a second interface in the same two languages. Restore and network security changes stay in the terminal.
 
-### 23.1 Backup is not a filesystem snapshot
+## 23. Control page (web panel)
+
+### 23.1 Processes and rights
+
+```text
+browser -- SSH tunnel or tailscale serve --> izz-immich-web.service (user izz-web, 127.0.0.1:8686)
+    --> /run/izz-immich/helper.sock --> izz-immich-helper.service (root, fixed action list)
+    --> izz-immich-job@<id>.service (root): izz-immich api run <action> k=v...
+izz-immich-collector.service (root, every 30 s): izz-immich api status --> /run/izz-immich/status.json
+izz-immich-telegram.service (user izz-tele): reads status.json, history, job.json --> api.telegram.org
+```
+
+- `izz-immich-web.socket` holds the port, so no other program can take it while the page restarts.
+- The page is a system user without shell, home, `docker` or `sudo` group. Its unit allows loopback traffic only and hides the Docker, D-Bus and Tailscale sockets.
+- The helper has no capability and no network. It checks the peer UID (`SO_PEERCRED`), accepts only the fixed action list, and checks the PIN itself.
+- Plans are prepared by `izz-immich-plan@.service`. Plan ids are random, single use and valid for 5 minutes.
+- Job and collector units deliberately do not use mount-namespace sandboxing: mounts made or observed there would differ from those of the machine.
+- The server is Python standard library only. Python 3.12 or newer is required.
+
+### 23.2 Files
+
+| Path | Owner, mode | Content |
+|---|---|---|
+| `/usr/local/bin/izz-immich` | root 0755 | the release script |
+| `/opt/izz-immich/releases/<version>`, `/opt/izz-immich/current`, `/opt/izz-immich/web` | root | unpacked page |
+| `/run/izz-immich/status.json` | root:izz-web 0640 | status |
+| `/var/lib/izz-immich-jobs/<id>/` | root:izz-web 0750 | job and events |
+| `/var/lib/izz-immich-history/history.db` | root:izz-web 0640 | measurement history |
+| `/var/lib/izz-immich-web/web.db` | izz-web | paired devices, used codes, activity |
+| `/var/lib/izz-immich/pin`, `alerts.json` | root, private | PIN hash (scrypt), alert settings |
+
+### 23.3 Installation and lifecycle
+
+Commands: `web install [--port N]`, `pair`, `status`, `off`, `on`, `tailscale [off]`, `pin-reset`, `remove`, `help`.
+
+`web install` requires the terms to be accepted on a real terminal and runs the security check first. A verdict of suspicious or unknown (including a 150 s timeout) refuses installation; a review verdict requires the operator to type `install` (`cai` in Vietnamese). Releases are unpacked side by side; if the new page fails its checks, the previous one is restored.
+
+`web off` first withdraws the Tailscale address and verifies that nothing in Tailscale still leads to the port, then closes the socket and the page. `web on` publishes it again if it was published. The port cannot be changed while the page is published. Tailscale Funnel is refused. Publishing uses HTTPS port 10443. `web remove` keeps photos, Immich, backups, history and the tool, and asks about the paired-device list.
+
+### 23.4 Pairing, sessions, PIN
+
+- The pairing code has 26 characters, works once, for 10 minutes. A wrong code never cancels it; wrong attempts are rate limited.
+- While pairing, the browser creates a non-exportable ECDSA P-256 key with WebCrypto (IndexedDB). There is no weaker fallback. A session is opened by signing a one-time challenge bound to the origin.
+- A device stays paired for 30 days after its last visit. It is valid only at the origin where it was paired. A session token ends after 15 quiet minutes and at every server restart.
+- The PIN is exactly 6 digits, obvious patterns rejected, stored with scrypt. It is set only at the terminal (`web install`, `web pin-reset`). Five wrong tries lock it for 15 minutes, doubling.
+- The PIN is required for actions of risk `high` and for removing another device. Whoever holds an unlocked paired device can view everything and start low and medium risk actions.
+- Every POST requires a matching `Origin` and, except pairing and session, a CSRF header. Unknown `Host` values are refused. Cookies are `HttpOnly`, `SameSite=Strict`. Answers pass a secret redaction rule; addresses and host names are not removed.
+
+## 24. Actions of the control page
+
+| Action | Risk |
+|---|---|
+| `docker.start`, `immich.start`, `backup.run`, `backup.mount`, `backup.timer`, `backup.verify`, `backup.restoretest`, `tailscale.up` | low |
+| `immich.repair`, `disk.clean`, `data.mount`, `tailscale.serve` | medium |
+| `backup.setup`, `immich.update`, `immich.setup`, `tool.update` | high (PIN) |
+
+The flow is plan, confirm, run. There is no action for restore, delete, format, downgrade, firewall, or free-form paths and commands. A run reports success only after an independent measurement. One job runs at a time. After a reboot a job left `running` becomes `interrupted` and is never restarted by itself. `disk.clean` only removes old images, journal and apt cache, never photos, databases or backups. `tailscale.serve` puts the machine name in the public certificate log.
+
+## 25. Phone alerts
+
+Off by default and configured only by command, as root:
+
+```bash
+python3 -I /opt/izz-immich/web/collector.py --setup-ntfy [URL]
+python3 -I /opt/izz-immich/web/collector.py --test-alert
+python3 -I /opt/izz-immich/web/collector.py --mute HOURS        # 0..720, 0 unmutes
+python3 -I /opt/izz-immich/web/collector.py --alerts-off
+```
+
+The collector sends after 3 consecutive measurements, repeats a lasting problem at most once per 24 hours and reports recovery. Messages contain fixed sentences and codes only; `info` findings are not sent. `web off` leaves alerts running, `web remove` stops them.
+
+**Telegram bot** (`izz-immich telegram ...`, `web/telegram_bot.py`, `izz-immich-telegram.service`). The collector sends to ntfy only; the bot alone sends to Telegram, with the same alert rules.
+
+- It only looks: no command changes anything, the unit has no Unix sockets (so neither `helper.sock` nor `docker.sock`), its own user `izz-tele`, outgoing long polling only, no webhook, no open port. On the server itself it reaches only the DNS of systemd-resolved.
+- Token: `/var/lib/izz-immich/telegram-token` (root 0600); the bot gets a copy through `LoadCredential`. It is never on a command line, in a log or on the page.
+- Pairing: a 50-bit code that works once, for 10 minutes; 10 people at most. Only the private chat of a paired person is answered; for buttons both the person and the chat are checked. Strangers get no reply. 20 questions a minute per person. Messages older than 2 minutes are dropped.
+- Measurements older than 180 seconds are UNKNOWN. Messages consist of sentences in the source, numbers, versions and the tailnet address of the page.
+- Offline: retries slow down to every 5 minutes, alerts wait in a queue for 12 hours. A message can arrive twice if the connection breaks just after Telegram took it. 401 and 409 are shown by `telegram status` and raise the issue `TELEGRAM_FAILED`.
+
+## 26. Security check
+
+Read-only. It reports:
+
+- patches: pending security updates, required reboot, minimum versions of Docker (29.10.2) and Tailscale (1.104.4). These minimums are dated 2026-12-23 and expire on 2027-03-23;
+- signs: extra UID 0 accounts, `ld.so.preload`, programs running from `/tmp` or from deleted files, an exposed Docker API, unknown privileged containers, root or `docker.sock` mounts;
+- changes against a saved baseline (SSH keys, services, timers, cron, listening ports).
+
+Key and cron files are read only when ordinary and at most 1 MB, with time limits. The check never states that a machine is clean, because root can hide. In this version no command saves the baseline, so change detection is not available, the check is reported as incomplete and `web install` asks for a review.
+
+## 27. Immich v4 upgrade (experimental)
+
+Off by default. Enabled only for a terminal session started with `sudo IZZ_ENABLE_V4=1 izz-immich`; web jobs do not inherit the variable. Requirements: Immich v3.4.3 or later and healthy, a fresh backup, a passed restore test of that very set, VectorChord 0.4 or later (the database image may be raised to 0.4.3, still PostgreSQL 14), at least 10 GB free on the system disk. Phones need app v3 or later. The Compose file gains `./cache:/cache`. Photos, users and albums are counted before and after. The only way back is restoring the backup.
+
+PostgreSQL 19 is a separate optional step in the menu; the old cluster is kept as `<DB_DATA_LOCATION>/14.bak`.
+
+## 28. Self-update of the tool
+
+The tool accepts a release only when `izz-immich.sh.sig` verifies with `ssh-keygen -Y verify` against a key in `SU_PUBLIC_KEYS` (namespace `izz-immich-release`), and the signed file is exactly the requested, newer version. It tests the new file, keeps the old one, and puts the old one back if the new version cannot read the machine state or its page fails. In 4.0.0 `SU_PUBLIC_KEYS` is empty, so self-update is off. See `docs/SIGNING.md`. A first download cannot be verified this way.
+
+## 29. Build and clients
+
+`build/build.sh` joins the script, `lib/*.sh` and the web files into `dist/izz-immich.sh`; `build/sign.sh` signs it offline. The file in the repository root alone does not carry the control page.
+
+`client/` holds blocks for Windows PowerShell and macOS or Linux terminals: connect through an SSH tunnel (the server fingerprint is checked), install only a file with the expected SHA-256, copy photos to `~/izz-inbox/` with hash comparison, and turn SSH password login off with a 10-minute rollback.
+
+## 30. Explicit limitations and non-goals
+
+### 30.1 Backup is not a filesystem snapshot
 
 Database and media are captured sequentially, not from a filesystem/database-wide snapshot transaction.
 
-### 23.2 Rootless/userns Disaster Recovery is not automatically mapped
+### 30.2 Rootless/userns Disaster Recovery is not automatically mapped
 
 The tool refuses unsupported ownership-mapping cases instead of assuming a host UID.
 
-### 23.3 Foreign firewall/network stacks are not automatically merged
+### 30.3 Foreign firewall/network stacks are not automatically merged
 
 A host running K3s, Calico, custom iptables/nftables orchestration, or another complex network stack may be rejected by the managed Tailscale-only transaction.
 
-### 23.4 Tailscale-only is not a tailnet ACL engine
+### 30.4 Tailscale-only is not a tailnet ACL engine
 
 It protects exposure from LAN/Internet and publishes Immich through Tailscale, but does not replace Tailscale ACLs/grants.
 
-### 23.5 Air-gapped CLI identity must remain verifiable
+### 30.5 Air-gapped CLI identity must remain verifiable
 
 A local image that merely has the expected tag is not considered trusted. Classic `docker save/load` is not assumed to preserve RepoDigests.
 
-### 23.6 Full package mutation is limited to Ubuntu 24.04
+### 30.6 Full package mutation is limited to Ubuntu 24.04
 
 Other apt/dpkg hosts are intentionally conservative until explicitly validated by the project.
 
-### 23.7 Update does not implement automatic downgrade
+### 30.7 Update does not implement automatic downgrade
 
 Once a target release may have migrated the database, izz-immich does not treat starting an older image as a safe rollback. Recovery is based on the pre-upgrade backup set rather than automatic image downgrade.
 
-### 23.8 Immich v4 is not supported
+### 30.8 Immich v4 is experimental
 
-Immich v4 changes the default database image and the Compose layout. Installations already on v4 can use the dashboard, but Update declines to act on them.
+By default Update does not move to Immich v4 and `IMMICH_MAX_MAJOR` stays 3. The upgrade in section 27 must be enabled explicitly.
 
-### 23.9 Interrupted restore
+### 30.9 Interrupted restore
 
 The recovery marker covers a killed process or a power cut. Returning to the old database is offered by Repair and is not automatic. Versions up to v3.4.0 do not know the marker: do not go back to them while a restore is unfinished.
 
-## 24. Operational security assumptions
+### 30.10 Not yet available
+
+- Self-update: no signing key in this version.
+- Alerts cannot be set up or viewed from the control page or the terminal menu.
+- No command saves the security baseline.
+- "Undo" of Tailscale-only mode restores the earlier Compose snapshot, so later Compose edits are lost.
+- Parts of 4.0.0 have been exercised by automated tests only, not on real hardware.
+
+## 31. Operational security assumptions
 
 The design assumes:
 
@@ -735,9 +867,9 @@ The design assumes:
 - external upstream services may be unavailable, therefore immutable local reuse is preferred where identity can be proven;
 - upstream Immich release metadata and release pages used by Update are reachable and trustworthy enough for version discovery, while actual container identity remains controlled by exact release tags.
 
-## 25. Versioning and documentation discipline
+## 32. Versioning and documentation discipline
 
-This specification is tied to **v3.4.1**.
+This specification is tied to **v4.0.0**.
 
 Future functional or safety changes should update:
 

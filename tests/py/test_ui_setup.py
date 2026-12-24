@@ -113,6 +113,17 @@ class Ui(unittest.TestCase):
         self.open("?s=ok#settings"); self.g.evaluate("App.s.status.links[0].url = 'javascript:alert(1)'"); self.g.click("#set-r-remote")
         self.assertNotIn("javascript", self.g.inner_html("#page"))
 
+    def test_telegram_says_only_what_the_server_reports(self):
+        def look(js):
+            self.open("?s=bad#settings"); self.g.evaluate("js => { App.s.status.telegram = eval('(' + js + ')'); App.data.refresh = async () => {}; App.render(); }", js); self.g.wait_for_timeout(80)
+            row = self.g.inner_text("#set-r-telegram"); self.g.click("#set-r-telegram"); return row, self.text()
+        row, page = look("undefined"); self.assertIn("Xem cách bật", row); self.assertIn("sudo izz-immich telegram setup", page)
+        self.assertEqual(self.g.locator("#page input").count(), 0, "a bot token is never typed into the page")
+        row, page = look("{enabled:true,state:'ok',recipients:2,last_sent_at:1}"); self.assertIn("2 người nhận", row); self.assertIn("telegram test", page)
+        row, page = look("{enabled:true,state:'ok'}"); self.assertIn("Đang bật", row); self.assertIn("Không rõ", page)
+        row, page = look("{enabled:true,state:'token_revoked',recipients:2}"); self.assertIn("Có vấn đề", row); self.assertIn("telegram status", page)
+        row, page = look("{enabled:false}"); self.assertIn("Chưa bật", row)
+
     def test_log_filter_and_empty(self):
         self.open("?s=bad#log"); self.assertIn("Không xong", self.text()); self.g.click("#lg-f-ok"); self.assertNotIn("Không xong", self.text())
         self.open("?s=setup#log"); self.assertIn("Chưa có việc nào", self.text())

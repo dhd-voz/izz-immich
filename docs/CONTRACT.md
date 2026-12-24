@@ -14,6 +14,7 @@ browser ── SSH tunnel / tailscale serve ──> izz-immich-web.service      
                                             izz-immich-job@.service     root, runs: izz-immich api run <action> k=v...
 izz-immich-web.socket         systemd holds 127.0.0.1:8686 and hands it to the page, also while the page restarts
 izz-immich-collector.service  root, every 30 s: izz-immich api status -> /run/izz-immich/status.json
+izz-immich-telegram.service   user izz-tele, reads status.json, history and job.json; outwards only, to api.telegram.org
 ```
 
 | Path | Owner, mode | Content |
@@ -24,6 +25,8 @@ izz-immich-collector.service  root, every 30 s: izz-immich api status -> /run/iz
 | `/var/lib/izz-immich-jobs/<id>/` | root:izz-web 0750 | `job.json`, `events.jsonl` (0640) |
 | `/var/lib/izz-immich-history/history.db` | root:izz-web 0640 | SQLite, journal_mode=DELETE; web opens `mode=ro` |
 | `/var/lib/izz-immich-web/` | izz-web 0700 | `web.db`: devices (cookie hashed, public key, address), used codes (hashed), activity. Sessions and challenges are only in memory |
+| `/var/lib/izz-immich/telegram-token` | root 0600 | bot token; the bot gets a copy through `LoadCredential` |
+| `/var/lib/izz-immich-telegram/` | izz-tele 0700 | paired people, settings, outbox and state of the bot; root goes there only as izz-tele |
 | `/var/lib/izz-immich/` | root 0700 | existing state; `pin` (scrypt), `alerts.json` (0600) |
 
 `izz-web` is a system user without shell, home, `docker` or `sudo` group. Python 3.12 standard library only. No CDN, no network request from the UI except to its own origin.
@@ -48,6 +51,7 @@ Text shown to people is always `{"vi": "...", "en": "..."}` (written **T** below
  "updates":[{"id":"immich|ubuntu|docker|tailscale|tool","current":"","available":"","checked":true,"security":true,"action":"immich.update"}],
  "issues":[Issue], "links":[{"id":"immich|tailscale|beszel|dockhand","url":""}],
  "disks":[{"uuid":"","label":"","size_gb":0,"free_gb":0,"fstype":"","use":"system|data|backup|free","ok_for":["data","backup"]}],
+ "telegram":{"enabled":true,"state":"ok","recipients":2,"last_sent_at":0},
  "pending":null}
 ```
 `immich.admin_exists`: `false` on a new installation without an administrator, `null` when it could not be measured. A new installation is not `DB_LOOKS_EMPTY`; in doubt (photo files on disk, a backup that may hold photos, accounts seen earlier) the issue is reported.
@@ -56,6 +60,7 @@ Text shown to people is always `{"vi": "...", "en": "..."}` (written **T** below
 `pending`: `null` or `{"workflow":"setup|repair|migrate","needs_reboot":true,"SETUP_DISK":"","SETUP_BACKUP":"","SETUP_REMOTE":""}`; the last three are the saved answers of an unfinished setup, or `null`.
 `disks`: on the system disk only the `/` entry has `ok_for:["data"]` (the choice `system`); its other partitions have none.
 While an update is unverified, `updates[immich].available` is its target and `UPDATE_UNVERIFIED` offers `immich.update` with that version: it only verifies, or updates again when the new version was never started (stage `prepared`). When the running version fits neither, there is a guide to Repair and `updates[immich].action` is `null`; it is also `null` while data is missing.
+`telegram`: `enabled` is `false` without a bot or when it is switched off. `state`: `ok` works, `off` not switched on; every other value means a problem: `waiting` (nobody paired yet), `offline`, `revoked` (token refused), `conflict` (another program uses the token), `stopped` (service not running), `unknown`. `recipients` is the number of paired people, `last_sent_at` an epoch; both are `null` when not known. No names, no ids, no token. The page only names commands (`sudo izz-immich telegram setup|test|status|off`); the bot is set up at the terminal, and `setup` with a working bot adds a person. `revoked`, `conflict`, `stopped` and more than an hour of `offline` also give the issue `TELEGRAM_FAILED`.
 A value that could not be measured is `null`, never 0. `overall` is `unknown` when Docker or Immich state could not be measured.
 
 **Issue**
@@ -69,7 +74,9 @@ A value that could not be measured is `null`, never 0. `overall` is `unknown` wh
 ```
 `action` or `guide` may be null, not both. Values in `args` are always strings. A root cause is listed before what it causes. A detector that cannot measure returns an issue with `severity:"info"` and code suffix `_UNKNOWN`; it never stays silent.
 
-Codes: DOCKER_DOWN, IMMICH_DOWN, IMMICH_PARTIAL, IMMICH_NO_ANSWER, RESTART_LOOP, DISK_FULL (<5 GB), DISK_LOW (<20 GB), DB_LOOKS_EMPTY, DB_MISSING, DATA_MOUNT_MISSING, RESTORE_INTERRUPTED, UPDATE_UNVERIFIED, UPDATE_SECURITY, BACKUP_OFF, BACKUP_DISK_OFFLINE, BACKUP_FAILED, BACKUP_PARTIAL, BACKUP_STALE, BACKUP_TIMER_OFF, BACKUP_DISK_LOW, BACKUP_SUSPECT, BACKUP_CORRUPT, BACKUP_OFFLINE_OLD, LAN_EXPOSED, FIREWALL_DRIFT, TAILSCALE_DOWN, TAILSCALE_KEY_EXPIRING, SERVE_MISMATCH, GPU_UNAVAILABLE, REBOOT_REQUIRED, PATCHES_PENDING, SIGNS_OF_INTRUSION.
+Codes: DOCKER_DOWN, IMMICH_DOWN, IMMICH_PARTIAL, IMMICH_NO_ANSWER, RESTART_LOOP, DISK_FULL (<5 GB), DISK_LOW (<20 GB), DB_LOOKS_EMPTY, DB_MISSING, DATA_MOUNT_MISSING, RESTORE_INTERRUPTED, UPDATE_UNVERIFIED, UPDATE_SECURITY, BACKUP_OFF, BACKUP_DISK_OFFLINE, BACKUP_FAILED, BACKUP_PARTIAL, BACKUP_STALE, BACKUP_TIMER_OFF, BACKUP_DISK_LOW, BACKUP_SUSPECT, BACKUP_CORRUPT, BACKUP_OFFLINE_OLD, LAN_EXPOSED, FIREWALL_DRIFT, TAILSCALE_DOWN, TAILSCALE_KEY_EXPIRING, SERVE_MISMATCH, GPU_UNAVAILABLE, REBOOT_REQUIRED, PATCHES_PENDING, SIGNS_OF_INTRUSION, TELEGRAM_FAILED.
+
+**Telegram bot** (`web/telegram_bot.py`, `lib/85-telegram.sh`). It only looks: it has no command that changes anything and no Unix sockets, so neither `helper.sock` nor `docker.sock`. It alone sends to Telegram; the collector sends to ntfy only, and both use the same rules (`collector.Alerter`). It answers only people paired with a one-time code from the terminal, in their private chat; everybody else, and every group, gets no answer. Messages consist of sentences in its source, numbers, versions and the tailnet address of the page; no text of the status document is passed on. A new issue code needs an entry in `collector.SENTENCES` and in `telegram_bot.EXPLAIN`. Command names are English (`/status`), the Vietnamese ones are aliases; every person has a language of their own.
 
 ## 3. Actions
 
@@ -160,8 +167,8 @@ App.t(vi, en)            App.T({vi,en})           App.esc(s)      App.ic(name, s
 App.num(x, digits)       App.gb(x)                App.ago(sec)    App.clock(epoch)   App.date(epoch)
 App.s                    // {status, age, stale, offline, session, history, job:{job,events}|null, view, sel, tech, lang}
 App.view(name, {title(){}, render(){return html}, mounted(el){}, wide:true|false, part:'backup'|null})
-                         // every view is drawn in #page (the right panel); wide:true widens it, part selects that part in the scene
-App.region(id, fn)       // html for #rail #head #controls #strip, redrawn only when it changed
+                         // every view is drawn in #page (the column); part selects that part in the scene; back(){return [id, action, label]} gives a view its own way back
+App.region(id, fn)       // html for #head #controls, redrawn only when it changed (#rail and #strip stay empty and hidden)
 App.onRender(fn)         // for elements that keep their own DOM (#scene)
 App.issueOfPart(name)    App.unknown()            App.busy()
 App.newJob(job)          App.applyEvents(j, events)   // S.job = {job, steps:[{id,title,check,state}], progress:{id:event}, links, measures, log, noReturn, result}
