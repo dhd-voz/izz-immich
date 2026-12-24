@@ -45,7 +45,9 @@ search() {  # search <file> <1: included from inside a Match block> <depth>
       else if (m == 1 && k ~ /^(password|kbdinteractive|challengeresponse|skey)authentication$/ && tolower(v) == "yes") print "Y " f ":" NR ": " l }' "$1" |
   while read -r what rest; do
     if [ "$what" = Y ]; then say "  $rest"; continue; fi
+    set -f   # the pattern belongs to the server root, so it is expanded below, not here
     for p in ${rest#* }; do
+      set +f
       case $p in /*) p=$R$p ;; *) p=$R/etc/ssh/$p ;; esac
       for g in $p; do [ ! -e "$g" ] || search "$g" "${rest%% *}" $(($3 + 1)); done
     done

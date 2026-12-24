@@ -67,6 +67,8 @@ case "$*" in
   *) exit 1 ;;
 esac
 X
+    # The swap of the machine that runs the tests must not count as a system disk here.
+    printf '#!/bin/sh\nexit 0\n' > "$TT/stubs/swapon"; chmod 755 "$TT/stubs/swapon"
     cat > "$TT/stubs/findmnt" <<'X'
 #!/usr/bin/env bash
 # S_FSTAB: a data mountpoint listed in fstab (UUID d-1); S_MOUNTED: its UUID now

@@ -7,6 +7,8 @@ fresh; E41="$TT/root/etc/ssh"; mkdir -p "$E41/sshd_config.d" "$TT/b41"
 sed -n "/<<'IZZ_REMOTE'\$/,/^IZZ_REMOTE\$/p" "$HERE/../client/disable-password.sh" | sed '1d;$d' > "$TT/remote.sh"
 awk "/@'\$/{on=1;next} /^'@/{on=0} on" "$HERE/../client/disable-password.ps1" | tr -d '\r' | cmp -s - "$TT/remote.sh" && ok "Windows and Linux send the same server part" || bad "the two server parts differ"
 ssh-keygen -q -t ed25519 -N '' -f "$TT/hk"
+# sshd stops without this folder, which exists only while the SSH service has run.
+RUN41=; [ -d /run/sshd ] || { mkdir -m 755 /run/sshd && RUN41=1; }
 printf '#!/bin/sh\nexec %s "$@" -f %s/sshd_config -h %s/hk\n' "$SSHD41" "$E41" "$TT" > "$TT/b41/sshd"
 printf '#!/bin/sh\nprintf "root:x:0:0::/root:/bin/bash\\ndaemon:x:1:1::/:/usr/sbin/nologin\\n"\n' > "$TT/b41/getent"
 printf '#!/bin/sh\nexit 0\n' > "$TT/b41/systemctl"; chmod 755 "$TT"/b41/*
@@ -28,4 +30,5 @@ m41 "Match that says no" 10 "" 'Match User root\n PasswordAuthentication no\n#Pa
 echo 'PasswordAuthentication yes' > "$E41/family.inc"
 m41 "a file included inside a Match block" 16 "family.inc:1" "Match Address 10.0.0.0/8\n Include $TT/root/etc/ssh/family.inc\n"
 printf '#!/bin/sh\nexit 1\n' > "$TT/b41/getent"; m41 "accounts that cannot be listed are not called fine" 16 "?" ''
+[ -z "$RUN41" ] || rmdir /run/sshd
 else echo "  skip: no sshd here"; fi
