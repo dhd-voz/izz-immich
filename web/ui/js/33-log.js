@@ -57,7 +57,7 @@
       else if (!L.items) body = `<div class="x-wait" role="status">${t('Đang đọc nhật ký', 'Reading the log')}</div>`;
       else if (!L.items.length) body = `<div class="x-empty"><h2>${t('Chưa có việc nào', 'Nothing here yet')}</h2><p>${t('Trang này chưa làm thay đổi gì trên máy. Khi bạn sửa lỗi, sao lưu hay cập nhật, từng việc sẽ hiện ở đây.', 'This page has not changed anything on the server. Fixes, backups and updates will be listed here.')}</p></div>`;
       else body = filters(L.items) + list(L.items);
-      return `<div class="x-page"><header class="x-head"><h1>${t('Nhật ký', 'Activity')}</h1><p>${t('Việc gì, lúc nào, từ thiết bị nào, và máy đã đo lại chưa.', 'What was done, when, from which device, and whether it was measured again.')}</p></header>${body}
+      return `<div class="x-page"><p class="dim">${t('Việc gì, lúc nào, từ thiết bị nào, và máy đã đo lại chưa.', 'What was done, when, from which device, and whether it was measured again.')}</p>${body}
         ${App.s.tech ? `<p class="x-note">${t('Nhật ký đầy đủ của công cụ nằm trên máy chủ:', 'The full log of the tool is on the server:')} <code>/var/log/izz-immich.log</code></p>` : ''}</div>`;
     },
     mounted(el) {

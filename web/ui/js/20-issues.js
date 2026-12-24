@@ -51,15 +51,24 @@ App.cmd = (command, id) => `<div class="cmdbox"><code>${esc(command)}</code><but
 /* One look for every button that starts work. While its plan is being fetched it says so. */
 App.startBtn = ({ id, act, args = {}, label, kind = '' }) => `<button type="button" class="btn ${kind}" id="${esc(id)}" data-a="start:${esc(act)}" data-args="${esc(JSON.stringify(args || {}))}" ${App.starting === id ? 'aria-busy="true"' : ''}>${App.starting === id ? t('Đang chuẩn bị', 'Preparing') : esc(label)}</button>`;
 
-function row(i, dep) {
-  const [c, word] = level(i), going = App.busy() && i.action && S.job.job.action === i.action.id;
-  return `<button type="button" class="iss-row" id="iss-${esc(i.code)}" data-a="issue:${esc(i.code)}">${going ? ic('spin', 22, 'turn') : dot(c)}<span class="iss-tx"><b>${esc(T(i.title))}</b><span><em class="${c}">${going ? t('Đang sửa', 'Being fixed') : word}</em>${i.summary ? '. ' + esc(T(i.summary)) : ''}</span>${dep ? `<span class="wait">${t('Sửa mục phía trên trước', 'Fix the one above first')}</span>` : ''}</span>${ic('right', 18)}</button>`;
+/* One line per problem. It is named after what will be done about it; the problem itself stands below. */
+const ICON = { phone: 'phone', net: 'net', immich: 'immich', disk: 'disk', backup: 'backup' };
+function row(i, dep, named) {
+  const [c, word] = level(i), going = App.busy() && i.action && S.job.job.action === i.action.id, act = !named && i.action && T(i.action.label);
+  const sub = esc(act ? T(i.title) : T(i.summary)).replace(/\.$/, '');
+  return `<button type="button" class="mrow iss-row" id="iss-${esc(i.code)}" data-a="issue:${esc(i.code)}">${going ? ic('spin', 26, 'turn') : ic(ICON[i.part] || 'system', 26, 'l-' + c)}<span class="iss-tx"><b>${esc(act || T(i.title))}</b><span><em class="${c}">${going ? t('Đang sửa', 'Being fixed') : word}</em>${sub ? '. ' + sub : ''}</span>${dep ? `<span class="sr">${t('Làm sau mục phía trên', 'After the one above')}</span>` : ''}</span>${ic('right', 20)}</button>`;
+}
+/* The one repair to do now: what is wrong, what the button does, what it leaves alone. */
+function hero(i) {
+  const [c, word] = level(i), a = i.action, [does, safe] = a ? App.does(a.id) : ['', ''], text = does ? `${does} ${t('Không động tới: ', 'Not touched: ')}${safe.charAt(0).toLowerCase() + safe.slice(1)}` : esc(T(i.summary));
+  return `<section class="hero"><button type="button" class="hero-t" id="iss-${esc(i.code)}" data-a="issue:${esc(i.code)}"><em class="${c}">${word}</em><span><b>${esc(T(i.title))}</b>${ic('right', 20)}</span></button><p>${text}</p>
+${a ? App.startBtn({ id: 'fix-' + i.code, act: a.id, args: a.args, label: T(a.label), kind: 'big ' + (i.severity === 'critical' ? 'fix' : '') }) : `<button type="button" class="btn big" data-a="issue:${esc(i.code)}">${t('Xem cách sửa', 'See how to fix it')}</button>`}</section>`;
 }
 /* What a cause brings with it hangs under it on one line. */
 App.issueRows = list => {
   const all = ordered(list), g = [];
   for (const i of all) { const r = rootOf(i), h = r !== i && g.find(x => x.root === r); if (h) h.deps.push(i); else g.push({ root: i, deps: [] }); }
-  return `<ol class="iss">${g.map(x => `<li>${row(x.root)}${x.deps.length ? `<ol class="iss-deps">${x.deps.map(d => `<li>${row(d, true)}</li>`).join('')}</ol>` : ''}</li>`).join('')}</ol>`;
+  return `<ol class="iss">${g.map(x => `<li>${row(x.root, false, true)}${x.deps.length ? `<ol class="iss-deps">${x.deps.map(d => `<li>${row(d, true)}</li>`).join('')}</ol>` : ''}</li>`).join('')}</ol>`;
 };
 
 /* ---------- one problem ---------- */
@@ -73,8 +82,7 @@ function detail(i) {
     const g = i.guide || { text: { vi: 'Trang này chưa sửa được mục này. Mở terminal của máy chủ, chạy lệnh dưới và chọn Kiểm tra tình trạng máy.', en: 'This page cannot fix this. Open a terminal on the server, run the command below and choose Check machine health.' }, command: 'sudo izz-immich' };
     act = `<h3>${t('Cách sửa', 'How to fix it')}</h3><p>${esc(T(g.text))}</p>${g.command ? App.cmd(g.command, 'iss-copy') + `<p class="small dim">${t('Dán vào terminal của máy chủ rồi bấm Enter.', 'Paste it into a terminal on the server, then press Enter.')}</p>` : ''}`;
   }
-  return `<article class="iss-d"><button type="button" class="tback" id="iss-back" data-a="issue:">${ic('left', 18)}${S.view === 'home' ? t('Tất cả vấn đề', 'All problems') : t('Quay lại', 'Back')}</button>
-<p class="lv">${dot(c)}<em class="${c}">${word}</em></p><h2 id="iss-h" tabindex="-1">${esc(T(i.title))}</h2>${i.summary ? `<p class="dim">${esc(T(i.summary))}</p>` : ''}
+  return `<article class="iss-d"><p class="lv">${dot(c)}<em class="${c}">${word}</em></p><h2 id="iss-h" tabindex="-1">${esc(T(i.title))}</h2>${i.summary ? `<p class="dim">${esc(T(i.summary))}</p>` : ''}
 ${T(i.why) ? `<h3>${t('Vì sao', 'Why')}</h3><p>${esc(T(i.why))}</p>` : ''}
 ${ev.length ? `<h3>${t('Máy đo được', 'Measured')}</h3><dl class="meas">${ev.map(e => `<div><dt>${esc(T(e.label))}</dt><dd>${esc(e.value ?? t('không rõ', 'unknown'))}</dd></div>`).join('')}</dl>` : ''}
 <div class="iss-act">${act}</div>${S.tech && i.tech ? `<h3>${t('Dữ liệu thô', 'Raw data')}</h3><pre tabindex="0">${esc(i.tech)}</pre>` : ''}</article>`;
@@ -87,14 +95,15 @@ function current() {
 }
 App.issueDetail = () => { const i = current(); return i ? detail(i) : ''; };
 
+const flat = list => `<ol class="iss">${list.map(i => `<li>${row(i, rootOf(i) !== i)}</li>`).join('')}</ol>`;
 App.panelIssues = () => {
   const d = App.issueDetail(); if (d) return d;
   const job = App.panelJob(); if (S.open === '@job' && job) return job;
-  const all = problems(), here = S.view === 'home' && S.sel ? all.filter(i => i.part === S.sel) : [], list = here.length ? here : all;
-  if (!list.length) return job;
-  const n = list.filter(i => i.severity === 'critical').length, w = list.length - n;
-  const count = [n && t(`${n} mục cần sửa`, `${n} to fix`), w && t(`${w} mục nên xem`, `${w} worth a look`)].filter(Boolean).join(', ');
-  return `${job}<section class="iss-list"><h2>${list.length > 1 && n ? t('Sửa lần lượt từ trên xuống', 'Fix them from the top down') : n ? t('Một việc cần sửa', 'One thing to fix') : t('Nên xem', 'Worth a look')}</h2>${list.length > 1 ? `<p class="dim">${count}.</p>` : ''}${App.issueRows(list)}</section>`;
+  const all = problems(); if (!all.length) return job;
+  /* While a job or its result is on screen, that comes first and there is no second big button. */
+  if (job) return `${job}<section class="iss-list"><h3>${t('Còn lại', 'Still to do')}</h3>${flat(all)}</section>`;
+  const first = all.find(i => rootOf(i) === i) || all[0], rest = all.filter(i => i !== first);
+  return hero(first) + (rest.length ? `<section class="iss-list"><h3>${t(`Sau đó, ${rest.length} việc nữa`, `Then ${rest.length} more`)}</h3>${flat(rest)}</section>` : '');
 };
 
 /* ---------- opening and closing ---------- */

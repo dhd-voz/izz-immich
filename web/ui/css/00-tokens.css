@@ -1,10 +1,11 @@
-:root{--bg:#0B0A09;--bg-2:#131110;--bg-3:#1C1917;--line:#ffffff17;--line-2:#ffffff2e;--ink:#F5F2EF;--ink-2:#B9B2AB;--ink-3:#8E867F;
---ember:#FF5A1F;--ember-ink:#1A0800;--ember-soft:#FF9468;--amber:#F2B24A;--ok:#9FE3C1;--r:14px;--ease:cubic-bezier(.2,.8,.2,1);color-scheme:dark}
+:root{--bg:#141517;--bg-2:#141517;--bg-3:#26282c;--deep:#0d0e10;--line:#ffffff14;--line-2:#ffffff33;--ink:#fff;--ink-2:#c9ccd1;--ink-3:#a3a6ac;
+--ember:#FF5A1F;--ember-ink:#1A0800;--ember-soft:#FF8A5C;--amber:#F2B24A;--ok:#3FCF7F;--r:14px;--ease:cubic-bezier(.2,.8,.2,1);color-scheme:dark;
+--ground:radial-gradient(70% 60% at 52% 58%,#33363b,#1d1e21 70%,#141517)}
 *{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.5 "Be Vietnam Pro","Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
 h1,h2,h3,p,ul,ol,dl,dd,figure,fieldset{margin:0;padding:0;border:0}ul,ol{list-style:none}
-h1{font-weight:300;letter-spacing:-.035em;line-height:1.06;font-size:clamp(34px,4.4vw,64px);text-wrap:balance}
-h2{font-weight:400;font-size:24px;line-height:1.25;letter-spacing:-.02em;text-wrap:balance}
+h1{font-weight:600;letter-spacing:-.02em;line-height:1.2;font-size:34px;text-wrap:balance}
+h2{font-weight:600;font-size:22px;line-height:1.3;letter-spacing:-.015em;text-wrap:balance}
 h3{font-weight:500;font-size:16px;line-height:1.4}
 button,input,select{font:inherit;color:inherit;letter-spacing:inherit}a{color:var(--ink);text-underline-offset:4px;text-decoration-color:var(--ink-3)}a:hover{text-decoration-color:currentColor}
 svg{display:block;flex:none}
@@ -12,22 +13,22 @@ svg{display:block;flex:none}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .dim{color:var(--ink-2)}.faint{color:var(--ink-3)}.small{font-size:14px}.ember{color:var(--ember-soft)}.amber{color:var(--amber)}.okc{color:var(--ok)}
 /* buttons: .btn white, .btn.line outlined, .btn.fix ember (the one that repairs) */
-.btn{min-height:48px;padding:11px 20px;border-radius:var(--r);border:1px solid var(--ink);background:var(--ink);color:#0B0A09;font-weight:500;line-height:1.3;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:10px;text-decoration:none;text-align:center;transition:background .15s,border-color .15s,transform .08s}
-.btn:hover{background:#fff;border-color:#fff}.btn:active{transform:translateY(1px)}
-.btn.line{background:transparent;color:var(--ink);border-color:var(--line-2)}.btn.line:hover{background:var(--bg-3);border-color:var(--ink-3)}
-.btn.fix{background:var(--ember);border-color:var(--ember);color:var(--ember-ink)}.btn.fix:hover{background:#FF7340;border-color:#FF7340}
+.btn{min-height:48px;padding:11px 20px;border-radius:var(--r);border:1px solid transparent;background:var(--ink);color:#141517;font-weight:500;line-height:1.3;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:10px;text-decoration:none;text-align:center;transition:background .15s,border-color .15s,transform .08s}
+.btn:hover{background:#dfe1e4}.btn:active{transform:translateY(1px)}
+.btn.line{background:#ffffff14;color:var(--ink)}.btn.line:hover{background:#ffffff26}
+.btn.big{width:100%;min-height:58px;font-size:18px;font-weight:600}.btn.fix{background:var(--ember);border-color:var(--ember);color:var(--ember-ink)}.btn.fix:hover{background:#FF7340;border-color:#FF7340}
 .btn:disabled{background:transparent;border:1px dashed var(--line-2);color:var(--ink-3);cursor:not-allowed;transform:none}
 .acts{display:flex;flex-wrap:wrap;gap:10px}
 .rowlist{border-top:1px solid var(--line)}.rowlist>li{border-bottom:1px solid var(--line)}
-.field{display:grid;gap:8px}.field input,.field select{min-height:50px;border:1px solid var(--line-2);border-radius:var(--r);background:var(--bg-3);padding:0 14px;width:100%}
+.field{display:grid;gap:8px}.field input,.field select{min-height:50px;border:1px solid var(--line-2);border-radius:var(--r);background:#ffffff12;padding:0 14px;width:100%}
 .field input:focus,.field select:focus{border-color:var(--ink);outline:0}
 pre,.cmd{font:13.5px/1.6 ui-monospace,"Cascadia Mono",Consolas,Menlo,"DejaVu Sans Mono",monospace;margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
-pre{background:#070605;border:1px solid var(--line);border-radius:var(--r);padding:14px 16px;color:var(--ink-2);max-height:260px;overflow:auto}
-dialog{background:var(--bg-2);color:var(--ink);border:1px solid var(--line-2);border-radius:var(--r);padding:28px;width:min(520px,calc(100% - 32px));max-height:88vh;overflow:auto}
-dialog::backdrop{background:#050403d9}dialog>*+*{margin-top:16px}
+pre{background:var(--deep);border:1px solid var(--line);border-radius:var(--r);padding:14px 16px;color:var(--ink-2);max-height:260px;overflow:auto}
+dialog{background:#1d1e21;color:var(--ink);border:1px solid var(--line-2);border-radius:var(--r);padding:28px;width:min(520px,calc(100% - 32px));max-height:88vh;overflow:auto}
+dialog::backdrop{background:#08090acc}dialog>*+*{margin-top:16px}
 #toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:50;pointer-events:none}
-#toast>div{background:var(--ink);color:#0B0A09;border-radius:var(--r);padding:12px 18px;max-width:min(520px,calc(100vw - 32px))}
-#demo{background:#241c10;color:#EBD9B4;font-size:14px}#demo>div{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;padding:4px 20px;min-height:44px}
-#demo select{min-height:36px;background:transparent;border:1px solid #EBD9B455;border-radius:8px;padding:0 8px}#demo option{color:#111}
-@media(max-width:760px){#toast{bottom:88px;width:max-content}}
+#toast>div{background:var(--ink);color:#141517;border-radius:var(--r);padding:12px 18px;max-width:min(520px,calc(100vw - 32px))}
+#demo{background:#0d0e10;color:#a3a6ac;font-size:14px}#demo>div{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;padding:4px 20px;min-height:44px}
+#demo select{min-height:36px;background:transparent;border:1px solid #ffffff33;border-radius:8px;padding:0 8px}#demo option{color:#111}
+@media(max-width:760px){#toast{width:max-content}#demo span{display:none}#demo label{display:flex;align-items:center;gap:10px;width:100%}#demo select{flex:1;min-width:0}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}

@@ -1,23 +1,25 @@
-/* The scene: the rendered home server, its hot spots, the ember light and the camera.
+/* The scene: the rendered home server, the pills that name its parts, and the camera.
    Built once and then only updated: App.render() runs every second, and rebuilding the
-   DOM would restart the camera move and the breathing light. */
+   DOM would restart the camera move and the change of light. */
 (() => {
 'use strict';
 const App = window.App, S = App.s, t = App.t;
-const still = matchMedia('(prefers-reduced-motion:reduce)');
 
-/* Geometry in percent of the 1800x936 picture (docs/DESIGN.md).
-   box: what can be pressed, at: the marker, tag: bottom of the name, z: how close the camera goes, to: where it ends up across the picture (50: the middle),
-   edge: outline in picture pixels, used by the progress ring and by keyboard focus. */
+/* Geometry in percent of the 1800x1012 picture (docs/DESIGN.md).
+   at: where the line of the pill ends. line: its length in px, dn: the pill hangs below the part.
+   box: the part itself, for the camera and for a press on the picture. */
+const W = 1000, H = 562.222;
 const GEO = {
-  phone:  { box: [3, 36.5, 14.4, 46.5], at: [10.2, 58.6], tag: 32.5, z: 1.6, edge: 'M160 361 254 353Q262 353 263 361L301 735Q302 743 294 744L122 767Q113 768 112 760L65 377Q64 369 72 368Z' },
-  net:    { box: [16.4, 43, 6.4, 18], at: [19, 52], tag: 14.5, z: 1.7, edge: 'M342 441a46 46 0 1 1-.1 0Z' },
-  immich: { box: [24.2, 17, 38.6, 60], at: [36.7, 39.6], tag: 14.5, z: 1.65, edge: 'M660 260a110 110 0 1 1-.1 0Z' },
-  disk:   { box: [63, 17, 13, 60], at: [68.8, 32.8], tag: 14.5, z: 2.1, edge: 'M1233 247 1318 245Q1324 245 1324 251L1316 652Q1316 658 1310 658L1144 663Q1138 663 1138 657L1140 255Q1140 249 1146 249Z' },
-  backup: { box: [81.6, 35, 9.4, 38], at: [87.9, 54.5], tag: 30.5, z: 1.9, to: 60, edge: 'M1530 337 1566 337Q1574 337 1580 342L1622 375Q1629 381 1629 389L1618 660Q1617 670 1608 670L1540 671Q1532 671 1527 665L1478 609Q1473 603 1473 595L1483 347Q1484 337 1494 337Z' },
+  phone:  { at: [11.6, 33.4], box: [5.5, 31, 20, 77] },
+  immich: { at: [46.2, 37], box: [24, 33, 70, 79] },
+  disk:   { at: [33.6, 66], dn: 1, box: [26, 47, 57, 74] },
+  backup: { at: [85.4, 51.8], box: [73, 49, 97, 75] },
 };
-const PARTS = Object.keys(GEO);
-const NAME = { phone: ['Điện thoại', 'Phone'], net: ['Tailscale', 'Tailscale'], immich: ['Immich', 'Immich'], disk: ['Ổ chính', 'Main disk'], backup: ['Ổ sao lưu', 'Backup disk'], system: ['Máy chủ', 'Server'] };
+/* These have no object of their own: the picture shows where they are at work. */
+const AT = { phone: 'phone', net: 'phone', immich: 'immich', system: 'immich', disk: 'disk', backup: 'backup' };
+const PILLS = Object.keys(GEO), PARTS = ['phone', 'net', 'immich', 'disk', 'backup', 'system'];
+const HOME = [0, 20, 100, 96], CLOSE = [24.5, 27, 70.5, 82], TRAY = [20.5, 27, 70.5, 82];     // whole scene, the server alone, the server with a tray out
+const NAME = { phone: ['Điện thoại', 'Phone'], net: ['Truy cập từ xa', 'Remote access'], immich: ['Immich', 'Immich'], disk: ['Ổ chính', 'Main disk'], backup: ['Ổ sao lưu', 'Backup disk'], system: ['Máy chủ', 'Server'] };
 const WORD = { ok: ['đang ổn', 'fine'], warn: ['nên xem', 'worth a look'], bad: ['cần sửa', 'needs a fix'], off: ['chưa dùng', 'not in use'], unknown: ['không rõ', 'unknown'] };
 
 const Scene = App.scene = {
@@ -34,9 +36,10 @@ const Scene = App.scene = {
   state(p) {
     if (Scene.tone() === 'lost') return 'unknown';
     const i = App.issueOfPart(p); if (i) return App.issues().some(x => x.part === p && x.severity === 'critical') ? 'bad' : 'warn';
+    if (p === 'system') return 'ok';
     const st = App.part(p).state; return WORD[st] ? st : 'unknown';
   },
-  fact: p => Scene.tone() === 'lost' ? '' : App.T(App.part(p).fact),
+  fact: p => Scene.tone() === 'lost' || p === 'system' ? '' : App.T(App.part(p).fact),
   /* lost: the measurement is old or missing. dark: nothing to light up yet. on: normal. */
   tone() {
     if (S.session && S.session.paired === false) return 'dark';
@@ -62,93 +65,108 @@ const Scene = App.scene = {
     const p = S.job && S.job.job.action === 'immich.setup' ? Scene.progress() : null;
     return p == null ? [] : ['immich', 'disk', 'net', 'backup', 'phone'].slice(0, Math.floor(p * 5));
   },
+  /* Which picture of each half tells the present state. */
+  look() {
+    const tone = Scene.tone(), lit = Scene.litParts();
+    if (tone !== 'on') return { nas: tone === 'dark' && lit.includes('immich') ? 'ok' : 'off', copy: tone === 'dark' && lit.includes('backup') ? 'ok' : 'off' };
+    const b = Scene.state('backup');
+    return { nas: Scene.state('disk') === 'bad' ? 'disk' : Scene.state('immich') === 'bad' ? 'bar' : 'ok', copy: b === 'bad' || b === 'warn' ? 'warn' : b === 'off' ? 'off' : 'ok' };
+  },
 };
 
 /* ---------- build once ---------- */
 let el = null, cam, bits = {};
 function build(host) {
   el = host;
-  const each = f => PARTS.map(f).join('');
-  el.innerHTML = `<div class="pic"><div class="cam"><div class="ly" aria-hidden="true"><div class="im base"></div>${each(p => `<div class="im lit" data-part="${p}"></div>`)}${each(p => `<div class="im glow" data-part="${p}"></div>`)}${each(p => `<div class="im tint" data-part="${p}"></div>`)}<div class="ground"></div></div>
-<svg class="wire" viewBox="0 0 1800 936" aria-hidden="true"><g class="line"><path d="M268 521Q326 494 446 441"/><circle cx="268" cy="521" r="4"/><circle cx="446" cy="441" r="4"/></g>
-${each(p => `<path class="focus" data-part="${p}" d="${GEO[p].edge}"/><g class="ring" data-part="${p}"><path class="track" d="${GEO[p].edge}"/><path class="run" pathLength="100" d="${GEO[p].edge}"/></g>`)}</svg>
-<div class="spots" role="group">${each(p => `<div class="spot" data-part="${p}"><button type="button" class="hs" id="hs-${p}" data-part="${p}" data-a="part:${p}" aria-pressed="false"></button><i class="lead"></i><i class="dot"></i><span class="tag" data-a="part:${p}" aria-hidden="true"><b></b><span></span></span></div>`)}</div></div></div>`;
+  const ims = (half, l) => l.map(k => `<div class="im ${half}" data-k="${k}"></div>`).join('');
+  /* A press on the picture is a shortcut for the mouse; the pills and the list carry the names and the keyboard. */
+  el.innerHTML = `<div class="cam" aria-hidden="true"><div class="ly">${ims('nas', ['ok', 'disk', 'bar', 'off'])}${ims('copy', ['ok', 'warn', 'off'])}</div><div class="halo"></div><div class="shade"></div>
+${PILLS.map(p => `<div class="zone" data-part="${p}" data-a="part:${p}"></div>`).join('')}</div>
+<div class="spots" role="group">${PILLS.map(p => `<button type="button" class="hs ${GEO[p].dn ? 'dn' : ''}" id="hs-${p}" data-part="${p}" data-a="part:${p}"><span><b></b><span></span></span>${App.ic('right', 18)}<i class="run"><u></u></i></button>`).join('')}</div>`;
   cam = el.querySelector('.cam');
   /* Positions go through the CSSOM, not through style="...": the page may be served with a policy that blocks inline styles. */
-  for (const p of PARTS) {
-    const g = GEO[p], q = c => el.querySelector(`${c}[data-part="${p}"]`), spot = q('.spot'), set = (e, o) => Object.entries(o).forEach(([k, v]) => e.style.setProperty(k, v));
-    set(spot, { '--x': g.at[0] + '%', '--y': g.at[1] + '%', '--t': g.tag + '%' });
-    set(q('.hs'), { left: g.box[0] + '%', top: g.box[1] + '%', width: g.box[2] + '%', height: g.box[3] + '%' });
-    for (const c of ['.lit', '.tint']) set(q(c), { '--x': g.at[0] + '%', '--y': g.at[1] + '%' });
-    bits[p] = { spot, hs: q('.hs'), name: spot.querySelector('b'), fact: spot.querySelector('.tag span'), glow: q('.glow'), tint: q('.tint'), lit: q('.lit'), ring: q('.ring'), run: q('.ring').querySelector('.run') };
+  for (const p of PILLS) {
+    const hs = el.querySelector(`.hs[data-part=${p}]`), b = GEO[p].box; place(el.querySelector(`.zone[data-part=${p}]`), b);
+    bits[p] = { hs, name: hs.querySelector('b'), fact: hs.querySelector('span span'), run: hs.querySelector('u') };
   }
-  const size = new ResizeObserver(room); size.observe(el); size.observe(App.$('#head'));
+  new ResizeObserver(() => aim(true)).observe(el);
   /* Pressing beside the machine steps back again. */
-  el.addEventListener('click', e => { if (S.sel && S.view === 'home' && !e.target.closest('[data-a]')) whole(); });
+  el.addEventListener('click', e => { if ((S.sel || S.open) && S.view === 'home' && !e.target.closest('[data-a]')) whole(); });
+}
+const place = (e, b) => { css(e, 'left', b[0] + '%'); css(e, 'top', b[1] + '%'); css(e, 'width', b[2] - b[0] + '%'); css(e, 'height', b[3] - b[1] + '%'); };
+
+/* ---------- camera ---------- */
+const slim = matchMedia('(max-width:699.98px)');
+let was = '';
+/* Fits a box of the picture into the place that the scene has now. On a phone the server fills the width by itself. */
+function aim(resized) {
+  if (!el) return;
+  const w = el.clientWidth, h = el.clientHeight; if (!w || !h) return;
+  const doing = App.busy() && Scene.tone() !== 'lost' ? AT[Scene.partOf(S.job.job.action)] : null, first = App.issues().find(i => i.severity !== 'info' && AT[i.part]);
+  let part = AT[S.sel] || null;
+  if (!part && slim.matches) { const p = doing || (Scene.tone() === 'on' && first ? AT[first.part] : null); if (p === 'backup' || p === 'phone') part = p; }
+  if (slim.matches && (part === 'immich' || part === 'disk')) part = null;
+  const box = part ? GEO[part].box : !slim.matches ? HOME : Scene.look().nas === 'disk' ? TRAY : CLOSE;
+  const home = Math.min(w * .985 / W, h * .9 / ((HOME[3] - HOME[1]) / 100 * H));
+  const bw = (box[2] - box[0]) / 100 * W, bh = (box[3] - box[1]) / 100 * H;
+  let s = part ? Math.min(w * .72 / bw, h * .78 / bh) : slim.matches ? Math.min(w / bw, h * 1.02 / bh) : home;
+  if (part && !slim.matches) s = Math.min(s, home * 1.7);
+  const cx = (box[0] + box[2]) / 200 * W, cy = (box[1] + box[3]) / 200 * H, x = w / 2 - cx * s, y = h / 2 - cy * s, key = [x, y, s].map(v => v.toFixed(3)).join();
+  attr(el, 'data-near', part ? '1' : ''); 
+  if (part) { const sh = el.querySelector('.shade'); css(sh, '--x', ((cx / W * 100 + 60) / 2.2).toFixed(2) + '%'); css(sh, '--y', ((cy / H * 100 + 60) / 2.2).toFixed(2) + '%'); css(sh, '--w', (bw / W * 100 * .95 / 2.2 + 3).toFixed(1) + '%'); css(sh, '--g', (bh / H * 100 * .95 / 2.2 + 4).toFixed(1) + '%'); }
+  attr(el, 'data-busy', doing ? '1' : ''); if (doing) { const b = GEO[doing].box, mx = (b[2] - b[0]) * .25, my = (b[3] - b[1]) * .25; place(el.querySelector('.halo'), [b[0] - mx, b[1] - my, b[2] + mx, b[3] + my]); }
+  if (key === was) return;
+  was = key;
+  if (resized) { css(cam, 'transition', 'none'); }
+  css(cam, 'transform', `translate(${x.toFixed(2)}px,${y.toFixed(2)}px) scale(${s.toFixed(4)})`);
+  if (resized) { void cam.offsetWidth; css(cam, 'transition', ''); }
+  if (part || slim.matches) return;
+  for (const p of PILLS) {
+    const g = GEO[p], b = bits[p].hs, l = g.dn ? Math.round(s * H * .22) : 26, half = b.offsetWidth / 2 + 8;
+    const px = x + g.at[0] / 100 * W * s, py = y + g.at[1] / 100 * H * s + (g.dn ? l : -l);
+    css(b, 'left', Math.max(half, Math.min(w - half, px)).toFixed(1) + 'px'); css(b, 'top', py.toFixed(1) + 'px'); css(b, '--l', l + 'px');
+  }
 }
 
 /* ---------- update ---------- */
 const attr = (e, k, v) => { if (e.getAttribute(k) !== v) e.setAttribute(k, v); };
 const text = (e, v) => { if (e.textContent !== v) e.textContent = v; };
 const css = (e, k, v) => { if (e.style.getPropertyValue(k) !== v) e.style.setProperty(k, v); };
-const wide = matchMedia('(min-width:1100px)');
-let looked = null;
 
 function update() {
   const host = App.$('#scene'); if (!host) return;
   if (host !== el) build(host);
-  const tone = Scene.tone(), lit = Scene.litParts(), sel = GEO[S.sel] ? S.sel : null;
-  attr(el, 'data-tone', tone); attr(el, 'data-sel', sel || '');
+  const tone = Scene.tone(), look = Scene.look();
+  attr(el, 'data-tone', tone); attr(el, 'data-sel', PARTS.includes(S.sel) ? S.sel : '');
   attr(el.querySelector('.spots'), 'aria-label', t('Các bộ phận của máy', 'Parts of the server'));
-  const on = App.busy() && tone !== 'lost' ? Scene.partOf(S.job.job.action) : null, done = Scene.progress();
-  for (const p of PARTS) {
-    const b = bits[p], st = Scene.state(p), fact = tone === 'dark' ? '' : Scene.fact(p), now = on === p ? t('đang làm, ', 'working, ') + Math.round(done * 100) + '%' : '';
-    attr(b.spot, 'data-state', tone === 'dark' ? 'off' : st); for (const l of [b.glow, b.tint]) attr(l, 'data-state', tone === 'on' ? st : 'none');
-    attr(b.lit, 'data-on', tone === 'dark' && lit.includes(p) ? '1' : '0');
-    attr(b.hs, 'aria-pressed', String(sel === p));
+  for (const half of ['nas', 'copy']) for (const e of el.querySelectorAll('.im.' + half)) attr(e, 'data-on', e.dataset.k === look[half] ? '1' : '0');
+  const on = App.busy() && tone !== 'lost' ? AT[Scene.partOf(S.job.job.action)] : null, done = Scene.progress(), rank = ['bad', 'warn', 'unknown', 'off', 'ok'];
+  for (const p of PILLS) {
+    const b = bits[p]; let st = Scene.state(p), fact = tone === 'dark' ? '' : Scene.fact(p);
+    /* A phone gets in through Tailscale, so the pill of the phone also speaks for the connection. */
+    if (p === 'phone' && tone === 'on') { const n = Scene.state('net'); if (['bad', 'warn'].includes(n) && rank.indexOf(n) < rank.indexOf(st)) { st = n; fact = 'Tailscale: ' + (Scene.fact('net') || Scene.word(n)); } }
+    if (p === 'immich' && st === 'ok' && fact) fact = t('Đang chạy, ', 'Running, ') + fact;
+    const now = on === p ? t('Đang làm, ', 'Working, ') + Math.round(done * 100) + '%' : '', show = now || fact || (tone === 'dark' ? '' : Scene.word(st));
+    attr(b.hs, 'data-state', tone === 'dark' ? 'off' : st);
     attr(b.hs, 'aria-label', [Scene.name(p), fact, now || Scene.word(tone === 'dark' ? 'off' : st)].filter(Boolean).join(', '));
-    text(b.name, Scene.name(p)); text(b.fact, now || fact || (st === 'unknown' && tone === 'on' ? Scene.word(st) : ''));
-    if (b.ring.classList.contains('on') !== (on === p)) b.ring.classList.toggle('on', on === p);
-    if (on === p) css(b.run, 'stroke-dasharray', Math.max(1.5, done * 100).toFixed(1) + ' 100');
+    text(b.name, Scene.name(p)); text(b.fact, show.charAt(0).toUpperCase() + show.slice(1));
+    if (b.hs.classList.contains('on') !== (on === p)) b.hs.classList.toggle('on', on === p);
+    if (on === p) css(b.run, 'width', Math.max(3, done * 100).toFixed(1) + '%');
   }
-  attr(el.querySelector('.line'), 'data-state', tone === 'dark' ? 'off' : Scene.state('net'));
-  const g = sel && GEO[sel];
-  css(cam, 'transform', g ? `translate(${((g.to || 50) - g.at[0] * g.z).toFixed(2)}%, ${(50 - g.at[1] * g.z).toFixed(2)}%) scale(${g.z})` : 'translate(0%, 0%) scale(1)');
-  look(sel);
+  aim(false);
 }
-
-/* The sentence can be one line or three, and its words come from the server. The picture gets the height that is left,
-   so that the names above the machine never run into the text. 52px: a name of two lines and its gap. */
-function room() {
-  if (!wide.matches || GEO[S.sel]) return;            // close up, the size stays as it was: the camera is at work
-  const head = App.$('#head'), free = el.clientHeight - head.offsetHeight - 52;
-  if (free > 0) css(el, '--h', Math.max(170, Math.floor(free / .875)) + 'px');
-}
-
-/* On a phone the picture is wider than the screen and can be swiped. It opens on the part that needs attention.
-   Only a change moves it: the reader's own swipe is left alone. */
-function look(sel) {
-  if (wide.matches) { looked = null; return; }
-  const first = App.issues().find(i => GEO[i.part] && i.severity !== 'info'), aim = sel ? 'sel' : Scene.tone() === 'on' && first ? first.part : 'box';
-  if (looked === aim) return;
-  const x = { sel: 50, phone: 34, net: 38, backup: 66 }[aim] || 50, pic = el.querySelector('.pic').offsetWidth;
-  if (!pic) return;                                   // hidden on this page: aim when it is shown
-  el.scrollTo({ left: pic * x / 100 - el.clientWidth / 2, behavior: looked && !still.matches ? 'smooth' : 'instant' });
-  looked = aim;
-}
-addEventListener('resize', () => { looked = null; if (el) look(GEO[S.sel] ? S.sel : null); });
 
 /* ---------- choosing a part ---------- */
-function whole() { const was = S.sel; S.open = null; App.select(null); return was; }
+function whole() { const p = S.sel; S.open = null; App.select(null); return p; }
 App.on('whole', whole);
 App.on('part', p => {
-  if (S.view === 'home') { S.open = null; App.select(S.sel === p ? null : p); return; }
+  /* The backup has a page of its own. While something is wrong with it, the problem comes first. */
+  const go = p === 'backup' && !App.unknown() && !App.issueOfPart('backup') ? () => App.go('backup') : () => App.select(p);
+  if (S.view === 'home') { S.open = null; return go(); }
+  if (S.view === 'backup' && p === 'backup') return;
   /* Other pages keep their own part. A press on the machine there leads to the overview of that part. */
-  addEventListener('hashchange', () => App.select(p), { once: true }); App.go('home');
-});
-document.addEventListener('keydown', e => {
-  if (e.key !== 'Escape' || S.view !== 'home' || !S.sel || document.querySelector('dialog[open]')) return;
-  const p = whole(), b = bits[p]; if (b) b.hs.focus({ preventScroll: true });
+  addEventListener('hashchange', go, { once: true }); App.go('home');
 });
 App.onRender(update);
+document.fonts.ready.then(() => { was = ''; aim(true); });
 })();

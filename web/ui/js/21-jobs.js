@@ -93,7 +93,7 @@ async function send(pin) {
   const r = refuse(await App.data.run(P.id, pin)); P = null; App.closeDialog();
   if (S.view === 'home') { S.sel = null; S.open = '@job'; } else S.open = null;
   if (!S.job || (r && r.job_id && S.job.job.id !== r.job_id)) await Promise.resolve(App.data.refresh()).catch(() => App.toast(t('Đã bắt đầu, đang chờ tiến trình.', 'Started, waiting for progress.')));
-  App.focusNext('job-h'); App.render(); const p = $('#page'); p.scrollTop = 0; if (S.view !== 'home') scrollTo(0, 0);
+  App.focusNext('job-h'); App.render(); const p = $('#page'); p.scrollTop = 0; scrollTo(0, 0);
 }
 
 /* The first PIN is normally set while pairing. Without one nothing risky could run, so it can be set here too. */
@@ -181,15 +181,14 @@ ${S.tech ? `<h3>${t('Nhật ký', 'Log')}</h3><pre id="job-log" tabindex="0"></p
 
 /* ---------- a bar that keeps the running step in view wherever the panel is not ---------- */
 document.body.insertAdjacentHTML('beforeend', '<div id="jobdock"></div>');
-const narrow = matchMedia('(max-width:1099.98px)'), SHOWS = ['home', 'backup', 'update'];
+const SHOWS = ['home', 'backup', 'update'];
 App.region('jobdock', () => {
   const j = live(), guest = document.documentElement.dataset.guest;
   if (!j || S.view === 'setup' || S.view === 'pair' || (S.view === 'home' && guest) || (S.session && S.session.paired === false)) return '';
-  const inPage = SHOWS.includes(S.view) && !(S.open && S.open !== '@job'), st = j.job.state, k = at(j), cur = j.steps[k];
-  if (inPage && (!narrow.matches || S.open === '@job' || st !== 'running')) return '';
+  const inPage = SHOWS.includes(S.view) && !(S.open && S.open !== '@job') && !(S.view === 'home' && S.sel), st = j.job.state, k = at(j), cur = j.steps[k];
+  if (inPage) return '';
   return `<button type="button" id="dock-b" data-a="job-open" data-state="${esc(st)}">${ic(st === 'running' ? 'spin' : st === 'succeeded' ? 'check' : 'alert', 22, st === 'running' ? 'turn' : '')}<span><b>${esc(T(st === 'running' && cur ? cur.title : j.job.title))}</b><span>${st === 'running' ? (cur ? t(`Bước ${k + 1} trên ${j.steps.length}`, `Step ${k + 1} of ${j.steps.length}`) : t('Đang bắt đầu', 'Starting')) + ' <span data-amt></span>' : word(st)}</span></span>${ic('right', 18)}</button>`;
 });
-narrow.addEventListener('change', () => App.render());
 
 App.on('job-open', () => {
   App.closeDialog();

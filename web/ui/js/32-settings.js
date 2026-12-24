@@ -136,10 +136,11 @@ const DETAIL = {
 
 App.view('settings', {
   title: () => t('Thiết lập', 'Settings'),
+  back: () => C.open ? ['set-back', 'set.open:', t('Thiết lập', 'Settings')] : null,
   render() {
     const rows = ROWS(), cur = rows.find(r => r[0] === C.open);
-    if (cur) return `<div class="x-page set"><button type="button" class="x-back" id="set-back" data-a="set.open:">${App.ic('left', 20)}${t('Thiết lập', 'Settings')}</button><h2 id="set-h" tabindex="-1">${cur[2]}</h2>${DETAIL[cur[0]]()}</div>`;
-    return `<div class="x-page set"><h2>${t('Thiết lập', 'Settings')}</h2><ul class="rowlist">
+    if (cur) return `<div class="x-page set"><h2 id="set-h" tabindex="-1">${cur[2]}</h2>${DETAIL[cur[0]]()}</div>`;
+    return `<div class="x-page set"><ul class="rowlist">
       ${S.status && S.status.installed === false ? `<li><button type="button" class="x-row" id="set-r-setup" data-a="go:setup">${App.ic('immich', 24)}<span><strong>${t('Cài Immich', 'Install Immich')}</strong><span>${t('Chưa cài', 'Not installed')}</span></span>${App.ic('right', 20)}</button></li>` : ''}
       ${rows.map(([id, ic, name, val]) => `<li><button type="button" class="x-row" id="set-r-${id}" data-a="set.open:${id}">${App.ic(ic, 24)}<span><strong>${name}</strong>${val ? `<span>${val}</span>` : ''}</span>${App.ic('right', 20)}</button></li>`).join('')}
       <li class="set-in"><span>${t('Ngôn ngữ', 'Language')}</span><div class="lg-seg" role="group" aria-label="${t('Ngôn ngữ', 'Language')}">${[['vi', 'Tiếng Việt'], ['en', 'English']].map(([l, n]) => `<button type="button" id="set-l-${l}" lang="${l}" data-a="set.lang:${l}" aria-pressed="${S.lang === l}">${n}</button>`).join('')}</div></li>

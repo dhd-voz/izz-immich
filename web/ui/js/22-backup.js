@@ -78,7 +78,7 @@ App.view('backup', {
     const run = App.busy() ? '' : App.startBtn({ id: 'bk-run', act: 'backup.run', label: t('Sao lưu ngay', 'Back up now'), kind: iss.length ? 'line' : '' });
     return head(title, iss.length ? '' : more > 0 ? t(`Có ${App.num(more)} ảnh và video mới chưa sao lưu.`, `${App.num(more)} new photos and videos are not backed up yet.`) : last && num(last.assets) ? t(`Bộ gần nhất có ${App.num(last.assets)} ảnh và video.`, `The newest set holds ${App.num(last.assets)} photos and videos.`) : '',
       `${iss.length ? App.issueRows(iss) : ''}${facts([[t('Bản tốt gần nhất', 'Last good copy'), b.last_ok_at ? when(b.last_ok_at) : t('chưa có', 'none yet')], [t('Lần tới', 'Next run'), b.next_at && when(b.next_at)], [t('Ổ sao lưu', 'Backup disk'), b.disk_label], [t('Ổ còn trống', 'Free on it'), num(m.backup_free_gb) ? App.gb(m.backup_free_gb) : '']])}<div class="acts">${run}</div>`)
-      + tests() + sets(b) + restore(b) + `<section><h3>${t('Dùng ổ khác để sao lưu', 'Use another backup disk')}</h3><button type="button" class="btn line" id="bk-change" data-a="bk-change" aria-expanded="${B.change}">${B.change ? t('Giữ ổ hiện tại', 'Keep the current disk') : t('Chọn ổ khác', 'Choose another disk')}</button>${B.change ? picker() : ''}</section></div>`;
+      + (App.nightsHTML ? App.nightsHTML() : '') + tests() + sets(b) + restore(b) + `<section><h3>${t('Dùng ổ khác để sao lưu', 'Use another backup disk')}</h3><button type="button" class="btn line" id="bk-change" data-a="bk-change" aria-expanded="${B.change}">${B.change ? t('Giữ ổ hiện tại', 'Keep the current disk') : t('Chọn ổ khác', 'Choose another disk')}</button>${B.change ? picker() : ''}</section></div>`;
   },
 });
 })();
