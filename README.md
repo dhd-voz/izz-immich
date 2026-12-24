@@ -36,7 +36,7 @@ The third line must print `izz-immich.sh: OK`. It catches a damaged or incomplet
 
 The last command then:
 
-1. Asks for the language and for you to accept the terms.
+1. Asks for the language (it suggests the one of your computer) and for you to accept the terms.
 2. Checks the machine for unusual signs. You are usually asked to look and type `install` to go on (see "Checking for unusual signs").
 3. Copies the tool to `/usr/local/bin/izz-immich` and starts the page. From here on you type `sudo izz-immich`.
 4. Asks for a 6-digit PIN.
@@ -110,9 +110,9 @@ The first installation of Immich can also be done from the page.
 
 ## Phone alerts
 
-**Off by default.** They are set up by command only and need the control page installed. The page cannot show or change them yet.
+**Off by default.** They need the control page installed. The easiest way: `sudo izz-immich`, choose **Control page, alerts, security, tool update**, then **Phone alerts**. There you set them up, send a test, mute them or turn them off. The page cannot show or change them yet.
 
-With [ntfy](https://ntfy.sh):
+Commands work too. With [ntfy](https://ntfy.sh):
 
 ```bash
 sudo python3 -I /opt/izz-immich/web/collector.py --setup-ntfy
@@ -143,10 +143,10 @@ Set it up on the page (Backup) or in the menu. The disk must already be formatte
 Each run holds the database, the photos and videos, and the configuration.
 
 - **Old copies are kept:** a photo deleted in Immich stays on the backup disk. When a file changes, the old copy moves to `versions/` before the new one is written. Old original photos are never deleted automatically. Database sets older than 14 days are cleaned up, always keeping the 3 newest good ones.
-- **Unusual changes:** if more than 20 originals changed or vanished, or the number of photos or users drops sharply, everything is kept, nothing is deleted and you are told. If you did it yourself: `sudo /usr/local/bin/izz-immich-backup.sh accept`. If not, do not run that and delete nothing.
-- **Hash checks:** part of the backup disk is read back every night (about 20 minutes). Choose to verify the backup on the page to read all of it.
-- **Restore test:** monthly, the newest database copy is loaded into a throw-away database without network, then photos and users are counted and photo files looked up. Without enough space it is skipped and reported.
-- **Unplugged copy:** connect a third disk, run the first command below to see its UUID, run it again with the UUID, then unplug the disk and keep it elsewhere. No disk is formatted. You are reminded after 35 days.
+- **Unusual changes:** if more than 20 originals changed or vanished, or the number of photos or users drops sharply, everything is kept, nothing is deleted and you are told. If you did it yourself: open **Check the backup** in the menu and accept (or run `sudo /usr/local/bin/izz-immich-backup.sh accept`). If not, do not accept and delete nothing.
+- **Hash checks:** part of the backup disk is read back every night (about 20 minutes). To read all of it, verify the backup on the page or in the menu.
+- **Restore test:** monthly, the newest database copy is loaded into a throw-away database without network, then photos and users are counted and photo files looked up. Without enough space it is skipped and reported. The page and the menu can start it at once. A failed test, damaged files and unusual changes are shown on the main screen of the menu.
+- **Unplugged copy:** connect a third disk, open **Check the backup** in the menu and choose the offline copy (or run the first command below to see its UUID, then again with the UUID), then unplug the disk and keep it elsewhere. No disk is formatted. You are reminded after 35 days.
 
 ```bash
 sudo /usr/local/bin/izz-immich-backup.sh offline
@@ -192,18 +192,20 @@ The tool looks at a few common footholds: extra accounts with root rights, `ld.s
 
 **Finding nothing does not mean the machine is clean.** An intruder with root can hide.
 
-With suspicious signs the control page is not installed. There is currently no command to save a comparison baseline, so the page keeps saying "Check incomplete" and installation asks you to look first.
+With suspicious signs the control page is not installed.
+
+**Baseline:** without one the tool cannot tell which SSH keys, services or ports are new, so the page says "Check incomplete" and installation asks you to look first. To save one, choose **Check for unusual signs** in the menu, read the result and type `save`. Do this only on a machine you trust. On a suspicious machine it is refused unless you type a separate confirmation. After you add services or keys yourself, or update the tool, review again and save a new baseline.
 
 ## The terminal menu
 
-`sudo izz-immich` has a simple and an advanced mode, in Vietnamese and English. It also imports photos from external disks (APFS, NTFS, exFAT, ext4, btrfs, Synology disks; read-only), configures GPUs (NVIDIA, Intel, AMD), limits Immich to Tailscale access, repairs, migrates to another machine and runs diagnostics.
+`sudo izz-immich` has a simple and an advanced mode, in Vietnamese and English. The language can be changed at **Đổi ngôn ngữ / Change language**. It also installs, opens, closes and removes the control page, makes pairing codes, imports photos from external disks (APFS, NTFS, exFAT, ext4, btrfs, Synology disks; read-only), configures GPUs (NVIDIA, Intel, AMD), limits Immich to Tailscale access, repairs, migrates to another machine and runs diagnostics.
 
 ## Known limits
 
 - Some parts have only been tried with automated tests and virtual machines, not on real hardware. Treat this as a new release and keep backups.
 - No self-update yet (no signing key).
-- Alerts are set up by command only. The page does not say whether they are on.
-- No way yet to save the baseline for the unusual-signs check.
+- Alerts are set up in the menu or by command. The page does not say whether they are on.
+- Alert messages on the phone are written in both languages.
 - No restore from the control page.
 - The page runs one job at a time.
 - Immich v4 is experimental.

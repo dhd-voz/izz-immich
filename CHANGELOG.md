@@ -10,9 +10,12 @@
 - Nút sửa lỗi trên trang, có xem trước thay đổi và đo lại sau khi làm.
 - Cài Immich, cập nhật Immich và thiết lập sao lưu làm được trên trang.
 - Sao lưu 2.0: giữ bản cũ của tệp bị thay đổi, dừng dọn khi thấy bất thường, kiểm mã băm, khôi phục thử hằng tháng, chép ra ổ rút khỏi máy.
-- Cảnh báo ra điện thoại qua ntfy hoặc Telegram. Mặc định tắt, thiết lập bằng lệnh.
+- Cảnh báo ra điện thoại qua ntfy hoặc Telegram. Mặc định tắt, thiết lập trong menu hoặc bằng lệnh.
+- Menu terminal có thêm: trang điều khiển, cảnh báo, kiểm tra dấu hiệu bất thường và lưu mốc so sánh, cập nhật công cụ, kiểm tra bản sao lưu, khôi phục thử, chép bản rút khỏi máy. Màn hình chính báo tệp hỏng, khôi phục thử không đạt và thay đổi bất thường.
+- Ngôn ngữ ban đầu theo ngôn ngữ của người dùng. Khi chọn tiếng Anh thì công cụ và khối lệnh kết nối không còn lẫn tiếng Việt.
 - Kiểm tra dấu hiệu bất thường và bản vá còn chờ. Không thấy gì không có nghĩa là máy sạch.
 - Báo phần ổ LVM còn bỏ trống.
+- Driver card đồ hoạ hay Tailscale bị treo không còn làm treo menu.
 - Nâng lên Immich v4 ở mức thử nghiệm, mặc định tắt (`sudo IZZ_ENABLE_V4=1 izz-immich`).
 
 **Bảo mật**
@@ -24,7 +27,7 @@
 - Mở menu của bản mới một lần (`sudo izz-immich`, hoặc `sudo bash izz-immich.sh` nếu chưa cài trang) để tác vụ sao lưu được thay bằng bản mới.
 - Tệp `izz-immich.sh` cài đặt lấy từ bản phát hành. Tệp ở gốc kho mã giờ chỉ là mã nguồn.
 
-**Chưa có:** tự cập nhật (chưa có khoá ký), bật cảnh báo từ trang, lưu mốc so sánh cho phần kiểm tra dấu hiệu bất thường.
+**Chưa có:** tự cập nhật (chưa có khoá ký), bật cảnh báo từ trang.
 
 ### English
 
@@ -34,9 +37,12 @@
 - Fix buttons on the page, showing the changes first and measuring afterwards.
 - Installing Immich, updating it and setting up backup can be done from the page.
 - Backup 2.0: old copies of changed files are kept, cleanup stops on unusual changes, hash checks, a monthly restore test, a copy to an unplugged disk.
-- Phone alerts through ntfy or Telegram. Off by default, set up by command.
+- Phone alerts through ntfy or Telegram. Off by default, set up in the menu or by command.
+- New in the terminal menu: control page, alerts, check for unusual signs with a saved baseline, tool update, backup check, restore test, offline copy. The main screen shows damaged files, a failed restore test and unusual changes.
+- The first language follows the one of the user. In English, the tool and the connect blocks no longer mix in Vietnamese.
 - A check for unusual signs and waiting updates. Finding nothing does not mean the machine is clean.
 - Unused LVM space is reported.
+- A graphics driver or Tailscale that hangs no longer freezes the menu.
 - Experimental upgrade to Immich v4, off by default (`sudo IZZ_ENABLE_V4=1 izz-immich`).
 
 **Security**
@@ -48,7 +54,7 @@
 - Open the new menu once (`sudo izz-immich`, or `sudo bash izz-immich.sh` without the control page) so that the backup job is replaced.
 - Install with `izz-immich.sh` from the release. The file in the repository root is now source code only.
 
-**Not yet:** self-update (no signing key), turning alerts on from the page, saving a baseline for the unusual-signs check.
+**Not yet:** self-update (no signing key), turning alerts on from the page.
 
 ## v3.4.1
 

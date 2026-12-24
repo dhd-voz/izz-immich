@@ -6919,7 +6919,7 @@ menu_simple() {
             "3" "💾 $(t 'Sao lưu ngay' 'Back up now')" \
             "4" "🔍 $(t 'Kiểm tra tình trạng máy' 'Check machine health')" \
             "${care[@]}" \
-            "W" "🖥  $(t 'Trang điều khiển, cảnh báo, cập nhật công cụ' 'Control page, alerts, tool update')" \
+            "W" "🖥  $(t 'Trang điều khiển, cảnh báo, bảo mật, cập nhật' 'Control page, alerts, security, tool update')" \
             "L" "🌏 Đổi ngôn ngữ / Change language" \
             "9" "⚙️  $(t 'Chuyển sang chế độ nâng cao' 'Switch to advanced mode')" 3>&1 1>&2 2>&3) || { clear; exit 0; }
         case "$c" in

@@ -651,7 +651,7 @@ Nó đánh giá:
 - Docker daemon;
 - Immich service state;
 - free space trên các filesystem chứa dữ liệu Immich;
-- backup timer/status/age;
+- backup timer/status/age, và kết quả tác vụ sao lưu để lại trên đúng ổ đã đăng ký: tệp hỏng (`.izz-integrity`), khôi phục thử không đạt (`.izz-restoretest`), thay đổi bất thường (`.izz-suspect`);
 - Tailscale;
 - managed firewall state;
 - recovery marker của một Immich Update chưa hoàn tất/chưa verify.
@@ -697,9 +697,9 @@ Update có recovery model riêng: sau khi target được pin và có thể đã
 
 TUI dùng `whiptail` sau bước chọn ngôn ngữ/consent ban đầu.
 
-Hỗ trợ tiếng Việt và tiếng Anh. Menu chia thành:
+Hỗ trợ tiếng Việt và tiếng Anh. Đổi được ở cả hai chế độ. Câu hỏi đầu tiên gợi ý tiếng Việt khi locale của người dùng (khi có sudo thì là của phiên đứng sau) bắt đầu bằng `vi`, còn lại là tiếng Anh; khi chưa lưu lựa chọn, API và `web` theo cùng quy tắc. Các chương trình được hỏi trước mọi thao tác (`lspci`, `lsblk`, `nvidia-smi`, `tailscale`) đều có giới hạn thời gian; hỏi Tailscale Serve mà không có trả lời thì là "không rõ", không bao giờ là "còn trống". Menu chia thành:
 
-- Simple mode: công việc thường ngày;
+- Simple mode: công việc thường ngày, kiểm tra bản sao lưu, trang điều khiển, cảnh báo, kiểm tra an ninh, cập nhật công cụ;
 - Advanced mode: administration, backup/restore, controlled Immich Update, security, setup/repair, migration.
 
 Advanced mode cố ý tách các thao tác có blast radius lớn khỏi daily task.
@@ -765,7 +765,7 @@ Quy trình: lập kế hoạch, xác nhận, chạy. Không có việc khôi ph�
 
 ## 25. Cảnh báo ra điện thoại
 
-Mặc định tắt, chỉ cấu hình bằng lệnh, quyền root:
+Mặc định tắt, cấu hình bằng quyền root, trong menu terminal (Cảnh báo ra điện thoại) hoặc bằng lệnh:
 
 ```bash
 python3 -I /opt/izz-immich/web/collector.py --setup-ntfy [URL]
@@ -775,7 +775,7 @@ python3 -I /opt/izz-immich/web/collector.py --mute GIỜ          # 0..720, 0 đ
 python3 -I /opt/izz-immich/web/collector.py --alerts-off
 ```
 
-Collector gửi sau 3 lần đo liên tiếp, lỗi kéo dài nhắc tối đa mỗi 24 giờ một lần, hết lỗi thì báo đã ổn. Tin chỉ gồm câu cố định và mã; mức `info` không gửi. `web off` vẫn giữ cảnh báo, `web remove` thì dừng.
+Collector gửi sau 3 lần đo liên tiếp, lỗi kéo dài nhắc tối đa mỗi 24 giờ một lần, hết lỗi thì báo đã ổn. Lỗi không đo được thì không bao giờ báo là đã ổn; việc kiểm mã băm hay khôi phục thử quá hạn chỉ giữ lại tin về bản sao hỏng, không giữ tin của các lỗi sao lưu khác. Tin chỉ gồm câu cố định và mã; mức `info` không gửi. `web off` vẫn giữ cảnh báo, `web remove` thì dừng.
 
 ## 26. Kiểm tra an ninh
 
@@ -785,7 +785,7 @@ Chỉ đọc. Nó báo:
 - dấu hiệu: tài khoản UID 0 lạ, `ld.so.preload`, chương trình chạy từ `/tmp` hoặc từ tệp đã xoá, Docker API mở, container đặc quyền lạ, mount root hay `docker.sock`;
 - thay đổi so với mốc đã lưu (khoá SSH, service, timer, cron, cổng đang nghe).
 
-Tệp khoá và cron chỉ được đọc khi là tệp thường, tối đa 1 MB, có giới hạn thời gian. Phần này không bao giờ khẳng định máy sạch, vì root có thể giấu. Ở bản này chưa có lệnh lưu mốc, nên chưa phát hiện được thay đổi, kết quả được ghi là chưa đủ và `web install` yêu cầu xem lại.
+Tệp khoá và cron chỉ được đọc khi là tệp thường, tối đa 1 MB, có giới hạn thời gian. Phần này không bao giờ khẳng định máy sạch, vì root có thể giấu. Mốc được lưu từ menu terminal, chỉ sau khi đã hiện báo cáo và người dùng gõ xác nhận; khi có dấu hiệu đáng ngờ thì từ chối, trừ khi gõ một xác nhận riêng. Khi chưa có mốc, kết quả được ghi là chưa đủ và `web install` yêu cầu xem lại.
 
 ## 27. Nâng lên Immich v4 (thử nghiệm)
 
@@ -799,7 +799,7 @@ Công cụ chỉ nhận bản phát hành khi `izz-immich.sh.sig` qua được `
 
 ## 29. Dựng bản phát hành và client
 
-`build/build.sh` ghép script, `lib/*.sh` và tệp web thành `dist/izz-immich.sh`; `build/sign.sh` ký ngoại tuyến. Riêng tệp ở gốc kho mã không mang theo trang điều khiển.
+`build/build.sh` ghép script, `lib/*.sh` và tệp web thành `dist/izz-immich.sh`; `build/sign.sh` ký ngoại tuyến. Lúc dựng còn ghi ra `dist/client/`: các khối kết nối đã điền phiên bản, SHA-256 của đúng tệp vừa dựng và địa chỉ bản phát hành trên GitHub. Còn chỗ chưa điền, hoặc tệp `.ps1` mất dấu BOM, thì dừng. Riêng tệp ở gốc kho mã không mang theo trang điều khiển.
 
 `client/` có các khối lệnh cho PowerShell trên Windows và terminal trên macOS, Linux: nối qua đường hầm SSH (có kiểm vân tay máy chủ), chỉ cài tệp đúng SHA-256, chép ảnh vào `~/izz-inbox/` có đối chiếu mã băm, và tắt đăng nhập SSH bằng mật khẩu, tự quay lui sau 10 phút nếu không xác nhận.
 
@@ -844,8 +844,7 @@ Dấu phục hồi bao phủ trường hợp tiến trình bị kill hoặc mấ
 ### 30.10 Chưa có
 
 - Tự cập nhật: bản này chưa có khoá ký.
-- Chưa thiết lập hay xem cảnh báo được từ trang điều khiển hoặc menu terminal.
-- Chưa có lệnh lưu mốc so sánh cho kiểm tra an ninh.
+- Chưa thiết lập hay xem cảnh báo được từ trang điều khiển.
 - "Hoàn tác" chế độ chỉ Tailscale trả về bản chụp Compose trước đó, nên chỉnh sửa Compose sau này sẽ mất.
 - Một số phần của 4.0.0 mới được thử bằng bộ thử tự động, chưa trên máy thật.
 

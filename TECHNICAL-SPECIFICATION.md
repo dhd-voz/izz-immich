@@ -649,7 +649,7 @@ It evaluates, among other things:
 - Docker daemon availability;
 - Immich service state;
 - free space across filesystems that hold Immich data;
-- backup timer/status/age;
+- backup timer/status/age, and the results the backup job leaves on the registered disk: damaged files (`.izz-integrity`), a failed restore test (`.izz-restoretest`), unusual changes (`.izz-suspect`);
 - Tailscale availability;
 - managed firewall state;
 - an incomplete/unverified Immich Update recovery marker.
@@ -695,9 +695,9 @@ Update has a separate recovery model: once the target version is pinned and may 
 
 The TUI uses `whiptail` after the initial language/consent stage.
 
-Language selection is available in Vietnamese and English. Menus are structured into:
+Language selection is available in Vietnamese and English and can be changed in both modes. The first question suggests Vietnamese when the locale of the user (under sudo, of the session behind it) starts with `vi`, else English; without a saved choice the API and `web` follow the same rule. Programs asked before any action (`lspci`, `lsblk`, `nvidia-smi`, `tailscale`) have time limits; an unanswered Tailscale Serve query is "unknown", never "free". Menus are structured into:
 
-- Simple mode: routine use;
+- Simple mode: routine use, checks of the backup, control page, alerts, security check, tool update;
 - Advanced mode: administration, backup/restore, controlled Immich Update, security, setup/repair, migration.
 
 Advanced mode contains operations with larger blast radius and is intentionally separated from common daily tasks.
@@ -763,7 +763,7 @@ The flow is plan, confirm, run. There is no action for restore, delete, format, 
 
 ## 25. Phone alerts
 
-Off by default and configured only by command, as root:
+Off by default and configured as root, in the terminal menu (Phone alerts) or by command:
 
 ```bash
 python3 -I /opt/izz-immich/web/collector.py --setup-ntfy [URL]
@@ -773,7 +773,7 @@ python3 -I /opt/izz-immich/web/collector.py --mute HOURS        # 0..720, 0 unmu
 python3 -I /opt/izz-immich/web/collector.py --alerts-off
 ```
 
-The collector sends after 3 consecutive measurements, repeats a lasting problem at most once per 24 hours and reports recovery. Messages contain fixed sentences and codes only; `info` findings are not sent. `web off` leaves alerts running, `web remove` stops them.
+The collector sends after 3 consecutive measurements, repeats a lasting problem at most once per 24 hours and reports recovery. A problem that could not be measured is never reported as recovered; an overdue integrity check or restore test holds back only the news about damaged backups, not about other backup problems. Messages contain fixed sentences and codes only; `info` findings are not sent. `web off` leaves alerts running, `web remove` stops them.
 
 ## 26. Security check
 
@@ -783,7 +783,7 @@ Read-only. It reports:
 - signs: extra UID 0 accounts, `ld.so.preload`, programs running from `/tmp` or from deleted files, an exposed Docker API, unknown privileged containers, root or `docker.sock` mounts;
 - changes against a saved baseline (SSH keys, services, timers, cron, listening ports).
 
-Key and cron files are read only when ordinary and at most 1 MB, with time limits. The check never states that a machine is clean, because root can hide. In this version no command saves the baseline, so change detection is not available, the check is reported as incomplete and `web install` asks for a review.
+Key and cron files are read only when ordinary and at most 1 MB, with time limits. The check never states that a machine is clean, because root can hide. The baseline is saved from the terminal menu, only after the report was shown and a word was typed; with suspicious signs it is refused unless a separate confirmation is typed. Until one exists the check is reported as incomplete and `web install` asks for a review.
 
 ## 27. Immich v4 upgrade (experimental)
 
@@ -797,7 +797,7 @@ The tool accepts a release only when `izz-immich.sh.sig` verifies with `ssh-keyg
 
 ## 29. Build and clients
 
-`build/build.sh` joins the script, `lib/*.sh` and the web files into `dist/izz-immich.sh`; `build/sign.sh` signs it offline. The file in the repository root alone does not carry the control page.
+`build/build.sh` joins the script, `lib/*.sh` and the web files into `dist/izz-immich.sh`; `build/sign.sh` signs it offline. The build also writes `dist/client/`: the connect blocks with the version, the SHA-256 of that very file and its GitHub release address filled in. It stops when a field is left unfilled or a `.ps1` file has lost its byte order mark. The file in the repository root alone does not carry the control page.
 
 `client/` holds blocks for Windows PowerShell and macOS or Linux terminals: connect through an SSH tunnel (the server fingerprint is checked), install only a file with the expected SHA-256, copy photos to `~/izz-inbox/` with hash comparison, and turn SSH password login off with a 10-minute rollback.
 
@@ -842,8 +842,7 @@ The recovery marker covers a killed process or a power cut. Returning to the old
 ### 30.10 Not yet available
 
 - Self-update: no signing key in this version.
-- Alerts cannot be set up or viewed from the control page or the terminal menu.
-- No command saves the security baseline.
+- Alerts cannot be set up or viewed from the control page.
 - "Undo" of Tailscale-only mode restores the earlier Compose snapshot, so later Compose edits are lost.
 - Parts of 4.0.0 have been exercised by automated tests only, not on real hardware.
 
