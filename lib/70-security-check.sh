@@ -155,11 +155,30 @@ sec_reboot_issue() {
 sec_homes() {
     awk -F: '$6 ~ /^\// && $6 != "/" && $6 != "/nonexistent" {print $6}' "$SEC_ROOT/etc/passwd" 2>/dev/null | sort -u
 }
+# These files belong to other accounts, who may put anything there. A pipe never
+# ends and a sparse file has terabytes: both would stop the measurements for ever.
+SEC_FILE_MAX=1048576
+SEC_PART_SECS=25                  # for all key files, or all jobs, together
+# The text of a small ordinary file; 1 = not readable, 3 = not such a file.
+# The program that opens it runs under timeout: it may turn into a pipe meanwhile.
+sec_read() {
+    [ -f "$1" ] && [ "$(stat -Lc %s -- "$1" 2>/dev/null || echo 0)" -le "$SEC_FILE_MAX" ] || return 3
+    timeout -k 1 5 head -c "$((SEC_FILE_MAX + 1))" -- "$1" 2>/dev/null
+}
 sec_file_line() {   # sec_file_line <kind> <file>
-    local sum
-    if [ -L "$2" ]; then sum="-> $(readlink "$2")"
-    else sum=$(sha256sum < "$2" 2>/dev/null) || return 1; sum="${sum%% *}"; fi
-    printf '%s\t%s\t%s\n' "$1" "${2#"$SEC_ROOT"}" "$sum"
+    local sum name kind="$1" rc
+    # A name with a line break could write a line of its own.
+    name="${2#"$SEC_ROOT"}"; name="${name//[$'\t\r\n']/?}"
+    if [ -L "$2" ]; then sum="-> $(readlink -- "$2")"; sum="${sum//[$'\t\r\n']/?}"
+    else
+        sum=$(set -o pipefail; sec_read "$2" | sha256sum); rc=$?; sum="${sum%% *}"
+        case "$rc" in
+            0) ;;
+            3) kind=odd; sum=- ;;       # never part of a baseline, so it is always shown
+            *) return 1 ;;
+        esac
+    fi
+    printf '%s\t%s\t%s\n' "$kind" "$name" "$sum"
 }
 sec_collect_keys() {
     local h f rc=0
@@ -218,8 +237,8 @@ sec_baseline_save() {
     fi
     body=""
     for part in keys auto ports; do
-        part=$("sec_collect_$part") || { say_bad "$(t 'Không đọc đủ thông tin. KHÔNG lưu mốc.' 'Could not read everything. Baseline NOT saved.')"; return 1; }
-        body+="${part}"$'\n'
+        part=$(api_limit "$SEC_PART_SECS" "sec_collect_$part") || { say_bad "$(t 'Không đọc đủ thông tin. KHÔNG lưu mốc.' 'Could not read everything. Baseline NOT saved.')"; return 1; }
+        body+="$(grep -v $'^odd\t' <<< "$part")"$'\n'
     done
     tmp=$(mktemp "$f.XXXXXX") || return 1
     if ! { printf '# izz-immich security baseline %s\n%s' "$(date '+%F %T')" "$body" > "$tmp" \
@@ -246,7 +265,7 @@ sec_scan_now() {
     else sec_unk 'Không đọc được danh sách tài khoản' 'Could not read the account list' /etc/passwd; fi
 
     if [ -e "$SEC_ROOT/etc/ld.so.preload" ]; then
-        if line=$(cat "$SEC_ROOT/etc/ld.so.preload" 2>/dev/null); then
+        if line=$(sec_read "$SEC_ROOT/etc/ld.so.preload"); then
             line=$(grep -vE '^[[:space:]]*(#|$)' <<< "$line" | tr '\n' ' ')
             [ -n "$line" ] && sec_crit 'Thư viện bị chèn vào mọi chương trình (ld.so.preload)' 'Library injected into every program (ld.so.preload)' "$line"
         else sec_unk 'Không đọc được ld.so.preload' 'Could not read ld.so.preload' /etc/ld.so.preload; fi
@@ -300,13 +319,14 @@ sec_scan_baseline() {
         return
     fi
     for part in keys auto ports; do
-        if ! now=$("sec_collect_$part"); then
+        if ! now=$(api_limit "$SEC_PART_SECS" "sec_collect_$part"); then
             sec_unk 'Không so được với mốc' 'Could not compare with the baseline' "$part"; continue
         fi
         while IFS=$'\t' read -r kind name sum; do
             case "$kind" in
                 key)  sec_warn 'Khoá SSH (authorized_keys) mới hoặc đã đổi' 'New or changed SSH keys (authorized_keys)' "$name" ;;
                 auto) sec_warn 'Dịch vụ, hẹn giờ hoặc cron mới hoặc đã đổi' 'New or changed service, timer or cron job' "$name" ;;
+                odd)  sec_warn 'Không phải tệp thường hoặc lớn quá 1 MB, nên không đọc' 'Not an ordinary file, or larger than 1 MB, so it was not read' "$name" ;;
                 port) sec_warn 'Cổng nghe mới' 'New listening port' "$name" ;;
             esac
         done < <(grep -Fxv -f "$f" <<< "$now")

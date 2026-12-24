@@ -34,6 +34,7 @@ WEB_DROPIN="/etc/systemd/system/izz-immich-web.service.d/izz-immich.conf"
 WEB_TMPFILES="/etc/tmpfiles.d/izz-immich-web.conf"
 WEB_LOCK="/run/izz-immich-web.lock"
 WEB_PYTHON="/usr/bin/python3"
+WEB_GATE_SECS=150            # the whole check of the machine before installing
 WEB_WAIT_SEC=25              # how long a freshly started page may take to answer
 WEB_SERVICES=(izz-immich-collector izz-immich-helper izz-immich-web)   # start order
 
@@ -309,7 +310,10 @@ web_sec_gate() {
         say_bad "$(t 'Không rõ: bản này thiếu phần kiểm tra dấu hiệu bất thường. Từ chối cài trang điều khiển.' 'Unknown: this copy lacks the check for unusual signs. The control panel is not installed.')"; return 1
     fi
     say_info "$(t 'Đang kiểm tra dấu hiệu bất thường trên máy' 'Checking the machine for unusual signs')"
-    json=$(sec_signs_json 2>>"$LOG_FILE") || json=""
+    json=$(api_limit "$WEB_GATE_SECS" sec_signs_json 2>>"$LOG_FILE")
+    if [ $? = 124 ]; then
+        say_bad "$(t 'Không rõ: kiểm tra máy đã hết giờ mà chưa xong. Từ chối cài trang điều khiển.' 'Unknown: the machine check ran out of time. The control panel is not installed.')"; return 1
+    fi
     detail=$("$WEB_PYTHON" -I -c '
 import json, sys
 def text(x):
