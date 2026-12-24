@@ -545,6 +545,8 @@ web_take_down() {   # stop everything and remove the unit files of <release dir>
     rm -f -- "${WEB_ROOT:?}/current" "${WEB_TMPFILES:?}"
     if [ -L "$WEB_ROOT/web" ]; then rm -f -- "${WEB_ROOT:?}/web"; fi
     rm -f -- "${WEB_DROPIN:?}" "${WEB_UNIT_DIR:?}/$WEB_SOCKET.d/izz-immich.conf"
+    # Only when empty: a setting of the owner's own stays.
+    for f in "${WEB_DROPIN%/*}" "$WEB_UNIT_DIR/$WEB_SOCKET.d"; do [ ! -d "$f" ] || rmdir -- "$f" 2>>"$LOG_FILE" || log "$f is not empty, kept"; done
     systemctl daemon-reload || ok=false
     [ ! -e "$WEB_ROOT/current" ] && [ "$ok" = true ]
 }

@@ -5,7 +5,7 @@ const App = window.App, S = App.s, t = App.t, T = App.T, esc = App.esc, ic = App
 
 /* ---------- what went wrong, in words ---------- */
 /* An answer from the server carries .text. Without it nobody knows whether the request arrived. */
-const answered = e => !!(e && e.text) && !/NETWORK|OFFLINE|TIMEOUT|LOST/.test(e.code || '');
+const answered = e => !!(e && e.text) && !/^(NETWORK|OFFLINE|TIMEOUT|LOST|HELPER_TIMEOUT)$/.test(e.code || '');
 const refuse = r => { const x = r && r.error ? r : r && r.plan && r.plan.error ? r.plan : null; if (x) throw Object.assign(new Error(x.error), { code: x.error, text: x.message }); return r; };
 function explain(e, running) {
   if (!answered(e)) return running

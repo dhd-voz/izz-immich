@@ -99,6 +99,13 @@ class Live(base.Base):
         self.clock += base.srv.SESSION_IDLE + 5
         self.assertEqual(self.js("App.data.devices()")[0]["current"], True)
 
+    def test_refusal_that_names_a_disk_is_not_a_lost_connection(self):
+        self.pair_page()
+        answer = {"error": "BACKUP_DISK_OFFLINE", "message": {"vi": "Ổ chưa gắn.", "en": "Disk not mounted."}}
+        self.page.route("**/api/plan", lambda r: r.fulfill(status=400, json=answer))
+        self.js("App.start('backup.run', {})")
+        self.assertIn(self.js("App.T({vi: 'Ổ chưa gắn.', en: 'Disk not mounted.'})"), self.page.locator("#dlg").inner_text())
+
     def test_run_is_never_sent_twice(self):
         self.pair_page()
         self.js("App.data.plan('disk.clean', {})")

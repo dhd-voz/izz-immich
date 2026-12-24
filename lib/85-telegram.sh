@@ -38,7 +38,7 @@ USAGE
 
 # ---- Entry ---------------------------------------------------------------------
 tele_main() {
-    local verb="${1:-help}"
+    local verb="${1:-help}" rc
     case "$verb" in
         help|-h|--help) tele_usage; return 0 ;;
         setup|status|test|pair|people|unpair|summary|notify|off|on|remove) ;;
@@ -53,7 +53,11 @@ tele_main() {
         [ "$verb" = setup ] && web_has_tty && choose_language
     fi
     log "telegram $verb"          # no arguments: somebody may paste the token there
-    tele_do "$@"
+    # Its unit and its place in the start-up are our own work, not an unusual sign.
+    if declare -F sec_own_begin >/dev/null; then sec_own_begin; fi
+    tele_do "$@"; rc=$?
+    if declare -F sec_own_end >/dev/null; then sec_own_end || log "security baseline: our own changes could not be recorded"; fi
+    return "$rc"
 }
 tele_do() {   # also called by the menu
     local verb="$1"; shift

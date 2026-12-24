@@ -71,7 +71,9 @@ def press(page, action):
         page.wait_for_timeout(400)
     if a.issue:
         until(page, f"App.issue({json.dumps(a.issue)})", 120, a.issue + " on the page")
-        page.evaluate("c => { App.go('home'); App.actions.issue(c); }", a.issue)
+        page.evaluate("App.go('home')")
+        page.wait_for_timeout(600)      # the new address arrives later and closes what is open
+        page.evaluate("c => App.actions.issue(c)", a.issue)
     button = page.locator(f'[data-a="start:{action}"]:visible')
     if a.issue or a.view:
         # A part of the page may just be redrawing.
@@ -129,7 +131,7 @@ def do(page, action):
 
 
 with sync_playwright() as pw:
-    ctx = pw.chromium.launch_persistent_context(a.profile, viewport={"width": 1360, "height": 850})
+    ctx = pw.chromium.launch_persistent_context(a.profile, viewport={"width": 1360, "height": 850}, locale="vi-VN")
     page = ctx.pages[0] if ctx.pages else ctx.new_page()
     faults, token = [], {}
     page.on("pageerror", lambda e: faults.append(str(e)))

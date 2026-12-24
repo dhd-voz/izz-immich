@@ -10,6 +10,7 @@ has "a foreign unit made meanwhile still warns" "evil.service" "$o"; has "a name
 sec_unit izz-immich-backup.service "ExecStart=/tmp/evil"
 o=$(sec_run 'sec_own_begin; sec_own_end; sec_signs_json'); has "our unit changed by somebody else keeps its warning" "izz-immich-backup.service" "$o"
 [ "$(stat -c %a "$TT/state/security-baseline")" = 600 ] && ok "the baseline stays private" || bad "baseline rights"
+sec_fresh; sec_base; o=$(sec_run 'unset APP_DIR; sec_own_begin; echo x > "$SEC_ROOT/etc/systemd/system/izz-immich-telegram.service"; sec_own_end; echo "rc=$?"; sec_signs_json'); has "own units without a known app folder (izz-immich web)" "rc=0" "$o"; hasnt "and no complaint" "unbound" "$o"; hasnt "the unit of the Telegram bot is ours" "SIGNS_OF_INTRUSION" "$o"
 sec_fresh; o=$(sec_run 'sec_own_begin; sec_own_end; echo "rc=$?"'); has "no baseline: nothing to do" "rc=0" "$o"; [ -e "$TT/state/security-baseline" ] && bad "a baseline appeared by itself" || ok "a baseline is never made without the owner"
 sec_fresh; sec_base; sec_unit snap-firefox-9999.mount
 echo 'udp UNCONN 0 0 0.0.0.0:5353 0.0.0.0:* users:(("firefox",pid=9,fd=1))' >> "$TT/ss.txt"; echo 'udp UNCONN 0 0 0.0.0.0:41641 0.0.0.0:* users:(("tailscaled",pid=9,fd=1))' >> "$TT/ss.txt"

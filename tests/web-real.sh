@@ -70,6 +70,8 @@ UNKNOWNS='[i["code"] for i in d["issues"] if i["code"].endswith("_UNKNOWN")]'
 B=http://127.0.0.1:2283/api; J='Content-Type: application/json'
 ping_wait() { local i; for i in $(seq 90); do curl -sf "$B/server/ping" 2>/dev/null | grep -q pong && return 0; sleep 2; done; return 1; }
 pull_retry() { local i; for i in $(seq 8); do docker pull -q "$1" && return 0; sleep $((i*15)); done; return 1; }
+# After a failed section by hand, or every later section would fail as well.
+rescue() { [ "$FAIL" -eq "$FS" ] && return; systemctl start docker; mountpoint -q /mnt/immich-backup || mount "$LOOP" /mnt/immich-backup; (cd /opt/immich-app && docker compose up -d --pull never) >/dev/null 2>&1; }
 pid_of() { systemctl show -p MainPID --value "$1"; }
 listeners() { ss -Htlnp "sport = :$PORT" | awk '{print $4}' | sort -u | paste -sd' '; }
 
@@ -96,7 +98,7 @@ drive "" "" "API_KEY='$KEY'; cli_upload_unlocked '$W/pics' 2283 '$W/up.txt'" >/d
 gate "account and photos"; end
 
 sec "backup on a second disk"
-truncate -s 60G "$W/bk.img"; mkfs.ext4 -q "$W/bk.img"; mkdir -p /mnt/immich-backup; mount -o loop "$W/bk.img" /mnt/immich-backup
+truncate -s 60G "$W/bk.img"; mkfs.ext4 -q "$W/bk.img"; mkdir -p /mnt/immich-backup; LOOP=$(losetup -f --show "$W/bk.img"); udevadm settle; mount "$LOOP" /mnt/immich-backup   # not "-o loop": the disk must stay when it is unmounted
 U=$(findmnt -no UUID /mnt/immich-backup)
 drive "" "" "state_set BACKUP_UUID $U; write_backup_script /opt/immich-app $U && backup_install_units && systemctl daemon-reload && systemctl enable --now izz-immich-backup.timer; backup_run_now; echo RC=\$?" > "$W/bk.log"
 grep -q 'RC=0' "$W/bk.log" && ok "first backup" || bad "first backup" "$(tail -20 "$W/bk.log")"
@@ -175,34 +177,36 @@ end
 sec "Immich stopped, then the button"
 (cd /opt/immich-app && docker compose stop) >/dev/null 2>&1; no "Immich is really stopped" curl -sf "$B/server/ping"
 wait_status 150 "the page says that Immich is stopped" "$(has_issue IMMICH_DOWN) and d['overall']=='bad' and d['immich']['running']==0"
-act "start Immich" succeeded immich.start --issue IMMICH_DOWN; yes "Immich answers" ping_wait; is "same version" "$(ver)" "$OLD"; is "same photos" "$(count)" 12
+act "start Immich" succeeded immich.start --issue IMMICH_DOWN; rescue; yes "Immich answers" ping_wait; is "same version" "$(ver)" "$OLD"; is "same photos" "$(count)" 12
 wait_status 150 "the problem is gone from the page" "not $(has_issue IMMICH_DOWN) and d['overall'] in ('ok','warn')"; end
 
 sec "Docker stopped, then the button"
 systemctl stop docker.socket docker; no "Docker is really stopped" docker info
 wait_status 150 "the page names Docker as the cause" "$(has_issue DOCKER_DOWN) and all('DOCKER_DOWN' in i['blocked_by'] for i in d['issues'] if i['code']=='IMMICH_DOWN')"
-act "start Docker" succeeded docker.start --issue DOCKER_DOWN; yes "Docker answers" docker info; yes "Immich is back" ping_wait; is "same photos after Docker" "$(count)" 12
+act "start Docker" succeeded docker.start --issue DOCKER_DOWN; rescue; yes "Docker answers" docker info; yes "Immich is back" ping_wait; is "same photos after Docker" "$(count)" 12
 wait_status 200 "nothing is broken or unknown afterwards" "not $(has_issue DOCKER_DOWN) and not $(has_issue IMMICH_DOWN) and $UNKNOWNS == []"; end
 
 sec "backup disk disappears"
 umount /mnt/immich-backup; wait_status 150 "the page misses the backup disk" "$(has_issue BACKUP_DISK_OFFLINE)"
-page do backup.run; [ -n "$(get 'd["refused"]')" ] && ok "a backup without its disk is refused" || bad "a backup without its disk" "$(show)"
+page do backup.run; grep -q 'Ổ sao lưu' <<< "$(get 'd["refused"]')" && ok "a backup without its disk is refused, with the reason" || bad "a backup without its disk" "$(show)"
 is "nothing was written to the empty folder" "$(ls -A /mnt/immich-backup | wc -l)" 0
-act "mount the backup disk" succeeded backup.mount --issue BACKUP_DISK_OFFLINE; is "the right disk is back" "$(findmnt -no UUID /mnt/immich-backup)" "$U"
+act "mount the backup disk" succeeded backup.mount --issue BACKUP_DISK_OFFLINE; rescue; is "the right disk is back" "$(findmnt -no UUID /mnt/immich-backup)" "$U"
 end
 
 sec "services restart in the middle of a job"
-page do backup.verify --no-wait; ID=$(get 'd["id"]'); [[ "$ID" =~ ^[0-9a-f]{16}$ ]] && ok "job started" || bad "no job" "$(show)"
+page do backup.restoretest --no-wait; ID=$(get 'd["id"]'); [[ "$ID" =~ ^[0-9a-f]{16}$ ]] && ok "job started" || bad "no job" "$(show)"
 systemctl restart izz-immich-helper izz-immich-collector izz-immich-web; is "the services restarted" "$?" 0
+is "in the middle of the job" "$(systemctl is-active "izz-immich-job@$ID")" active
 page watch --seconds 300; is "the page finds the job again" "$(get 'd["id"]')" "$ID"; is "and its verified end" "$(get 'd["state"]')" succeeded
 
-page do backup.run --no-wait; ID=$(get 'd["id"]')
+page do backup.restoretest --no-wait; ID=$(get 'd["id"]')
 page do immich.start; R=$(get 'd["refused"]'); [ -n "$R" ] && ok "a second job is refused" || { bad "two jobs at once?" "$(show)"; }
 no "web install waits for the job" web install
-kill -9 "$(pid_of "izz-immich-job@$ID")"; sleep 4
+P=$(pid_of "izz-immich-job@$ID"); [[ "$P" =~ ^[0-9]+$ ]] && [ "$P" -gt 1 ] && kill -9 "$P" || bad "the job had already ended"; sleep 4
 is "a killed job is not running and not a success" "$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["state"])' "$JOBS/$ID/job.json")" interrupted
 is "nothing of it is left" "$(systemctl is-active "izz-immich-job@$ID")" inactive
 page watch --seconds 60; is "the page shows the interruption" "$(get 'd["state"]')" interrupted
+act "the next restore test cleans up and works" succeeded backup.restoretest --view backup; is "no throw-away database is left" "$(docker ps -a --format '{{.Names}}' | grep -c restoretest)" 0
 act "the next backup works" succeeded backup.run --view backup; end
 
 sec "the port stays ours while the page is killed"
@@ -250,7 +254,7 @@ page do backup.run --seconds 120; show 30; R=$(get 'd.get("refused") or d.get("s
 systemctl stop izz-immich-helper; umount "$JOBS"; systemctl start izz-immich-helper; sleep 1; act "with room again" succeeded backup.run --view backup; end
 
 sec "web off, on, pin-reset, second device"
-web off; is "web off" "$?" 0; is "the port is free" "$(listeners)" ""; no "web status says it is off" web status
+web off; is "web off" "$?" 0; yes "the port is free" [ -z "$(listeners)" ]; no "web status says it is off" web status
 is "measurements go on" "$(systemctl is-active izz-immich-collector)" active; yes "Immich is untouched" ping_wait
 web on; is "web on" "$?" 0; is "loopback again" "$(listeners)" "127.0.0.1:$PORT"; page session; is "still paired" "$(get 'd["session"]["paired"]')" yes
 NEWPIN=905163; ANSWERS="${ANSWERS//$PIN/$NEWPIN}"; web pin-reset; is "web pin-reset" "$?" 0
@@ -266,9 +270,57 @@ wait_status 420 "a new SSH key is reported" "$(has_issue SIGNS_OF_INTRUSION)"
 web review; is "web review" "$?" 0; wait_status 420 "accepted by the owner: no longer reported" "not $(has_issue SIGNS_OF_INTRUSION) and $UNKNOWNS == []"
 end
 
+sec "Telegram bot with a token that Telegram does not know"
+FAKE="123456789:$(printf 'A%.0s' $(seq 35))"; SAVED_ANSWERS=$ANSWERS
+ANSWERS="${ANSWERS/#[/[[\"Dán token.*: \$\", \"$FAKE\"], }"
+tele() { python3 "$HERE/ptyexpect.py" 300 "$ANSWERS" bash "$TOOL" telegram "$@" 2>&1 | tr -d '\r' | tee "$W/tele.out"; return "${PIPESTATUS[0]}"; }
+no "status without a bot" tele status
+no "setup refuses the token" tele setup; is "after asking the real Telegram, three times" "$(grep -c 'Telegram không nhận token này' "$W/tele.out")" 3
+no "no token was saved" test -e /var/lib/izz-immich/telegram-token
+is "the user of the bot has one group" "$(id -nG izz-tele)" izz-tele
+# The same token as if BotFather had revoked it later. What the sandbox of the unit allows is asked from inside it.
+(umask 077; echo "$FAKE" > /var/lib/izz-immich/telegram-token)
+cat > /usr/local/lib/izz-probe.py <<'X'
+import os, socket
+def say(k, f):
+    try: print("probe", k, f() or "yes", flush=True)
+    except OSError as e: print("probe", k, "no", type(e).__name__, flush=True)
+def unix(p):
+    s = socket.socket(socket.AF_UNIX); s.connect(p)
+def tcp(p):
+    s = socket.create_connection(("127.0.0.1", p), 5)
+say("uid", lambda: str(os.getuid())); say("helper", lambda: unix("/run/izz-immich/helper.sock")); say("docker", lambda: unix("/run/docker.sock"))
+say("immich", lambda: tcp(2283)); say("page", lambda: tcp(8686)); say("token", lambda: open("/var/lib/izz-immich/telegram-token").read() and None)
+say("pin", lambda: open("/var/lib/izz-immich/pin").read() and None); say("dns", lambda: socket.getaddrinfo("api.telegram.org", 443) and None)
+say("telegram", lambda: socket.create_connection(("api.telegram.org", 443), 10) and None); say("status", lambda: open("/run/izz-immich/status.json").read() and None)
+X
+D=/etc/systemd/system/izz-immich-telegram.service.d; mkdir "$D"; printf '[Service]\nExecStartPre=/usr/bin/python3 -I /usr/local/lib/izz-probe.py\n' > "$D/probe.conf"; systemctl daemon-reload
+no "telegram on does not call this a success" tele on; grep -q 'Telegram không nhận token' "$W/tele.out" && ok "and gives the reason" || bad "another reason"
+journalctl -u izz-immich-telegram --no-pager -o cat | grep '^probe' | sort -u | tee "$W/probe"
+is "bot: runs as izz-tele" "$(awk '$2=="uid"{print $3}' "$W/probe" | sort -u)" "$(id -u izz-tele)"
+for k in helper docker immich page token pin; do is "bot: cannot reach $k" "$(awk -v k=$k '$2==k{print $3}' "$W/probe" | sort -u)" no; done
+for k in dns telegram status; do is "bot: can reach $k" "$(awk -v k=$k '$2==k{print $3}' "$W/probe" | sort -u)" yes; done
+rm -r "$D" /usr/local/lib/izz-probe.py; systemctl daemon-reload; systemctl restart izz-immich-telegram; sleep 5
+P=$(pid_of izz-immich-telegram); TU=$(id -u izz-tele); is "the bot itself: user and capabilities" "$(awk '/^Uid:/{print $2,$3,$4,$5} /^CapEff/{print $2}' "/proc/$P/status" | paste -sd' ')" "$TU $TU $TU $TU 0000000000000000"
+journalctl -u izz-immich-telegram --no-pager -o cat | grep -qF "${FAKE#*:}" && bad "the token is in the journal" || ok "the token is not in the journal"
+grep -qF "${FAKE#*:}" /var/log/izz-immich.log && bad "the token is in the log" || ok "the token is not in the log"
+no "telegram status: not fine" tele status; grep -q 'không nhận token' "$W/tele.out" && ok "and says why" || bad "telegram status"
+wait_status 200 "the page reports it" "$(has_issue TELEGRAM_FAILED) and d['telegram']['state']=='revoked'"
+is "the page shows no token" "$(grep -c "${FAKE#*:}" "$W/page.json")" 0
+yes "telegram off" tele off; is "off means off" "$(systemctl is-active izz-immich-telegram) $(systemctl is-enabled izz-immich-telegram)" "inactive disabled"
+wait_status 200 "switched off is no problem" "not $(has_issue TELEGRAM_FAILED) and d['telegram']=={'enabled': False, 'state': 'off', 'recipients': None, 'last_sent_at': None}"
+yes "telegram remove" tele remove; no "the token is gone" test -e /var/lib/izz-immich/telegram-token; no "the folder of the bot is gone" test -e /var/lib/izz-immich-telegram
+no "status after the removal" tele status
+# Again, so that "web remove" meets a bot that is switched on.
+tele setup >/dev/null; (umask 077; echo "$FAKE" > /var/lib/izz-immich/telegram-token); tele on >/dev/null; is "a bot is running before web remove" "$(systemctl is-active izz-immich-telegram)" active
+ANSWERS=$SAVED_ANSWERS
+wait_status 420 "the bot is no sign of intrusion" "not $(has_issue SIGNS_OF_INTRUSION) and $UNKNOWNS == []"
+end
+
 sec "web remove"
-web remove; is "web remove" "$?" 0; is "no unit is left" "$(ls /etc/systemd/system | grep -E 'izz-immich-(web|helper|collector|job|plan)' | wc -l)" 0
-is "nothing listens" "$(listeners)" ""; is "no process of izz-web" "$(pgrep -u izz-web | wc -l)" 0; no "no page folder in use" test -e /opt/izz-immich/current
+web remove; is "web remove" "$?" 0; is "no unit is left" "$(ls /etc/systemd/system | grep -E 'izz-immich-(web|helper|collector|job|plan|telegram)' | wc -l)" 0
+yes "nothing listens" [ -z "$(listeners)" ]; is "no process of izz-web" "$(pgrep -u izz-web | wc -l)" 0; is "no process of the bot" "$(pgrep -u izz-tele | wc -l)" 0; no "no token is left" test -e /var/lib/izz-immich/telegram-token
+no "no page folder in use" test -e /opt/izz-immich/current
 yes "Immich still answers" ping_wait; is "photos after everything" "$(count)" 12; is "the backup schedule stays" "$(systemctl is-enabled izz-immich-backup.timer)" enabled
 yes "the history is kept" test -s /var/lib/izz-immich-history/history.db; no "status: not installed" web status
 end
