@@ -81,19 +81,22 @@ if [ ! -f "$KNOWN" ] || ! ssh-keygen -F "$entry" -f "$KNOWN" >/dev/null 2>&1; th
   [ -s "$probe" ] || die "Không kết nối được tới $h cổng $SSH_PORT. Kiểm tra IP, dây mạng, và OpenSSH trên máy chủ. / Cannot reach the server."
   fp=$(ssh-keygen -lf "$probe" | awk '{print $2; exit}')
   echo
-  echo "Trên MÀN HÌNH MÁY CHỦ, gõ lệnh này / On the server screen, run:"
+  echo "Kiểm tra xem đây có đúng là máy của bạn không. Trên MÀN HÌNH MÁY CHỦ, gõ lệnh này:"
+  echo "Make sure that this is really your server. On the SCREEN OF THE SERVER, run:"
   echo "    ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub"
+  echo "Dán hoặc gõ TOÀN BỘ chuỗi bắt đầu bằng SHA256: vào đây. Dán cả dòng cũng được. Phân biệt chữ hoa, chữ thường."
+  echo "Paste or type the WHOLE text that starts with SHA256: here. The whole line is fine too. Upper and lower case matter."
   ok=no
   for try in 1 2 3; do
-    printf 'Nhập 6 ký tự CUỐI của chuỗi SHA256 trên máy chủ / type its LAST 6 characters: '
+    printf 'Vân tay / fingerprint: '
     read -r ans || break
-    if [ "$ans" = "$fp" ]; then ok=yes; break; fi
-    case $ans in ??????*) case $fp in *"$ans") ok=yes; break ;; esac ;; esac
+    # A few characters are not enough: a key with the same ending is made in hours.
+    case " $(printf '%s' "$ans" | tr '\r\t' '  ') " in *" $fp "*|*" ${fp#SHA256:} "*) ok=yes; break ;; esac
     echo "Chưa khớp / does not match."
   done
   if [ "$ok" != yes ]; then
     rm -f "$probe"
-    die "Dấu vân tay KHÔNG khớp (máy này nhận được: $fp). Có thể bạn đang nối nhầm máy. Chưa làm gì cả. / Fingerprint mismatch."
+    die "Dấu vân tay KHÔNG khớp. Có thể bạn đang nối nhầm máy, hoặc có máy khác đứng giữa. Chưa làm gì cả. / Fingerprint mismatch. This may be another machine, or one in between. Nothing was done."
   fi
   cat "$probe" >> "$KNOWN" && rm -f "$probe" || die "Không lưu được dấu vân tay"
 fi

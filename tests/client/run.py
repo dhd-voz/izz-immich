@@ -84,8 +84,10 @@ def setup():
           '#!/bin/sh\nif [ "$1" = install ]; then shift 7; exec install -m 755 "$@"; fi\nexec "$@"\n', 0o755)
     write(os.path.join(fake, "systemctl"), f'#!/bin/sh\necho "$*" >> "{posix(ST)}/systemctl.log"\n', 0o755)
     write(os.path.join(fake, "sshd"),
-          f'#!/bin/sh\n[ "$1" = -T ] || exit 0\nif [ -f "{posix(ST)}/root/etc/ssh/sshd_config.d/10-izz-immich.conf" ]; '
+          f'#!/bin/sh\n[ "$1" = -T ] || exit 0\ncase "$3" in user=tam,*) if [ -f "{posix(ST)}/match" ]; then echo "passwordauthentication yes"; exit 0; fi ;; esac\nif [ -f "{posix(ST)}/root/etc/ssh/sshd_config.d/10-izz-immich.conf" ]; '
           'then v=no; else v=yes; fi\necho "passwordauthentication $v"\necho "kbdinteractiveauthentication $v"\n', 0o755)
+    write(os.path.join(fake, "getent"), '#!/bin/sh\necho "root:x:0:0::/root:/bin/bash"\necho "tam:x:1001:1001::/home/tam:/bin/bash"\necho "svc:x:99:99::/:/usr/sbin/nologin"\n', 0o755)
+    write(os.path.join(ST, "root", "etc", "ssh", "sshd_config"), "Include /etc/ssh/sshd_config.d/*.conf\n")
     if not WIN and not shutil.which("sha256sum"):
         write(os.path.join(fake, "sha256sum"), '#!/bin/sh\nexec shasum -a 256 "$@"\n', 0o755)
     if WIN:
@@ -223,11 +225,11 @@ try:
     rc, text = run(unbuilt, ["127.0.0.1", "immich"], "unbuilt")
     check("an unbuilt block refuses", rc != 0 and "Unbuilt script" in flat(text), text)
 
-    rc, text = run(build("connect", sha), ["127.0.0.1", "immich", "AAAAAA", "BBBBBB", "CCCCCC"], "fingerprint")
+    rc, text = run(build("connect", sha), ["127.0.0.1", "immich", fp[-6:], fp[:-1], fp.swapcase()], "fingerprint")
     check("wrong fingerprint stops", rc != 0 and "Fingerprint mismatch" in flat(text), text)
     check("wrong fingerprint: nothing saved or sent", not os.path.exists(known) and not os.path.exists(authorized), text)
 
-    rc, text = run(build("connect", "0" * 64), ["127.0.0.1", "immich", fp[-6:]], "badhash")
+    rc, text = run(build("connect", "0" * 64), ["127.0.0.1", "immich", "256 " + fp + " root@box (ED25519)"], "badhash")
     check("wrong SHA-256 stops", rc != 0 and "Checksum mismatch" in flat(text), text)
     check("wrong SHA-256: nothing installed", not os.path.exists(binary), text)
     check("the password step copied the key", read(authorized).count("ssh-ed25519 ") == 1, read(authorized))
@@ -254,7 +256,7 @@ try:
     log = os.path.join(T, "again.log")
     proc = client(good, ["", ""], log)
     check("second run connects", wait_for(log, "connected: " + PAGE), read(log))
-    check("second run: no fingerprint, no install", "LAST 6" not in read(log) and "WEB-INSTALL" not in read(log), read(log))
+    check("second run: no fingerprint, no install", "fingerprint" not in read(log) and "WEB-INSTALL" not in read(log), read(log))
     check("key was not added twice", read(authorized).count("ssh-ed25519 ") == 1, read(authorized))
     kill(proc)
     check("the user's ~/.ssh/config is untouched", read(user_config) == before)
@@ -271,6 +273,15 @@ try:
           f"rc={rc} copied={copied} CLIENT: {why[:700]} SERVER: {sftp[-900:]} END: {text[-300:]}")
 
     drop = os.path.join(ST, "root", "etc", "ssh", "sshd_config.d", "10-izz-immich.conf")
+    extra = os.path.join(ST, "root", "etc", "ssh", "sshd_config.d", "50-x.conf")
+    write(os.path.join(ST, "match"), "")
+    write(extra, "Match User tam\n  PasswordAuthentication yes\n")
+    rc, text = run(build("disable-password", sha), [], "match")
+    check("a Match block that allows passwords is not called off", rc != 0 and "NOT fully off" in flat(text)
+          and "50-x.conf:2" in flat(text) and "OK: đã tắt" not in text, text)
+    rc, text = run(build("disable-password", sha), [], "match-again")
+    check("nor on the second run", rc != 0 and "NOT fully off" in flat(text) and "Already off" not in flat(text), text)
+    os.remove(os.path.join(ST, "match")), os.remove(extra), os.remove(drop)
     rc, text = run(build("disable-password", sha), [], "lock")
     check("disable-password applies and confirms", rc == 0 and os.path.exists(drop)
           and not os.path.exists(os.path.join(ST, "root", "etc", "systemd", "system", "izz-ssh-rollback.timer")), text)

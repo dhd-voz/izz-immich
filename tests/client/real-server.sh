@@ -37,7 +37,7 @@ sed -e "s|@@VERSION@@|4.0.0|g" -e "s|@@SHA256@@|$(sha256sum "$T/release" | cut -
     -e "s|@@URL@@|file://$T/release|g" "$HERE/../../client/connect.sh" > "$T/connect.sh"
 chmod 644 "$T/connect.sh"
 export_env="IZZ_LOCAL_PANEL=18686 IZZ_LOCAL_PHOTO=12283 IZZ_BROWSER=true"
-printf '127.0.0.1\n%s\n%s\n' "$U" "${FP: -6}" > "$T/answers"
+printf '127.0.0.1\n%s\n%s\n' "$U" "$FP" > "$T/answers"
 # shellcheck disable=SC2086
 as env $export_env timeout 40 bash "$T/connect.sh" < "$T/answers" > "$T/connect.log" 2>&1
 cat "$T/connect.log" | tee -a "$LOG"
@@ -48,6 +48,13 @@ as timeout 60 bash "$HERE/../../client/disable-password.sh" > "$T/lock.log" 2>&1
 cat "$T/lock.log" | tee -a "$LOG"
 [ "$rc" = 0 ] && [ "$(pw)" = no ] && ok "disable-password: applied and confirmed" || bad "disable-password rc=$rc pw=$(pw)"
 [ ! -e /etc/systemd/system/izz-ssh-rollback.timer ] && ! systemctl is-active --quiet izz-ssh-rollback.timer && ok "rollback removed after confirm" || bad "rollback still armed"
+
+printf 'PasswordAuthentication yes\nMatch User %s\n  PasswordAuthentication yes\n' "$U" > /etc/ssh/sshd_config.d/50-cloud-init.conf
+rm -f /etc/ssh/sshd_config.d/10-izz-immich.conf; systemctl restart ssh
+as timeout 60 bash "$HERE/../../client/disable-password.sh" > "$T/match.log" 2>&1; rc=$?
+cat "$T/match.log" | tee -a "$LOG"
+[ "$rc" != 0 ] && grep -q 'NOT fully off' "$T/match.log" && grep -q '50-cloud-init.conf:3' "$T/match.log" && ok "a Match block that allows passwords is reported" || bad "Match block not noticed rc=$rc"
+echo 'PasswordAuthentication yes' > /etc/ssh/sshd_config.d/50-cloud-init.conf
 
 sed -n "/<<'IZZ_REMOTE'\$/,/^IZZ_REMOTE\$/p" "$HERE/../../client/disable-password.sh" | sed '1d;$d' > "$T/remote.sh"
 reset() { rm -f /etc/ssh/sshd_config.d/10-izz-immich.conf; systemctl restart ssh; }
