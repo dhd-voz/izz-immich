@@ -8,7 +8,7 @@ if [ -z "${IZZ_LANG:-}" ] && [ "$(uname -s)" = Darwin ]; then LNG=$(defaults rea
 case $LNG in vi*) LNG=vi ;; *) LNG=en ;; esac
 t() { if [ "$LNG" = vi ]; then printf '%s' "$1"; else printf '%s' "$2"; fi; }
 VER='4.0.1'
-SHA='15d87448185bd7a7d045dc42735a36806f8be38c729bcaf3452513dca5a6bddf'
+SHA='ece400ecbc1b9572f7d481fcb9b80e8dc073967f6c3af6bfaf813416d4f26b52'
 URL='https://raw.githubusercontent.com/dhd-voz/izz-immich/main/release/v4.0.1/izz-immich.sh'
 # The IZZ_* variables are for unusual setups and for the automated tests.
 SSH_PORT=${IZZ_SSH_PORT:-22}
