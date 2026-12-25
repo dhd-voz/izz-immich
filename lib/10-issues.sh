@@ -1038,11 +1038,11 @@ def ill(part_, prefix, rows):
         vi, en = f"Ổ sao lưu {name}" if back else f"Ổ {name}", f"Backup disk {name}" if back else f"Disk {name}"
         fix = guide("Chuẩn bị một ổ mới, rồi mở công cụ và chọn Sao lưu để đăng ký ổ đó.", "Get a new disk, then open the tool and choose Backup to register it.") if back \
             else guide("Sao lưu ngay, rồi mới thay ổ. Muốn xem số đo đầy đủ, chạy lệnh dưới đây.", "Back up now, then replace the disk. The command below shows all its values.", f"sudo smartctl -a /dev/{them[0][0]['name']}")
-        title, todo = (T(vi + " sắp hỏng", en + " is failing"), T("Nên thay ổ này càng sớm càng tốt.", "Replace this disk as soon as you can.")) if word == "bad" \
-            else (T(vi + " có dấu hiệu xuống cấp", en + " shows wear"), T("Ổ vẫn chạy, nhưng nên theo dõi và chuẩn bị ổ thay.", "It still works. Keep an eye on it and have a replacement ready."))
+        title, todo = (T(f"{vi} sắp hỏng", f"{en} is failing"), T("Nên thay ổ này càng sớm càng tốt.", "Replace this disk as soon as you can.")) if word == "bad" \
+            else (T(f"{vi} có dấu hiệu xuống cấp", f"{en} shows wear"), T("Ổ vẫn chạy, nhưng nên theo dõi và chuẩn bị ổ thay.", "It still works. Keep an eye on it and have a replacement ready."))
         why = T("Nếu ổ này hỏng, bạn mất bản sao thứ hai của ảnh.", "If it fails, the second copy of your photos is gone.") if back else T("Nếu ổ này hỏng, dữ liệu trên nó sẽ mất.", "If it fails, what is on it is lost.")
         if hot:
-            title, todo = T(vi + " quá nóng", en + " is too hot"), T("Ổ vẫn chạy.", "It still works.")
+            title, todo = T(f"{vi} quá nóng", f"{en} is too hot"), T("Ổ vẫn chạy.", "It still works.")
             why, fix = T("Nóng lâu ngày làm ổ chậm và mau hỏng.", "Heat slows a disk down and shortens its life."), guide("Kiểm tra quạt và bụi trong máy, và để máy ở chỗ thoáng.", "Check the fans and the dust in the machine, and give it some air.", "")
         issue(f"{prefix}_{code}", sev, part_, title, todo, why, [ev(called(r), called(r), "; ".join(V(f["vi"], f["en"]) for f in found)) for r, found in them], guide_=fix)
     if not has(f"{prefix}_FAILING") and any(r["name"] in silent for r in rows):
