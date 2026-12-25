@@ -52,6 +52,8 @@ Note: `izz-immich.sh` in the root of the repository is source code and cannot in
 
 The page listens on the server itself only (`127.0.0.1:8686`), never on the network. From another computer you go through SSH.
 
+Why `http://<server-IP>:8686` does not work: a browser gives this device its key only on `https` or `localhost`, and over plain `http` your PIN would cross the network unprotected. So there are two ways in: an SSH tunnel, or Tailscale (both below). If the server has several IP addresses, use the one you already `ssh` to.
+
 **Easiest:** paste the connection block (PowerShell on Windows, Terminal on macOS). It makes a separate SSH key, installs the tool on the server if needed, keeps the connection and opens the page. See [client/README.md](client/README.md).
 
 **By hand:** run this on your computer, leave the window open, then open `http://127.0.0.1:8686`:

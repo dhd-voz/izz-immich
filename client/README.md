@@ -15,6 +15,8 @@ After installation the Ubuntu server needs no screen. You paste one block on you
    The first prints the IP address, the second the `SHA256:...` fingerprint.
 3. Give the server a fixed address in your router (DHCP reservation).
 
+If `hostname -I` prints several addresses, use the one you already `ssh` to. Typing `http://<server-IP>:8686` in a browser does not work: a browser gives this device its key only on `https` or `localhost`, and over plain `http` your PIN would cross the network unprotected. The two ways in are the SSH tunnel below and [Tailscale](../README.md).
+
 ## Connect
 
 Copy the block from the **release page**, where the version and SHA-256 are filled in. The files here are unfilled templates and refuse to run. `build/build.sh` writes the filled ones to `dist/client/`.

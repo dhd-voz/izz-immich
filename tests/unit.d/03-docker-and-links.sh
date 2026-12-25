@@ -112,10 +112,10 @@ echo "== links work for someone who is not sitting at the server"
 NET='qrencode(){ echo "QR:${!#}"; }; ip(){ case "$*" in *"route show default"*) echo "default via 192.168.1.1 dev enp3s0 proto dhcp src 192.168.1.20 metric 100";; *"addr show"*) printf "2: enp3s0    inet 192.168.1.20/24 brd x scope global enp3s0\n3: docker0    inet 172.17.0.1/16 scope global docker0\n";; esac; }
 ss(){ [ -n "${LISTEN:-}" ] && printf "LISTEN 0 4096 %s 0.0.0.0:*\n" $LISTEN; return 0; }
 tailscale(){ [ "$*" = "serve status" ] && printf "%b\n" "${SERVE:-No serve config}"; return 0; }
-TS_OK="${TSOK:-false}"; TS_HOST="${TSH:-}"; dies_with_ssh(){ [ "${SSHD:-yes}" = yes ]; }; '
+PROC_DIR="$TT/noproc"; TS_OK="${TSOK:-false}"; TS_HOST="${TSH:-}"; dies_with_ssh(){ [ "${SSHD:-yes}" = yes ]; }; '
 URL="$NET"'best_immich_url 2283; echo; echo rc=$?'
 S='https://box.t1.ts.net (tailnet only)\n|-- / proxy http://127.0.0.1:2283'; S2='https://box.t1.ts.net (tailnet only)\n|-- / proxy http://127.0.0.1:3000\n\nhttps://box.t1.ts.net:8443 (tailnet only)\n|-- / proxy http://127.0.0.1:2283'
-unset DISPLAY WAYLAND_DISPLAY
+unset DISPLAY WAYLAND_DISPLAY SSH_CONNECTION
 fresh; o=$(DISPLAY=:0 SSHD=no run "$URL"); has "at the desktop: localhost" "http://localhost:2283" "$o"
 fresh; o=$(TSOK=true TSH=box.t1.ts.net SERVE="$S" LISTEN=127.0.0.1:2283 run "$URL"); has "Tailscale address when it is published" "https://box.t1.ts.net" "$o"; hasnt "and no localhost" "localhost" "$o"
 fresh; o=$(TSOK=true TSH=box.t1.ts.net SERVE="$S2" LISTEN=127.0.0.1:2283 run "$URL"); has "the listener that really serves Immich" "https://box.t1.ts.net:8443" "$o"

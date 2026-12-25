@@ -65,3 +65,45 @@ X
     is_o "real tmux client under sshd" 100.101.2.3 "$(cat "$TT/out" 2>/dev/null)"
     tmux -L "$SK" kill-server 2>/dev/null; wait $! 2>/dev/null
 fi
+
+echo "== the address printed for ssh is one that works (04)"
+# A machine with two cards, Docker, a VM bridge and Tailscale. hostname -I names
+# the wrong one first, as on the machine where this was found.
+NIC='hostname(){ echo "10.10.5.10 10.10.10.45 172.17.0.1"; }
+ip(){ case "$*" in *"route show default"*) echo "default via 10.10.5.1 dev enp1s0";;
+  *"addr show dev"*) echo "2: enp1s0    inet 10.10.5.10/24 scope global enp1s0";;
+  *) printf "%s\n" "3: enp2s0    inet 10.10.10.45/24 scope global enp2s0" "4: docker0    inet 172.17.0.1/16 scope global docker0" \
+       "5: br-1a2b    inet 172.18.0.1/16 scope global br-1a2b" "6: veth9@if2    inet 172.19.0.1/16 scope global veth9" "7: virbr0    inet 192.168.122.1/24 scope global virbr0" \
+       "8: tailscale0    inet 100.101.2.3/32 scope global tailscale0" "2: enp1s0    inet 10.10.5.10/24 scope global enp1s0";; esac; }
+'
+W04="$HERE/../lib/50-web.sh"
+access() { run 'PROC_DIR="$TT/proc"; timeout(){ shift; "$@"; }; ss(){ cat "$TT/ss" 2>/dev/null; }; who(){ :; }
+tailscale(){ case "$*" in "ip -4") [ -n "${TSIP:-}" ] && echo "$TSIP";; "serve status --json") cat "$TT/serve.json" 2>/dev/null || echo "{}";; "status --json") return 1;; esac; }
+'"$NIC"'source "'"$W04"'"; '"${1:-}"' web_print_access 8686'; }
+# sudo -> login shell: only a parent still has SSH_CONNECTION.
+parent() { fresh; : > "$TT/ttys"; : > "$TT/ss"; P '$$' 99 izz; P 99 50 sudo; P 50 1 bash; printf 'A=1\0SSH_CONNECTION=%s\0' "$1" > "$TT/proc/50/environ"; }
+addr() { run 'PROC_DIR="$TT/proc"; mkdir -p "$TT/proc/$$"; printf "PPid:\t99\n" > "$TT/proc/$$/status"; '"${1:-}"' a=$(ssh_server_addr); echo "rc=$? a=$a"'; }
+behind() { fresh; mkdir -p "$TT/proc/99" "$TT/proc/50"; printf 'PPid:\t50\n' > "$TT/proc/99/status"; printf 'PPid:\t1\n' > "$TT/proc/50/status"; printf 'A=1\0SSH_CONNECTION=%s\0' "$1" > "$TT/proc/50/environ"; }
+unset SSH_CONNECTION
+behind "10.10.10.9 5000 10.10.10.45 22"; is_o "session address through sudo" "rc=0 a=10.10.10.45" "$(addr)"
+behind "10.10.10.9 5000 10.10.10.45 22"; is_o "own SSH_CONNECTION comes first" "rc=0 a=10.0.0.7" "$(addr 'SSH_CONNECTION="1.2.3.4 1 10.0.0.7 22";')"
+behind "::ffff:10.0.0.9 5 ::ffff:10.10.10.45 22"; is_o "IPv4-mapped session address" "rc=0 a=10.10.10.45" "$(addr)"
+for x in 127.0.0.1 ::1 server.local '$(id)'; do behind "10.0.0.9 5 $x 22"; is_o "refused session address $x" "rc=1 a=" "$(addr)"; done
+fresh; mkdir -p "$TT/proc"; is_o "no ssh session" "rc=1 a=" "$(addr)"
+
+fresh; o=$(run "$NIC"'own_ipv4s'); is_o "real cards only, default route first" "10.10.5.10 10.10.10.45" "$(paste -sd' ' - <<< "$o")"
+
+behind "10.10.10.9 5000 10.10.10.45 22"; printf 'PPid:\t99\n' > "$TT/self"
+o=$(SUDO_USER=dhd access 'mkdir -p "$TT/proc/$$"; cp "$TT/self" "$TT/proc/$$/status";')
+has "session address wins over the first of hostname -I" "dhd@10.10.10.45" "$o"; hasnt "and the other one is not offered" "10.10.5.10" "$o"; hasnt "nor a list" "nhiều địa chỉ" "$o"
+hasnt "no Tailscale, no Tailscale line" "web tailscale" "$o"
+fresh; o=$(SUDO_USER=dhd access)
+has "without a session: the default route" "dhd@10.10.5.10" "$o"; has "and the others are listed" "thay bằng: 10.10.10.45" "$o"
+for x in 172.17 172.18 172.19 192.168.122; do hasnt "bridge $x never appears" "$x" "$o"; done
+fresh; o=$(TSIP=100.101.2.3 access); has "Tailscale connected: the command is offered" "sudo izz-immich web tailscale" "$o"; hasnt "but no https address" "https://" "$o"
+served='{"TCP":{"10443":{"HTTPS":true}},"Web":{"box.tail1.ts.net:10443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:8686"}}}}}'
+fresh; echo "WEB_TAILNET=box.tail1.ts.net" >> "$TT/state/state"; echo "$served" > "$TT/serve.json"; o=$(TSIP=100.101.2.3 access)
+has "published: the tailnet address is printed" "https://box.tail1.ts.net:10443" "$o"; hasnt "and publishing is not offered again" "sudo izz-immich web tailscale" "$o"
+n1=$(grep -n 'https://box' <<< "$o" | cut -d: -f1); n2=$(grep -n 'ssh -N' <<< "$o" | cut -d: -f1)
+[ "${n1:-99}" -lt "${n2:-0}" ] && ok "published: it comes first" || bad "order" "$o"
+fresh; echo "WEB_TAILNET=box.tail1.ts.net" >> "$TT/state/state"; o=$(TSIP=100.101.2.3 access); hasnt "remembered but not published: no dead address" "https://box" "$o"
