@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # =============================================================================
 #  izz-immich — Immich Server Control Center
-#  Version : 4.0.1
+#  Version : 4.1.0
 #  Author  : DHD@VOZ
 #  Home    : https://izz-immich.dhd-690.workers.dev
 #  Source  : https://github.com/dhd-voz/izz-immich
@@ -23,7 +23,7 @@ set -uo pipefail
 umask 077
 export TERM="${TERM:-xterm-256color}"
 
-VERSION="4.0.1"
+VERSION="4.1.0"
 TERMS_VERSION="5"          # bump when the disclaimer or the risk scope changes
 PROJECT_URL="https://izz-immich.dhd-690.workers.dev"
 REPO_URL="https://github.com/dhd-voz/izz-immich"

@@ -1,5 +1,39 @@
 # Changelog / Lịch sử thay đổi
 
+## v4.1.0
+
+### Tiếng Việt
+
+**Bản thử nghiệm.**
+
+**Mới**
+- Nâng Immich v3 lên v4 bằng nút trên trang Cập nhật hoặc trong menu, không cần bật gì thêm. Cần đang chạy từ v3.4.3. Công cụ sao lưu, khôi phục thử bản sao lưu đó, rồi mới nâng và đếm lại ảnh, người dùng, album. Nâng xong không quay về v3 được, trừ khi khôi phục bản sao lưu. Mọi điện thoại cần ứng dụng Immich từ v3. Cài mới vẫn là Immich v3. Nâng PostgreSQL lên 19 vẫn là mục riêng trong menu, không bắt buộc.
+- Nút cài bản cập nhật Ubuntu, Docker và Tailscale. Cần PIN. Tệp cấu hình bạn đã sửa được giữ nguyên, không gỡ gói nào, không tự khởi động lại máy. Lệnh để tự chạy vẫn còn, gập ở dưới nút.
+- Trang tổng quan mới: biểu đồ chỗ trống và CPU trong 24 giờ, 7 hoặc 30 ngày, dự đoán còn đủ chỗ bao lâu, đồng hồ CPU, RAM, nhiệt độ, 30 đêm sao lưu. Thanh chuyển trang luôn ở dưới cùng.
+- Hình máy chủ nắp phẳng, ổ sao lưu đặt ngay trên máy.
+
+**Sửa lỗi**
+- Máy có nhiều địa chỉ IP: dòng lệnh `ssh` in ra dùng đúng địa chỉ bạn đang kết nối. Trước đây công cụ lấy địa chỉ đầu tiên của máy, có thể là card mạng khác. Khi không chắc, các địa chỉ còn lại cũng được liệt kê.
+- Biểu đồ dung lượng ghi sai số ngày khi có nhiều số đo.
+
+Từ v4.0.x: tải `release/v4.1.0/izz-immich.sh`, rồi chạy `sudo bash izz-immich.sh web install`.
+
+### English
+
+**Experimental.**
+
+**New**
+- Upgrade Immich v3 to v4 with a button on the Updates page or in the menu, with nothing to switch on first. v3.4.3 or later must be running. The tool makes a backup, test-restores that backup, then upgrades and counts photos, users and albums again. There is no way back to v3 except restoring the backup. Every phone needs the Immich app v3 or later. A new installation still gets Immich v3. Moving PostgreSQL to 19 stays a separate, optional menu item.
+- Buttons that install updates for Ubuntu, Docker and Tailscale. They need the PIN. Configuration files you edited are kept, no package is removed, and the machine is never restarted by itself. The commands to do it yourself are folded below the button.
+- A new overview: a curve of free space or CPU over 24 hours, 7 or 30 days, a forecast of how long the space lasts, dials for CPU, RAM and temperature, and the last 30 nights of backups. The pages are always in the bar at the bottom.
+- The server in the picture has a flat lid, and the backup disk stands on top of it.
+
+**Fixed**
+- On a machine with several IP addresses, the printed `ssh` line uses the address you are connected to. It used to take the first address of the machine, which can belong to another network card. When it cannot be sure, the other addresses are listed too.
+- The free space chart showed a wrong number of days when there were many measurements.
+
+Coming from v4.0.x: download `release/v4.1.0/izz-immich.sh`, then run `sudo bash izz-immich.sh web install`.
+
 ## v4.0.1
 
 ### Tiếng Việt

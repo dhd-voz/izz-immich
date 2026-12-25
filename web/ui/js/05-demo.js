@@ -72,7 +72,7 @@ function measure() {
     if (W.ver === 'v3.3.5' && W.immich) iss.push(ISS.UPDATE_SECURITY());
   }
   const st = (state, vi, en) => ({ state, fact: t2(vi, en) }), up = App.busy() && S.job.job.action === 'immich.update';
-  S.status = { schema: 1, measured_at: n, tool_version: '4.0.1', ...(sc === 'ok' ? { telegram: { enabled: true, state: 'ok', recipients: 2, last_sent_at: at(1, 7, 0) } } : {}), installed: W.installed, overall: iss.some(i => i.severity === 'critical') ? 'bad' : iss.length ? 'warn' : 'ok',
+  S.status = { schema: 1, measured_at: n, tool_version: '4.1.0', ...(sc === 'ok' ? { telegram: { enabled: true, state: 'ok', recipients: 2, last_sent_at: at(1, 7, 0) } } : {}), installed: W.installed, overall: iss.some(i => i.severity === 'critical') ? 'bad' : iss.length ? 'warn' : 'ok',
     host: { name: 'photos', os: 'Ubuntu 24.04', cpus: 8, ram_gb: 32, uptime_s: 23 * D },
     parts: { phone: !W.installed || !W.admin ? st('off', 'chưa nối', 'not connected') : st('ok', '2 máy nối', '2 connected'), net: W.remote ? st('ok', 'đã nối', 'connected') : st('off', 'chưa bật', 'off'),
       immich: !W.installed ? st('off', 'chưa cài', 'not installed') : up ? st('ok', 'đang cập nhật', 'updating') : W.immich ? st(W.ver === 'v3.3.5' ? 'warn' : 'ok', W.ver, W.ver) : st('bad', 'đã dừng', 'stopped'),
@@ -82,7 +82,7 @@ function measure() {
     backup: { enabled: W.backupOn, disk_present: W.backupOn ? W.backup : null, last_ok_at: sets()[0] ? sets()[0].at : null, next_at: W.backupOn ? at(-1, 3, 17) : null, disk_label: 'Elements 4 TB', sets: sets() },
     updates: [{ id: 'immich', current: W.ver, available: W.ver === 'v3.3.5' ? 'v3.4.3' : sc === 'v4' && W.ver === 'v3.4.3' ? 'v4.0.1' : null, security: W.ver === 'v3.3.5', action: 'immich.update' },
       ...[['ubuntu', '24.04', W.patched ? 0 : sc === 'patch' ? 4 : sc === 'v4' ? 23 : 0], ['docker', '29.10.2', 0], ['tailscale', '1.104.4', 0]].map(([id, current, n]) => ({ id, current, available: n ? App.t(`${n} bản vá`, `${n} patches`) : null, security: id === 'ubuntu', action: n ? 'system.update' : null })),
-      { id: 'tool', current: '4.0.1', available: null, security: false, action: 'tool.update' }],
+      { id: 'tool', current: '4.1.0', available: null, security: false, action: 'tool.update' }],
     issues: iss, links: W.installed ? [{ id: 'immich', url: 'https://photos.vi-du.ts.net' }, { id: 'tailscale', url: 'https://login.tailscale.com/admin/machines' }, { id: 'beszel', url: 'https://photos.vi-du.ts.net:8443' }, { id: 'dockhand', url: 'https://photos.vi-du.ts.net:9443' }] : [],
     drives: [{ name: 'nvme0n1', label: 'NVMe SSD', size_gb: 480, health: 'ok', state: full ? 'bad' : W.free < 20 ? 'warn' : 'ok' }, { name: 'sda', label: 'SSD', size_gb: 4000, health: 'ok', state: 'ok' }],
     disks: [{ uuid: 'aaaa-0001', label: 'NVMe 480 GB', size_gb: 480, free_gb: W.free, fstype: 'ext4', use: 'system', ok_for: ['data'] }, { uuid: 'bbbb-0002', label: 'SSD 4 TB', size_gb: 4000, free_gb: 3900, fstype: 'ext4', use: 'free', ok_for: ['data', 'backup'] }, { uuid: '7c1e-a90f', label: 'Elements 4 TB (USB)', size_gb: 4000, free_gb: 2900, fstype: 'ext4', use: W.backupOn ? 'backup' : 'free', ok_for: ['backup'] }], pending: null };

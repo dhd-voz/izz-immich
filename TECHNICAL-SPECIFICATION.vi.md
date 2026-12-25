@@ -1,10 +1,10 @@
-﻿# izz-immich v4.0.1: Đặc tả Kỹ thuật
+﻿# izz-immich v4.1.0: Đặc tả Kỹ thuật
 
 [English](TECHNICAL-SPECIFICATION.md) | [Tiếng Việt](TECHNICAL-SPECIFICATION.vi.md)  
 [README English](README.md) | [README tiếng Việt](README.vi.md)
 
-> **Phiên bản tài liệu:** 4.0.1  
-> **Áp dụng cho:** izz-immich v4.0.1  
+> **Phiên bản tài liệu:** 4.1.0  
+> **Áp dụng cho:** izz-immich v4.1.0  
 > **Cập nhật:** 2026-12-25  
 > **Triển khai:** một công cụ Bash chạy quyền root (menu tương tác), kèm trang điều khiển cục bộ tuỳ chọn viết bằng Python
 
@@ -14,13 +14,13 @@
 
 Mục tiêu thiết kế chính là làm cho các thao tác phá hủy ở cấp host **có thể quan sát và hoàn tác khi thực tế cho phép**, đồng thời **dừng an toàn (fail-closed)** khi công cụ không thể chứng minh một giả định nguy hiểm là đúng.
 
-Tài liệu này mô tả hành vi của v4.0.1 và chủ động ghi cả giới hạn/non-goal thay vì chỉ liệt kê tính năng.
+Tài liệu này mô tả hành vi của v4.1.0 và chủ động ghi cả giới hạn/non-goal thay vì chỉ liệt kê tính năng.
 
 ## 2. Chính sách nền tảng hỗ trợ
 
 ### 2.1 Nền tảng được phép thay đổi hệ thống đầy đủ
 
-Ubuntu 24.04 LTS là nền tảng duy nhất mà v4.0.1 tự động cho phép thay đổi package/repository/driver.
+Ubuntu 24.04 LTS là nền tảng duy nhất mà v4.1.0 tự động cho phép thay đổi package/repository/driver.
 
 Trên nền tảng này, công cụ có thể:
 
@@ -493,7 +493,7 @@ Dùng Tailscale ACL/grants nếu cần restriction bên trong tailnet.
 
 Các dependency ngoài chạy quyền cao dùng immutable reference do maintainer lựa chọn.
 
-v4.0.1 pin:
+v4.1.0 pin:
 
 - `apfs-fuse` bằng Git commit;
 - `immich-cli` bằng OCI digest;
@@ -596,7 +596,7 @@ Operator được hướng tới Repair target đang pin hoặc dùng Backup & R
 
 Repair là hướng được khuyến nghị khi installation hiện hữu bị lỗi.
 
-Trong v4.0.1, Repair được thiết kế để giữ version:
+Trong v4.1.0, Repair được thiết kế để giữ version:
 
 - nếu resolve được exact version từ server container hiện hữu, Repair normalize `.env` về đúng version đó trước khi pull;
 - nếu `.env` đã chứa exact version, version đó được dùng lại;
@@ -806,7 +806,7 @@ PostgreSQL 19 là bước riêng, không bắt buộc, chỉ có trong menu term
 
 ## 28. Tự cập nhật công cụ
 
-Công cụ chỉ nhận bản phát hành khi `izz-immich.sh.sig` qua được `ssh-keygen -Y verify` với khoá trong `SU_PUBLIC_KEYS` (namespace `izz-immich-release`), và tệp đã ký đúng là bản được yêu cầu, mới hơn. Nó thử tệp mới, giữ bản cũ, và trả lại bản cũ nếu bản mới không đọc được tình trạng máy hoặc trang không chạy. Ở 4.0.1 `SU_PUBLIC_KEYS` để trống nên tự cập nhật tắt. Xem `docs/SIGNING.md`. Lần tải đầu tiên không kiểm được theo cách này.
+Công cụ chỉ nhận bản phát hành khi `izz-immich.sh.sig` qua được `ssh-keygen -Y verify` với khoá trong `SU_PUBLIC_KEYS` (namespace `izz-immich-release`), và tệp đã ký đúng là bản được yêu cầu, mới hơn. Nó thử tệp mới, giữ bản cũ, và trả lại bản cũ nếu bản mới không đọc được tình trạng máy hoặc trang không chạy. Ở 4.1.0 `SU_PUBLIC_KEYS` để trống nên tự cập nhật tắt. Xem `docs/SIGNING.md`. Lần tải đầu tiên không kiểm được theo cách này.
 
 ## 29. Dựng bản phát hành và client
 
@@ -857,7 +857,7 @@ Dấu phục hồi bao phủ trường hợp tiến trình bị kill hoặc mấ
 - Tự cập nhật: bản này chưa có khoá ký.
 - Chưa thiết lập hay xem cảnh báo được từ trang điều khiển.
 - "Hoàn tác" chế độ chỉ Tailscale trả về bản chụp Compose trước đó, nên chỉnh sửa Compose sau này sẽ mất.
-- Một số phần của 4.0.1 mới được thử bằng bộ thử tự động, chưa trên máy thật.
+- Một số phần của 4.1.0 mới được thử bằng bộ thử tự động, chưa trên máy thật.
 
 ## 31. Giả định an toàn vận hành
 
@@ -873,7 +873,7 @@ Thiết kế giả định:
 
 ## 32. Versioning và kỷ luật tài liệu
 
-Đặc tả này gắn với **v4.0.1**.
+Đặc tả này gắn với **v4.1.0**.
 
 Thay đổi chức năng/an toàn trong tương lai nên cập nhật đồng thời:
 

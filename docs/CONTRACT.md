@@ -43,7 +43,7 @@ Text shown to people is always `{"vi": "...", "en": "..."}` (written **T** below
 ## 2. Status JSON (`izz-immich api status`)
 
 ```json
-{"schema":1,"measured_at":1798000000,"tool_version":"4.0.1","installed":true,
+{"schema":1,"measured_at":1798000000,"tool_version":"4.1.0","installed":true,
  "overall":"ok|warn|bad|unknown",
  "host":{"name":"","os":"Ubuntu 24.04","cpus":8,"ram_gb":32,"uptime_s":100},
  "parts":{"phone":{"state":"ok|warn|bad|off|unknown","fact":T},"net":{},"immich":{},"disk":{},"backup":{}},
