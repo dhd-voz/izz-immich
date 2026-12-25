@@ -3,7 +3,7 @@
 #scene{position:relative;z-index:0;overflow:hidden;min-width:0}
 .cam{position:absolute;left:0;top:0;width:1000px;height:687.603px;transform-origin:0 0;transition:transform .65s var(--ease)}
 .ly{position:absolute;inset:0;transition:filter .3s,opacity .3s}
-.im{position:absolute;inset:0;background:url("@@img/server.webp@@") 0 0/100% 100% no-repeat;mask:linear-gradient(#000 86%,#0000 99%),linear-gradient(90deg,var(--l,#000) 21.500%,#000 24.500%,var(--rr,#000) 27%,var(--rr,#000) 95%,#0000);mask-composite:intersect}
+.im{position:absolute;inset:0;background:url("@@img/server.webp@@") 0 0/100% 100% no-repeat;mask:linear-gradient(#000 86%,#0000 99%),linear-gradient(90deg,var(--l,#000) 24.100%,#000 24.300%,var(--rr,#000) 27%,var(--rr,#000) 95%,#0000);mask-composite:intersect}
 /* Close up, the neighbour that would be cut off at the border of the scene is left out. */
 #scene:is([data-cam=immich],[data-cam=disk],[data-cam=backup]) .im{--l:#0000}#scene[data-cam=phone] .im{--rr:#0000}
 /* Lights: green works, amber needs a look, red is broken, dark means that there is no disk (or nothing is known). */
