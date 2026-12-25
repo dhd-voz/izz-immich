@@ -5,7 +5,7 @@
 
 > **Document version:** 4.0.1  
 > **Applies to:** izz-immich v4.0.1  
-> **Last updated:** 2026-12-24  
+> **Last updated:** 2026-12-25  
 > **Implementation:** one Bash tool run as root (interactive menu) with an optional local control panel written in Python
 
 ## 1. Purpose and scope

@@ -9589,10 +9589,18 @@ def holds(dev, uuid):
     return dev.get("uuid") == uuid or any(holds(c, uuid) for c in dev.get("children") or [])
 
 
-# Disks inside the server, for the lights of the bays. The backup disk has its own light. A USB disk counts only when the server runs from it.
-drives = [r for r in disk_rows if r.get("type") == "disk" and int(r.get("size") or 0) > 0 and not str(r.get("name")).startswith(("zram", "nbd"))
-          and not (bk_uuid and holds(r, bk_uuid)) and (r.get("tran") != "usb" or r.get("name") in sysd or r.get("name") in datad)]
-drives = len(drives) if disk_rows else None
+# Disks inside the server, for the lights of the bays. The backup disk has its own light. USB disks and memory cards count only when the
+# server runs from them. The boot areas of an eMMC (mmcblk0boot0) and virtual disks are no disks.
+def inside(r):
+    name = str(r.get("name"))
+    if r.get("type") != "disk" or int(r.get("size") or 0) <= 0 or re.match(r"(zram|zd|ram|nbd|fd)\d|mmcblk\d+(boot|rpmb)", name):
+        return False
+    return name in sysd or name in datad or not (r.get("tran") == "usb" or name.startswith("mmcblk") or (bk_uuid and holds(r, bk_uuid)))
+
+
+# Without the list of system disks or the backup disk's id the count would be a guess.
+drives = sum(map(inside, disk_rows)) if disk_rows and sysd and bk_uuid is not None else None
+bk_present = any(holds(r, bk_uuid) for r in disk_rows) if disk_rows and bk_uuid else None
 
 if installed and enabled == "no" and bk_uuid == "":
     spare = [d for d in disks if d["use"] == "free" and "backup" in d["ok_for"]]
@@ -9973,7 +9981,7 @@ out = {
                 "temp_c": round(max(temps) / 1000) if temps else None, "disk_free_gb": free, "disk_total_gb": total, "backup_free_gb": bk_free},
     "immich": {"version": version, "assets": assets, "running": (running if listed else 0 if docker == "down" and ping == "no" else None) if installed else None,
                "required": required or None, "port": port, "admin_exists": admin},
-    "backup": {"enabled": bk_on, "last_ok_at": last_ok, "next_at": num(fact("bk_next")) if bk_on else None, "last_verify_at": num(fact("s_BACKUP_LAST_VERIFY")), "last_restoretest_at": num(fact("s_BACKUP_LAST_RESTORETEST")),
+    "backup": {"enabled": bk_on, "disk_present": bk_present, "last_ok_at": last_ok, "next_at": num(fact("bk_next")) if bk_on else None, "last_verify_at": num(fact("s_BACKUP_LAST_VERIFY")), "last_restoretest_at": num(fact("s_BACKUP_LAST_RESTORETEST")),
                "disk_label": next((d["label"] for d in disks if d["uuid"] == bk_uuid), None),
                "sets": [{"id": s["id"], "at": set_time(s), "version": s.get("immich_version") if s.get("immich_version") != "unknown" else None, "assets": num(s.get("assets")),
                          "state": "ok" if s in good else "partial" if s.get("db") == "ok" else "failed"} for s in sets if not (busy and s is sets[0] and "db" not in s)]},
@@ -16589,7 +16597,7 @@ tele_menu_notify() {
     done
 }
 # ---- web files, embedded by build/build.sh ------------------------------------
-WEB_PAYLOAD_ID="d79e87d36c6d"
+WEB_PAYLOAD_ID="fd2de94b0ab4"
 WEB_PAYLOAD_LIST='9080fed1a38bc8d0a6b0438625e74d842e1740dcf03fb22589448fe54494398b  units/izz-immich-collector.service
 019defe10b2cb23d7ca05c3d0b422a3411e5a5917cb1b783468640d15f4d4a2a  units/izz-immich-helper.service
 8524d9b606c227882b2280e437321af6e719a2281266aa483955190f5b9dac1a  units/izz-immich-job@.service
@@ -16605,7 +16613,7 @@ f289cbf387684eed94f5528fe3ae8e5928aa333baec512a88cbea71df1fedc9e  units/izz-immi
 451f4750c3a402372dc0b48ffb8c4de7f21a1bea6e5b8d13feeeb101cca094a2  web/server.py
 3000febbce572875771ebadba6f36aac004f512ac3a1c861b25037dab1e764dc  web/telegram_bot.py
 0bd4db1cda123af9d91794b0f98324b7d7d81aef0fcaf78c433160153f2c6f25  web/ui/OFL.txt
-6ad1a5625b538f30f18ef841fb6f289739c1f03ff0767e050114428cddbd4af3  web/ui/index.html'
+fab16c27e052264874fc766d929a8381777b8009c673187941b56ae9f2472c50  web/ui/index.html'
 web_payload_cat() {
     case "$1" in
     'units/izz-immich-collector.service') cat <<'IZZ_FILE_9080fed1a38bc8d0a6b04386'
@@ -21182,7 +21190,7 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 IZZ_FILE_0bd4db1cda123af9d91794b0
     ;;
-    'web/ui/index.html') cat <<'IZZ_FILE_6ad1a5625b538f30f18ef841'
+    'web/ui/index.html') cat <<'IZZ_FILE_fab16c27e052264874fc766d'
 <!DOCTYPE html>
 <html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="dark"><meta name="theme-color" content="#0B0A09"><title>izz-immich</title>
@@ -22039,7 +22047,8 @@ const Scene = App.scene = {
     o.bay1 = lamp(Scene.state('disk'));
     o.nas = lamp(['bad', 'warn', 'unknown', 'off'].find(x => own.includes(x)) || 'ok');
     o.box = lamp(Scene.state('backup'));
-    o.copy = App.issues().some(i => i.code === 'BACKUP_DISK_OFFLINE') ? 'off' : o.box;     // the disk is not there: its strip warns, its own light is dark
+    const b = S.status && S.status.backup, there = b ? b.disk_present : null;     // null or missing: not known, the issue decides
+    o.copy = there === false || (there == null && App.issues().some(i => i.code === 'BACKUP_DISK_OFFLINE')) ? 'off' : o.box;     // the disk is not there: its strip warns, its own light is dark
     return o;
   },
 };
@@ -23533,7 +23542,7 @@ App.region('head', () => { const v = App.views[K.shown()]; if (!v || !v.head || 
 })();
 
 </script></body></html>
-IZZ_FILE_6ad1a5625b538f30f18ef841
+IZZ_FILE_fab16c27e052264874fc766d
     ;;
     *) return 1 ;;
     esac

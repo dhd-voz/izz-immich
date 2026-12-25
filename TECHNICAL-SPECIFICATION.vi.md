@@ -5,7 +5,7 @@
 
 > **Phiên bản tài liệu:** 4.0.1  
 > **Áp dụng cho:** izz-immich v4.0.1  
-> **Cập nhật:** 2026-12-24  
+> **Cập nhật:** 2026-12-25  
 > **Triển khai:** một công cụ Bash chạy quyền root (menu tương tác), kèm trang điều khiển cục bộ tuỳ chọn viết bằng Python
 
 ## 1. Mục tiêu và phạm vi

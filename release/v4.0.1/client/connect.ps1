@@ -8,7 +8,7 @@
   if ("$Lng" -like 'vi*') { $Lng = 'vi' } else { $Lng = 'en' }
   function T($Vi, $En) { if ($Lng -eq 'vi') { $Vi } else { $En } }
   $Ver = '4.0.1'
-  $Sha = '28ee2677a5c56bcf535f6d541a737d49d63649660cb3385e228305fb6e0d717f'
+  $Sha = '4fd17ea4ab0770928a0dbab79ef80d957087d6defa8d17ad734bbf01c3b602b0'
   $Url = 'https://raw.githubusercontent.com/dhd-voz/izz-immich/main/release/v4.0.1/izz-immich.sh'
   # The IZZ_* variables are for unusual setups and for the automated tests.
   $SshPort = 22;  if ($env:IZZ_SSH_PORT)    { $SshPort = [int]$env:IZZ_SSH_PORT }

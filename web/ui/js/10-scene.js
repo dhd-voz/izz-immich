@@ -90,7 +90,8 @@ const Scene = App.scene = {
     o.bay1 = lamp(Scene.state('disk'));
     o.nas = lamp(['bad', 'warn', 'unknown', 'off'].find(x => own.includes(x)) || 'ok');
     o.box = lamp(Scene.state('backup'));
-    o.copy = App.issues().some(i => i.code === 'BACKUP_DISK_OFFLINE') ? 'off' : o.box;     // the disk is not there: its strip warns, its own light is dark
+    const b = S.status && S.status.backup, there = b ? b.disk_present : null;     // null or missing: not known, the issue decides
+    o.copy = there === false || (there == null && App.issues().some(i => i.code === 'BACKUP_DISK_OFFLINE')) ? 'off' : o.box;     // the disk is not there: its strip warns, its own light is dark
     return o;
   },
 };

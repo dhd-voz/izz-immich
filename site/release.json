@@ -1,16 +1,48 @@
 {
-  "version": "4.0.0",
+  "version": "4.0.1",
   "tag": null,
   "date": "2026-12-25",
-  "commit": "8600ae58951ebb668133643f9d0e361d7432a4a8",
-  "sha256": "75e82ebbea88cd21d21ae7f7f232b25dc99d48a7e18080e71095c483d811d0a0",
+  "commit": "c58f5c99ba4dce3af8351ce66c4f3a5b3cfcb798",
+  "sha256": "4fd17ea4ab0770928a0dbab79ef80d957087d6defa8d17ad734bbf01c3b602b0",
   "whats_new": {
-    "version": "4.0.0",
+    "version": "4.0.1",
     "groups": [
       {
         "title": {
-          "vi": "Mới",
-          "en": "New"
+          "vi": "Đèn trên máy",
+          "en": "Lights on the server"
+        },
+        "items": [
+          {
+            "vi": "Xanh lá là ổn, vàng là nên xem, đỏ là lỗi, tắt là không có ổ hoặc chưa rõ.",
+            "en": "Green works, amber needs a look, red is broken, dark means no disk or not known."
+          },
+          {
+            "vi": "Số đèn sáng bằng số ổ lắp trong máy, nhiều nhất bốn. Khay đầu là ổ chính và đổi màu theo tình trạng; các khay khác chỉ báo có ổ.",
+            "en": "One light for each disk inside the server, four at most. The first bay is the main disk and shows its state; the other bays only say that a disk is there."
+          },
+          {
+            "vi": "Ổ sao lưu có đèn riêng.",
+            "en": "The backup disk has its own lights."
+          }
+        ]
+      },
+      {
+        "title": {
+          "vi": "Hình ảnh",
+          "en": "Picture"
+        },
+        "items": [
+          {
+            "vi": "Khay ổ không còn bị kéo ra khi có lỗi, và không còn sợi dây nối ổ sao lưu.",
+            "en": "A bay no longer slides out when something is wrong, and the cable to the backup disk is gone."
+          }
+        ]
+      },
+      {
+        "title": {
+          "vi": "Từ bản 4.0",
+          "en": "From 4.0"
         },
         "items": [
           {
@@ -24,42 +56,6 @@
           {
             "vi": "Khối lệnh để kết nối và chép ảnh từ Windows và macOS.",
             "en": "Ready-made commands to connect and copy photos from Windows and macOS."
-          }
-        ]
-      },
-      {
-        "title": {
-          "vi": "Sao lưu",
-          "en": "Backups"
-        },
-        "items": [
-          {
-            "vi": "Giữ bản cũ của ảnh bị sửa, và ngừng dọn khi thấy thay đổi bất thường.",
-            "en": "Keeps old copies of changed photos, and stops cleaning up when changes look unusual."
-          },
-          {
-            "vi": "Kiểm tệp hỏng và khôi phục thử hằng tháng.",
-            "en": "Checks for damaged files and runs a restore test every month."
-          },
-          {
-            "vi": "Chép thêm một bản ra ổ rút khỏi máy.",
-            "en": "Copies a set to a drive you can unplug."
-          }
-        ]
-      },
-      {
-        "title": {
-          "vi": "Bảo mật",
-          "en": "Security"
-        },
-        "items": [
-          {
-            "vi": "Trang không nghe ra mạng và chạy bằng tài khoản không có quyền quản trị. Việc khó quay lại cần mã PIN.",
-            "en": "The page does not listen on the network and runs without admin rights. Steps that are hard to undo need your PIN."
-          },
-          {
-            "vi": "Kiểm tra dấu hiệu bất thường trên máy. Không thấy gì không có nghĩa là máy sạch.",
-            "en": "Checks the machine for unusual signs. Finding nothing does not prove it is clean."
           }
         ]
       }

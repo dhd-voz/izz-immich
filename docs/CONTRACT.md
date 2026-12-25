@@ -49,7 +49,7 @@ Text shown to people is always `{"vi": "...", "en": "..."}` (written **T** below
  "parts":{"phone":{"state":"ok|warn|bad|off|unknown","fact":T},"net":{},"immich":{},"disk":{},"backup":{}},
  "metrics":{"cpu_pct":7,"ram_used_gb":5.1,"ram_total_gb":32,"temp_c":48,"disk_free_gb":214,"disk_total_gb":480,"backup_free_gb":900},
  "immich":{"version":"v3.4.3","assets":48212,"running":4,"required":4,"port":2283,"admin_exists":true},
- "backup":{"enabled":true,"last_ok_at":0,"next_at":0,"last_verify_at":0,"last_restoretest_at":0,"disk_label":"",
+ "backup":{"enabled":true,"disk_present":true,"last_ok_at":0,"next_at":0,"last_verify_at":0,"last_restoretest_at":0,"disk_label":"",
            "sets":[{"id":"20261223-031700","at":0,"version":"v3.4.3","assets":48212,"state":"ok|partial|failed"}]},
  "updates":[{"id":"immich|ubuntu|docker|tailscale|tool","current":"","available":"","checked":true,"security":true,"action":"immich.update"}],
  "issues":[Issue], "links":[{"id":"immich|tailscale|beszel|dockhand","url":""}],
