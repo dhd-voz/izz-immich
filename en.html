@@ -78,7 +78,7 @@
       <h3>From another computer at home</h3>
       <p>Open PowerShell (Windows) or Terminal (macOS), put in your own name and IP, and leave that window open:</p>
       <div class="cmd"><pre><code id="cmd-ssh">ssh -N -L 127.0.0.1:8686:127.0.0.1:8686 username@server-ip</code></pre><button type="button" class="copy" data-copy="cmd-ssh" hidden>Copy</button></div>
-      <p>Then open <a href="http://127.0.0.1:8686">http://127.0.0.1:8686</a>. To skip typing the IP each time, use the ready-made script for <a href="https://github.com/dhd-voz/izz-immich/blob/a10be354bd7dcca18b941e4a980d8605de81f01e/release/v4.1.0/client/connect.ps1">Windows</a> or <a href="https://github.com/dhd-voz/izz-immich/blob/a10be354bd7dcca18b941e4a980d8605de81f01e/release/v4.1.0/client/connect.sh">macOS</a>.</p>
+      <p>Then open <a href="http://127.0.0.1:8686">http://127.0.0.1:8686</a>. To skip typing the IP each time, use the ready-made script for <a href="https://github.com/dhd-voz/izz-immich/blob/51864771911284885ef75fab7efe555420faddc5/release/v4.1.0/client/connect.ps1">Windows</a> or <a href="https://github.com/dhd-voz/izz-immich/blob/51864771911284885ef75fab7efe555420faddc5/release/v4.1.0/client/connect.sh">macOS</a>.</p>
       <h3>From a phone, or away from home</h3>
       <p>This uses Tailscale. Run it once on the server, then open the address it prints:</p>
       <div class="cmd"><pre><code id="cmd-ts">sudo izz-immich web tailscale</code></pre><button type="button" class="copy" data-copy="cmd-ts" hidden>Copy</button></div>
@@ -98,7 +98,7 @@
     <p>Your photos, PIN and settings stay as they are. Paired devices stay paired, so you can ignore the code it prints at the end.</p>
     <p><b>From 3.x:</b> afterwards, run <code>sudo izz-immich</code> once so that the new backup job takes over.</p>
     <p><b>Updating Immich itself</b> is separate: open the control panel and choose Updates.</p>
-    <p class="fit">New in 4.1.0: upgrade Immich to v4 and install Ubuntu updates with one button, and an overview with charts. <a href="https://github.com/dhd-voz/izz-immich/blob/a10be354bd7dcca18b941e4a980d8605de81f01e/CHANGELOG.md">See all changes</a></p>
+    <p class="fit">New in 4.1.0: upgrade Immich to v4 and install Ubuntu updates with one button, and an overview with charts. <a href="https://github.com/dhd-voz/izz-immich/blob/51864771911284885ef75fab7efe555420faddc5/CHANGELOG.md">See all changes</a></p>
   </section>
 
   <section class="task" id="truc-trac" aria-labelledby="chon-truc-trac">
@@ -108,7 +108,7 @@
       <div><dt>It asks for a pairing code</dt><dd><code>sudo izz-immich web pair</code></dd></div>
       <div><dt>Forgot the PIN</dt><dd><code>sudo izz-immich web pin-reset</code></dd></div>
       <div><dt>Immich is down</dt><dd>Use the fix button on the page, or run <code>sudo izz-immich</code> and choose Repair.</dd></div>
-      <div><dt>Lost photos, dead disk, new machine</dt><dd>Do not reinstall yet. Read <a href="https://github.com/dhd-voz/izz-immich/blob/a10be354bd7dcca18b941e4a980d8605de81f01e/README.md#restore">how to restore</a> first.</dd></div>
+      <div><dt>Lost photos, dead disk, new machine</dt><dd>Do not reinstall yet. Read <a href="https://github.com/dhd-voz/izz-immich/blob/51864771911284885ef75fab7efe555420faddc5/README.md#restore">how to restore</a> first.</dd></div>
       <div><dt>Remove the control panel</dt><dd><code>sudo izz-immich web remove</code> keeps your photos and backups.</dd></div>
       <div><dt>Something else</dt><dd><a href="https://github.com/dhd-voz/izz-immich/issues">Report it on GitHub</a></dd></div>
     </dl>
@@ -119,7 +119,7 @@
 <footer>
   <div class="wrap foot">
     <p>Version 4.1.0, December 25, 2026. Free, MIT license, no warranty. The author is not liable for data loss. Not affiliated with the Immich team.</p>
-    <p><a href="https://github.com/dhd-voz/izz-immich/blob/a10be354bd7dcca18b941e4a980d8605de81f01e/README.md">Full guide</a> <a href="/izz-immich.sh">Read the script</a> <a href="https://github.com/dhd-voz/izz-immich/blob/a10be354bd7dcca18b941e4a980d8605de81f01e/release/v4.1.0/SHA256SUMS">Checksums on GitHub</a> <a href="/fonts/LICENSE.txt">Font license</a></p>
+    <p><a href="https://github.com/dhd-voz/izz-immich/blob/51864771911284885ef75fab7efe555420faddc5/README.md">Full guide</a> <a href="/izz-immich.sh">Read the script</a> <a href="https://github.com/dhd-voz/izz-immich/blob/51864771911284885ef75fab7efe555420faddc5/release/v4.1.0/SHA256SUMS">Checksums on GitHub</a> <a href="/fonts/LICENSE.txt">Font license</a></p>
     <p>By DHD@VOZ. No cookies, no tracking.</p>
   </div>
 </footer>
