@@ -9,7 +9,7 @@
 **Thay đổi trên trang điều khiển**
 - Đèn trên ảnh máy chủ theo quy ước quen thuộc: xanh lá là ổn hoặc chưa thấy lỗi, vàng là nên xem, đỏ là lỗi, tắt là không có ổ hoặc trang không đo được máy.
 - Số đèn sáng bằng số ổ lắp trong máy (không tính ổ sao lưu), nhiều nhất bốn. Khay đầu là ổ chính, đèn của nó báo cả dung lượng và database. Có hơn bốn ổ thì đèn cuối báo tình trạng xấu nhất của các ổ còn lại.
-- Mỗi khay đổi màu theo sức khoẻ của chính ổ trong khay đó. Công cụ đọc SMART của từng ổ mỗi giờ, không đánh thức ổ đang ngủ. Bấm vào ổ đĩa để xem từng ổ. Ổ không cho đọc SMART thì đèn vẫn xanh và trang ghi "chưa đo được".
+- Mỗi khay đổi màu theo sức khoẻ của chính ổ trong khay đó. Công cụ đọc SMART của từng ổ mỗi giờ, không đánh thức ổ đang ngủ. Bấm mục Ổ đĩa để xem từng ổ. Ổ không cho đọc SMART thì đèn vẫn xanh và trang ghi "chưa đo được".
 - Cảnh báo mới khi ổ sắp hỏng, xuống cấp hoặc quá nóng, cho cả ổ trong máy và ổ sao lưu. Có gửi qua Telegram và ntfy nếu đã bật.
 - `web install` cài thêm gói `smartmontools` của Ubuntu (khoảng 2 MB) và tắt dịch vụ chạy nền của gói này.
 - Ổ sao lưu có đèn riêng. Sao lưu hỏng không làm đổi màu đèn của máy chủ.
@@ -24,7 +24,7 @@ Cách cài, sao lưu và khôi phục không đổi. Đang dùng v4.0.0: tải `
 **Changed in the control panel**
 - The lights on the picture of the server follow the usual code: green is fine or nothing bad reported, amber needs a look, red is broken, dark means no disk or that the page could not check the server.
 - As many lights are lit as there are disks inside the server (not counting the backup disk), four at most. The first bay is the main disk; its light also covers space and the database. With more than four disks the last light shows the worst of the rest.
-- Every bay takes the colour of the health of its own disk. The tool reads the SMART data of each disk once an hour and never wakes a sleeping disk. Press the disks to see each of them. A disk that gives no SMART data keeps a green light, and the page says "not known".
+- Every bay takes the colour of the health of its own disk. The tool reads the SMART data of each disk once an hour and never wakes a sleeping disk. Open Disks to see each one. A disk that gives no SMART data keeps a green light, and the page says "not known".
 - New warnings when a disk is failing, shows wear or is too hot, for the disks inside and for the backup disk. They also go to Telegram and ntfy when those are on.
 - `web install` also installs the Ubuntu package `smartmontools` (about 2 MB) and switches off its background service.
 - The backup disk has its own lights. A failed backup does not change the lights of the server.

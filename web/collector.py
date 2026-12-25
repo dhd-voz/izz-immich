@@ -432,6 +432,8 @@ def not_measured(issues):
             # must not hold back the news that the backup itself works again. Without
             # evidence the disk was not read at all.
             out |= {code} if i.get("evidence") else {code, "BACKUP_SUSPECT"}
+        elif code in ("DISK_FAILING", "BACKUP_DISK_FAILING"):       # one silent disk says nothing about space or backups
+            out |= {code, code.replace("FAILING", "WARNING")}
         else:
             out.add(i["part"])
     return out

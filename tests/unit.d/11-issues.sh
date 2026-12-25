@@ -219,11 +219,14 @@ nvme sda true 0 6 3 > "$TT/state/smart.cache"; st "$no_ctl"; hit DISK_WARNING "o
 smart_box; { ata sda true 0; ata sdb true 9; ata sdc false 0; } > "$TT/state/smart.cache"
 cat > "$TT/stubs/smartctl" <<'X'
 #!/usr/bin/env bash
-case "$*" in *"-n standby,3"*/dev/sda) echo '{"smart_status":{"passed":false}}'; exit 8 ;; *"-n standby,3"*/dev/sdb) echo '{"smartctl":{"exit_status":3}}'; exit 3 ;; *) exit 124 ;; esac
+case "$*" in *"-n standby,3"*/dev/sda) echo '{"smart_status":{"passed":false}}'; exit 8 ;; *"-n standby,3"*/dev/sdb) echo '{"smartctl":{"exit_status":3}}'; exit 3 ;; *) [ -z "${S_PARTLY:-}" ] || { echo '{"device":{"protocol":"ATA"},"smart_status":{"passed":true}}'; exit 4; }; exit 124 ;; esac
 X
 chmod 755 "$TT/stubs/smartctl"
 st 'ISS_SYS_BLOCK="$TT/sys";'; for _ in $(seq 50); do [ -s "$TT/run/smart.disks" ] && break; sleep 0.1; done; st 'ISS_SYS_BLOCK="$TT/sys";'
 is "smartctl is asked in the background; silence changes nothing" "$bays" "([('bad', 'bad'), ('bad', 'bad')], 'bad', 'warn', ['DISK_FAILING', 'BACKUP_DISK_WARNING'])"
+rm "$TT/run/smart.disks"; ata sdc true 4 > "$TT/state/smart.cache"; export S_PARTLY=1; st 'ISS_SYS_BLOCK="$TT/sys";'; for _ in $(seq 50); do [ -s "$TT/run/smart.disks" ] && break; sleep 0.1; done; st 'ISS_SYS_BLOCK="$TT/sys";'; unset S_PARTLY
+is "half an answer does not clear a warning" 's["drives"][1]["health"]' warn
+smart_is < <(nvme sda false 2 0 3; WHO=before ata sdc false 0);    is "a warning elsewhere does not hide the silent disk" C "['DISK_WARNING', 'DISK_FAILING_UNKNOWN']"
 
 # Each block: broken state, then the state that cannot be measured.
 export S_DOCKER=down S_PING=no; iss_box; st; hit DOCKER_DOWN "Docker stopped"; hit IMMICH_DOWN "Docker stopped"
