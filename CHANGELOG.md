@@ -8,7 +8,10 @@
 
 **Thay đổi trên trang điều khiển**
 - Đèn trên ảnh máy chủ theo quy ước quen thuộc: xanh lá là ổn, vàng là nên xem, đỏ là lỗi, tắt là không có ổ hoặc chưa rõ.
-- Số đèn sáng bằng số ổ lắp trong máy (không tính ổ sao lưu), nhiều nhất bốn. Khay đầu là ổ chính và đổi màu theo tình trạng của nó; các khay khác chỉ báo có ổ.
+- Số đèn sáng bằng số ổ lắp trong máy (không tính ổ sao lưu), nhiều nhất bốn. Khay đầu là ổ chính.
+- Mỗi khay đổi màu theo sức khoẻ của chính ổ trong khay đó. Công cụ đọc SMART của từng ổ mỗi giờ, không đánh thức ổ đang ngủ. Bấm vào ổ để xem từng khay. Ổ không cho đọc SMART thì đèn vẫn xanh và trang ghi "chưa đo được".
+- Cảnh báo mới khi ổ sắp hỏng hoặc xuống cấp, cho cả ổ trong máy và ổ sao lưu. Có gửi qua Telegram và ntfy nếu đã bật.
+- `web install` cài thêm gói `smartmontools` của Ubuntu (khoảng 2 MB).
 - Ổ sao lưu có đèn riêng. Sao lưu hỏng không làm đổi màu đèn của máy chủ.
 - Khay ổ không còn bị kéo ra khi có lỗi, và không còn sợi dây giữa máy chủ và ổ sao lưu.
 
@@ -20,7 +23,10 @@ Cách cài, sao lưu và khôi phục không đổi. Đang dùng v4.0.0: tải `
 
 **Changed in the control panel**
 - The lights on the picture of the server follow the usual code: green works, amber needs a look, red is broken, dark means no disk or not known.
-- As many lights are lit as there are disks inside the server (not counting the backup disk), four at most. The first bay is the main disk and takes the colour of its state; the other bays only say that a disk is there.
+- As many lights are lit as there are disks inside the server (not counting the backup disk), four at most. The first bay is the main disk.
+- Every bay takes the colour of the health of its own disk. The tool reads the SMART data of each disk once an hour and never wakes a sleeping disk. Press the disk to see every bay. A disk that gives no SMART data keeps a green light, and the page says "not known".
+- New warnings when a disk is failing or shows wear, for the disks inside and for the backup disk. They also go to Telegram and ntfy when those are on.
+- `web install` also installs the Ubuntu package `smartmontools` (about 2 MB).
 - The backup disk has its own lights. A failed backup does not change the lights of the server.
 - A bay no longer slides out when something is wrong, and there is no cable between the server and the backup disk.
 

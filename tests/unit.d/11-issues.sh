@@ -101,6 +101,7 @@ case "$*" in
  {"name":"mmcblk1","path":"/dev/mmcblk1","size":64000000000,"fstype":null,"uuid":null,"label":null,"type":"disk","mountpoints":[null],"fsavail":null,"model":null,"tran":"mmc"}]}
 J
   ;;
+  *-dnro*) printf 'sda 515396075520 disk\nsdb 4000787030016 disk\nsdc 2000398934016 disk\n' | if [[ "$*" == *SIZE* ]]; then cat; else cut -d' ' -f1,3; fi ;;
   *-P*PATH*) printf 'PATH="/dev/sda2" SIZE="480G" FSTYPE="ext4" UUID="r-1" TYPE="part"\nPATH="/dev/sdb1" SIZE="4T" FSTYPE="ext4" UUID="u-1" TYPE="part"\nPATH="/dev/sdc" SIZE="2T" FSTYPE="xfs" UUID="f-1" TYPE="disk"\n' ;;
   *-nrso*) case "${!#}" in *sda*) echo "sda disk" ;; *sdb*) echo "sdb disk" ;; *) echo "sdc disk" ;; esac ;;
 esac
@@ -180,7 +181,7 @@ assert (D["u-1"]["use"], D["u-1"]["ok_for"]) == ("backup", ["backup"]), D
 assert (D["f-1"]["use"], D["f-1"]["ok_for"], D["f-1"]["free_gb"]) == ("free", ["data", "backup"], None), D
 assert (D["h-1"]["use"], D["h-1"]["ok_for"]) == ("system", []), D
 assert D["n-1"]["ok_for"] == [] and "ESP" not in D
-assert s["drives"] == 2, s["drives"]        # sda and sdc; not the backup disk, not the USB stick, not the memory card, not the eMMC boot area
+assert [(d["name"], d["label"], d["health"], d["state"]) for d in s["drives"]] == [("sda", "NVMe X", None, "ok"), ("sdc", "SSD", None, "ok")], s["drives"]        # sda and sdc; not the backup disk, not the USB stick, not the memory card, not the eMMC boot area
 assert b["disk_present"] is True, b
 assert {"id": "immich", "url": "https://box.tail1.ts.net"} in s["links"] and not [l for l in s["links"] if l["id"] in ("beszel", "dockhand")]
 assert [u["id"] for u in s["updates"]] == ["immich", "ubuntu", "docker", "tailscale", "tool"] and all(type(u["checked"]) is bool for u in s["updates"]), s["updates"]
@@ -188,6 +189,31 @@ assert (b["last_verify_at"], b["last_restoretest_at"]) == (1798000000, None)
 assert s["issues"] == [], s["issues"]
 P
 ); then ok "healthy machine: valid Status, nothing invented"; else bad "healthy machine" "$o"; fi
+
+# The health of the disks. sda is the main disk, sdc another one, sdb the backup disk.
+ata()  { printf '%s\t%s\t{"smart_status":{"passed":%s},"ata_smart_attributes":{"table":[{"id":197,"name":"Current_Pending_Sector","raw":{"value":%s}}]}}\n' "$1" "$2" "$3" "$4"; }
+nvme() { printf '%s\t0\t{"smart_status":{"passed":%s},"nvme_smart_health_information_log":{"critical_warning":%s,"media_errors":%s,"percentage_used":%s}}\n' "$1" "$2" "$3" "$4" "$5"; }
+smart_is() { iss_box; cat > "$TT/state/smart.cache"; st 'iss_missing(){ [ "$1" = smartctl ] || ! type -P "$1" >/dev/null; };'; }
+bays='([(d["health"], d["state"]) for d in s["drives"]], s["parts"]["disk"]["state"], s["parts"]["backup"]["state"], C)'
+smart_is < <(nvme sda true 0 0 3; ata sdc 0 true 0; ata sdb 0 true 0);    is "healthy disks" "$bays" "([('ok', 'ok'), ('ok', 'ok')], 'ok', 'ok', [])"
+smart_is < <(nvme sda true 0 0 3; ata sdc 8 false 0);    is "the part names the bay" 's["parts"]["disk"]["fact"]["en"]' "bay 2 is failing"; is "a failing second disk: its own bay, not the main one" "$bays" "([('ok', 'ok'), ('bad', 'bad')], 'bad', 'ok', ['DISK_FAILING'])"
+smart_is < <(nvme sda false 4 0 3; ata sdc 0 true 7);    is "failing main disk, weak sectors on the other" "$bays" "([('bad', 'bad'), ('warn', 'warn')], 'bad', 'ok', ['DISK_FAILING', 'DISK_WARNING'])"
+smart_is < <(nvme sda false 2 0 100);    is "too hot and worn is a warning, not a failure" "$bays" "([('warn', 'warn'), (None, 'ok')], 'warn', 'ok', ['DISK_WARNING'])"
+smart_is < <(ata sdc 16 true 0);    is "below the limit of the maker" "$bays" "([(None, 'ok'), ('warn', 'warn')], 'warn', 'ok', ['DISK_WARNING'])"
+smart_is < <(ata sdb 8 false 0);    is "a failing backup disk colours only the backup" "$bays" "([(None, 'ok'), (None, 'ok')], 'ok', 'bad', ['BACKUP_DISK_FAILING'])"
+smart_is < <(printf 'sda\t0\t{broken\nsdc\t0\t[]\n');    is "unreadable answers are not known" "$bays" "([(None, 'ok'), (None, 'ok')], 'ok', 'ok', [])"
+export S_FREE=1; smart_is < <(ata sdc 0 true 0); is "a full main disk leaves the other bay alone" '[d["state"] for d in s["drives"]]' "['bad', 'ok']"; unset S_FREE
+iss_box; ata sdc 8 false 0 > "$TT/state/smart.cache"; touch -d '-7 hours' "$TT/state/smart.cache"; st 'iss_missing(){ [ "$1" = smartctl ] || ! type -P "$1" >/dev/null; };'
+is "an old answer of the disks is not used" "$bays" "([(None, 'ok'), (None, 'ok')], 'ok', 'ok', [])"
+# Asked in the background; a sleeping disk keeps its last answer.
+iss_box; ata sdc 0 true 5 > "$TT/state/smart.cache"
+cat > "$TT/stubs/smartctl" <<'X'
+#!/usr/bin/env bash
+case "$*" in *"-n standby"*/dev/sda) echo '{"smart_status":{"passed":false}}'; exit 8 ;; *"-n standby"*/dev/sdc) echo '{"smartctl":{"exit_status":2}}'; exit 2 ;; *) exit 1 ;; esac
+X
+chmod 755 "$TT/stubs/smartctl"
+st; for _ in $(seq 50); do grep -q '^sda' "$TT/state/smart.cache" && break; sleep 0.1; done; st
+is "smartctl is asked in the background" "$bays" "([('bad', 'bad'), ('warn', 'warn')], 'bad', 'ok', ['DISK_FAILING', 'DISK_WARNING'])"; rm "$TT/stubs/smartctl"
 
 # Each block: broken state, then the state that cannot be measured.
 export S_DOCKER=down S_PING=no; iss_box; st; hit DOCKER_DOWN "Docker stopped"; hit IMMICH_DOWN "Docker stopped"

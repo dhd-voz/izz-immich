@@ -2,8 +2,8 @@
   "version": "4.0.1",
   "tag": null,
   "date": "2026-12-25",
-  "commit": "c58f5c99ba4dce3af8351ce66c4f3a5b3cfcb798",
-  "sha256": "4fd17ea4ab0770928a0dbab79ef80d957087d6defa8d17ad734bbf01c3b602b0",
+  "commit": "5ba3b9f9abf0975c8bdc04e122a3ac15c0a55075",
+  "sha256": "9ccd20f8bebabb3c826c82176e72fa55832985194bf3810a83b80c220af832d8",
   "whats_new": {
     "version": "4.0.1",
     "groups": [
@@ -18,12 +18,12 @@
             "en": "Green works, amber needs a look, red is broken, dark means no disk or not known."
           },
           {
-            "vi": "Số đèn sáng bằng số ổ lắp trong máy, nhiều nhất bốn. Khay đầu là ổ chính và đổi màu theo tình trạng; các khay khác chỉ báo có ổ.",
-            "en": "One light for each disk inside the server, four at most. The first bay is the main disk and shows its state; the other bays only say that a disk is there."
+            "vi": "Mỗi ổ trong máy có một đèn, nhiều nhất bốn. Đèn đổi màu theo sức khoẻ của chính ổ đó, đọc từ SMART mỗi giờ.",
+            "en": "Every disk inside the server has its own light, four at most. It follows the health of that disk, read from SMART once an hour."
           },
           {
-            "vi": "Ổ sao lưu có đèn riêng.",
-            "en": "The backup disk has its own lights."
+            "vi": "Ổ sao lưu có đèn riêng. Có cảnh báo khi một ổ sắp hỏng.",
+            "en": "The backup disk has its own lights. You get a warning when a disk is failing."
           }
         ]
       },

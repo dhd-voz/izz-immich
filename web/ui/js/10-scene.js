@@ -72,22 +72,25 @@ const Scene = App.scene = {
     const p = S.job && S.job.job.action === 'immich.setup' ? Scene.progress() : null;
     return p == null ? [] : ['immich', 'disk', 'net', 'backup', 'phone'].slice(0, Math.floor(p * 5));
   },
-  /* Disks inside the server, without the backup disk. The picture has four bays; an older tool does not count them. */
-  drives() { const n = S.status ? S.status.drives : null; return Math.max(1, Math.min(4, Number.isInteger(n) ? n : 1)); },
+  /* The state of each bay with a disk, the main disk first, without the backup disk. The picture has four bays: the last one answers for all further disks.
+     An older tool does not list them; then only the main disk is known. */
+  drives() {
+    const d = S.status && Array.isArray(S.status.drives) ? S.status.drives.map(x => x.state) : [], worst = l => ['bad', 'warn', 'unknown'].find(x => l.includes(x)) || 'ok';
+    return !d.length ? [Scene.state('disk')] : d.length > 4 ? [...d.slice(0, 3), worst(d.slice(3))] : d;
+  },
   /* The colour of every light: ok green, warn amber, bad red, off. A bay without a disk stays dark.
-     The first bay is the main disk. The strip tells the worst of the server itself; the backup disk speaks for itself. */
+     Each bay shows its own disk. The strip tells the worst of the server itself; the backup disk speaks for itself. */
   look() {
-    const tone = Scene.tone(), lit = Scene.litParts(), o = Object.fromEntries(Object.keys(LAMPS).map(k => [k, 'off'])), bays = Array.from({ length: Scene.drives() }, (_, i) => 'bay' + (i + 1));
+    const tone = Scene.tone(), lit = Scene.litParts(), o = Object.fromEntries(Object.keys(LAMPS).map(k => [k, 'off'])), bays = Scene.drives();
     if (tone === 'lost') return o;
     if (tone === 'dark') {
       if (lit.includes('immich')) o.nas = 'ok';
-      if (lit.includes('disk')) for (const k of bays) o[k] = 'ok';
+      if (lit.includes('disk')) bays.forEach((_, i) => { o['bay' + (i + 1)] = 'ok'; });
       if (lit.includes('backup')) o.box = o.copy = 'ok';
       return o;
     }
     const lamp = st => ['ok', 'warn', 'bad'].includes(st) ? st : 'off', own = ['disk', 'immich', 'system'].map(Scene.state);
-    for (const k of bays) o[k] = 'ok';
-    o.bay1 = lamp(Scene.state('disk'));
+    bays.forEach((st, i) => { o['bay' + (i + 1)] = lamp(st); });
     o.nas = lamp(['bad', 'warn', 'unknown', 'off'].find(x => own.includes(x)) || 'ok');
     o.box = lamp(Scene.state('backup'));
     const b = S.status && S.status.backup, there = b ? b.disk_present : null;     // null or missing: not known, the issue decides

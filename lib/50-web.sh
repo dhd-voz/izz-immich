@@ -264,6 +264,14 @@ web_need_python() {
     web_python_ok || { say_bad "$(t 'Trang điều khiển cần Python 3.12 trở lên' 'The control panel needs Python 3.12 or newer')"; return 1; }
 }
 
+# For the health of the disks. The page works without it and then says that the health is not known.
+web_want_smart() {
+    command -v smartctl >/dev/null 2>&1 && return 0
+    say_info "$(t 'Cài smartmontools để đọc sức khoẻ ổ đĩa' 'Installing smartmontools to read the health of the disks')"
+    { apt_get update -qq >>"$LOG_FILE" 2>&1; apt_install --no-install-recommends smartmontools; } && command -v smartctl >/dev/null 2>&1 && return 0
+    say_warn "$(t 'Chưa cài được smartmontools. Trang vẫn chạy nhưng không biết ổ nào sắp hỏng. Cài sau: sudo apt install smartmontools' 'Could not install smartmontools. The page works, but cannot tell when a disk is failing. Install it later: sudo apt install smartmontools')"
+}
+
 # Not the usual highest free number, which is 999 on a new Ubuntu: inside the
 # containers PostgreSQL and Valkey run as 999, so that user of the host owns the
 # files of the Immich database.
@@ -482,6 +490,7 @@ web_install() {
     fi
     web_need_port "$port" && web_need_python || return 1
     [ "$mode" = upgrade ] || web_sec_gate || return 1
+    web_want_smart
     web_need_user && web_need_dirs || { say_bad "$(t 'Không chuẩn bị được người dùng và thư mục' 'Could not prepare the user and folders')"; return 1; }
 
     WEB_NEW=""; WEB_NEW_MADE=false; WEB_PREV=""; WEB_PREV_TOOL=""; WEB_WAS_ON=true; WEB_WHY=""; WEB_OLD_PORT=$(web_port); WEB_OLD_OFF=$(state_get WEB_OFF)
