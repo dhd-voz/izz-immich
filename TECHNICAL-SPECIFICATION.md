@@ -855,7 +855,7 @@ The recovery marker covers a killed process or a power cut. Returning to the old
 - Self-update: no signing key in this version.
 - Alerts cannot be set up or viewed from the control panel.
 - "Undo" of Tailscale-only mode restores the earlier Compose snapshot, so later Compose edits are lost.
-- Parts of 4.1.0 have been exercised by automated tests only, not on real hardware.
+- 4.1.0 has been used in full on one real home server only; other hardware is covered by automated tests alone.
 
 ## 31. Operational security assumptions
 

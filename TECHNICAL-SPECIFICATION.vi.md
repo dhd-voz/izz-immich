@@ -857,7 +857,7 @@ Dấu phục hồi bao phủ trường hợp tiến trình bị kill hoặc mấ
 - Tự cập nhật: bản này chưa có khoá ký.
 - Chưa thiết lập hay xem cảnh báo được từ trang điều khiển.
 - "Hoàn tác" chế độ chỉ Tailscale trả về bản chụp Compose trước đó, nên chỉnh sửa Compose sau này sẽ mất.
-- Một số phần của 4.1.0 mới được thử bằng bộ thử tự động, chưa trên máy thật.
+- 4.1.0 mới được dùng đủ tính năng trên một máy chủ thật ở nhà; phần cứng khác mới chỉ qua bộ thử tự động.
 
 ## 31. Giả định an toàn vận hành
 
