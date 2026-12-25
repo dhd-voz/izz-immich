@@ -250,9 +250,9 @@ class Requests(Case):
         self.assertEqual(set(helper.ACTIONS), {
             "docker.start", "immich.start", "immich.repair", "disk.clean", "data.mount", "backup.run", "backup.mount",
             "backup.timer", "backup.setup", "backup.verify", "backup.restoretest", "immich.update", "immich.setup",
-            "tailscale.up", "tailscale.serve", "tool.update"})
+            "tailscale.up", "tailscale.serve", "tool.update", "system.update"})
         high = {a for a, (risk, _) in helper.ACTIONS.items() if risk == "high"}
-        self.assertEqual(high, {"backup.setup", "immich.update", "immich.setup", "tool.update"})
+        self.assertEqual(high, {"backup.setup", "immich.update", "immich.setup", "tool.update", "system.update"})
 
     def test_extra_missing_and_wrongly_typed_arguments(self):
         for action, args in (("immich.start", {"cmd": "id"}), ("immich.update", {}), ("immich.update", {"version": ["v3.4.4"]}),
@@ -292,6 +292,25 @@ class Requests(Case):
         self.refused(self.plan("immich.update", {"version": "v4.0.1"}), "VERSION_NOT_OFFERED")   # that is the tool's
         self.assertTrue(self.plan("tool.update", {"version": "4.0.1"})["ok"])
         self.refused(self.plan("tool.update", {"version": "v4.0.1"}), "BAD_ARGUMENT")
+
+    def test_the_next_major_is_accepted_when_it_is_offered(self):
+        self.box.status(updates=[{"id": "immich", "current": "v3.4.3", "available": "v4.0.1", "action": "immich.update"}])
+        self.assertTrue(self.plan("immich.update", {"version": "v4.0.1"})["ok"])
+        self.refused(self.plan("immich.update", {"version": "v4.0.2"}), "VERSION_NOT_OFFERED")
+
+    def test_system_update_only_for_a_part_with_an_update(self):
+        self.box.status(updates=[{"id": "ubuntu", "available": "4 bản vá"}, {"id": "docker", "available": None}, {"id": "tool", "available": "4.1.0"}])
+        r = self.plan("system.update", {"what": "ubuntu"})
+        self.assertTrue(r["ok"])
+        self.assertEqual(r["plan"]["risk"], "high")
+        for v in ("docker", "tailscale"):               # current, and not in the status at all
+            self.refused(self.plan("system.update", {"what": v}), "NOTHING_TO_UPDATE")
+        for v in ("tool", "immich", "kernel", "", "Ubuntu", "ubuntu\n", "ubuntu,docker", "ubuntu;id", "--help"):
+            self.refused(self.plan("system.update", {"what": v}), "BAD_ARGUMENT")
+        for args in ({}, {"what": ["ubuntu"]}, {"what": "ubuntu", "force": "1"}):
+            self.refused(self.plan("system.update", args), "BAD_ARGUMENT")
+        self.box.status(updates=None)
+        self.refused(self.plan("system.update", {"what": "ubuntu"}), "NOTHING_TO_UPDATE")
 
     def test_old_missing_or_foreign_status_is_not_trusted(self):
         a = ("immich.update", {"version": "v3.4.4"})

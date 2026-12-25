@@ -140,7 +140,7 @@ X
     printf 'set=20261222-031700\nimmich_version=v3.4.3\ndb=ok\nlibrary=ok\nconfig=ok\nassets=48170\n' > "$TT/bk/sets/20261222-031700/manifest"
 }
 ISS_LOAD='PATH="$TT/stubs:$PATH"; . "'"$HERE"'/../lib/00-api.sh"; . "'"$HERE"'/../lib/10-issues.sh"; ISS_RUN_DIR="$TT/run"; ISS_BY_UUID="$TT/uuid"; '
-ISS_ACTIONS='for a in docker.start:low immich.start:low immich.repair:medium disk.clean:medium data.mount:medium backup.run:low backup.mount:low backup.timer:low backup.setup:medium immich.update:high tailscale.up:low tailscale.serve:medium tool.update:high; do api_register ${a%:*} ${a#*:}; done; '
+ISS_ACTIONS='for a in docker.start:low immich.start:low immich.repair:medium disk.clean:medium data.mount:medium backup.run:low backup.mount:low backup.timer:low backup.setup:medium immich.update:high tailscale.up:low tailscale.serve:medium tool.update:high system.update:high; do api_register ${a%:*} ${a#*:}; done; '
 # st [extra bash] : one status call; JSON in $J, milliseconds in $MS. The time
 # budget is wide, so that a busy test machine does not turn facts into "unknown";
 # BUDGET=3600 gives the real one, for the speed cases.
@@ -301,7 +301,12 @@ export S_VERSION=v3.3.5; iss_box; st; hit UPDATE_SECURITY "old version"; is "sec
 for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$TT/state/updates.cache" ] && break; sleep 0.5; done; st
 is "the newest version of the same major is offered" '([(u["current"], u["available"], u["checked"], u["action"]) for u in s["updates"] if u["id"]=="immich"], I["UPDATE_SECURITY"]["action"]["args"])' "([('v3.3.5', 'v3.4.4', True, 'immich.update')], {'version': 'v3.4.4'})"
 is "newer izz-immich is listed" '[u["available"] for u in s["updates"] if u["id"]=="tool"]' "['9.9.9']"
-printf 'immich_3=v3.4.3\nimmich_4=v4.0.1\n' > "$TT/state/updates.cache"; S_VERSION=v3.4.3; st; is "an unsupported major is shown without a button" '[(u["available"], u["checked"], u["action"]) for u in s["updates"] if u["id"]=="immich"]' "[('v4.0.1', True, None)]"
+u11='[(u["available"], u["checked"], u["action"]) for u in s["updates"] if u["id"]=="immich"]'
+printf 'immich_3=v3.4.3\nimmich_4=v4.0.1\n' > "$TT/state/updates.cache"; S_VERSION=v3.4.3; st; is "v4 is offered with a button" "$u11" "[('v4.0.1', True, 'immich.update')]"
+printf 'immich_3=v3.4.4\nimmich_4=v4.0.1\n' > "$TT/state/updates.cache"; st; is "a newer v3 comes before v4" "$u11" "[('v3.4.4', True, 'immich.update')]"
+printf 'immich_4=v4.0.1\nimmich_5=v5.0.0\n' > "$TT/state/updates.cache"; S_VERSION=v4.0.1; st; is "an unsupported major is shown without a button" "$u11" "[('v5.0.0', True, None)]"
+printf 'immich_2=v2.7.5\nimmich_3=v3.4.3\nimmich_4=v4.0.1\n' > "$TT/state/updates.cache"; S_VERSION=v2.7.5; st; is "v2 goes to v3 first" "$u11" "[('v3.4.3', True, 'immich.update')]"
+printf 'immich_2=v2.7.5\nimmich_4=v4.0.1\n' > "$TT/state/updates.cache"; st; is "v2 is never offered v4" "$u11" "[('v4.0.1', True, None)]"; S_VERSION=v3.4.3; printf 'immich_3=v3.4.3\nimmich_4=v4.0.1\n' > "$TT/state/updates.cache"
 n=$(wc -l < "$TT/github"); st; st; sleep 0.5; if [ "$(wc -l < "$TT/github")" = "$n" ]; then ok "GitHub is not asked again"; else bad "GitHub asked again"; fi
 S_VERSION='<no value>'; iss_box; st; hit UPDATE_SECURITY_UNKNOWN "version label missing"; unset S_VERSION
 export S_GITHUB=down; iss_box; st; for _ in 1 2 3 4 5 6 7 8 9 10; do [ -e "$TT/state/updates.fail" ] && break; sleep 0.5; done; st
@@ -338,6 +343,17 @@ S_SERVE=fail; iss_box; st; hit SERVE_MISMATCH_UNKNOWN "serve status fails"; no S
 gpubox() { iss_box; printf '    extends:\n      file: hwaccel.yml\n' >> "$TT/app/docker-compose.yml"; }
 export S_GPU="01:00.0 VGA compatible controller: NVIDIA"; gpubox; st; hit GPU_UNAVAILABLE "driver does not answer"; iss_box; st; no GPU_UNAVAILABLE "GPU not in use"; unset S_GPU
 export S_LSPCI=fail; gpubox; st; hit GPU_UNAVAILABLE_UNKNOWN "lspci fails"; iss_box; st; no GPU_UNAVAILABLE_UNKNOWN "GPU not in use"; unset S_LSPCI
+
+echo "== status json: updates of the system"
+pk11() { iss_box; mkdir -p "$TT/run"; { printf 'docker=29.5.0\ntailscale=1.98.8\napt=yes\n'; printf '%s\n' "$@"; } > "$TT/run/packages"; echo "$pp11" > "$TT/run/sec_patch.json"; }
+pp11='[{"code":"PATCHES_PENDING","severity":"warning","part":"system","title":{"vi":"a","en":"b"},"action":null,"guide":{"text":{"vi":"a","en":"b"},"command":"sudo apt update"}}]'
+ps11='sec_patch_json(){ :; };'; a11='{u["id"]: u["action"] for u in s["updates"] if u["id"] in ("ubuntu","docker","tailscale")}'
+U11='Inst jq [1.7] (1.7.1 Ubuntu:24.04/noble-security [amd64])'; D11='Inst docker-ce [5:29.5.0-1] (5:29.10.2-1 Docker CE:noble [amd64])'; T11='Inst tailscale [1.98.8] (1.104.4 Tailscale:noble [amd64])'
+pk11 "$U11" "Inst libc6 [1] (2 Ubuntu:24.04/noble-updates [amd64])" "$D11" "$T11"; st "$ps11"; is "each part with an update has the button" "$a11" "{'ubuntu': 'system.update', 'docker': 'system.update', 'tailscale': 'system.update'}"
+is "only Ubuntu's own packages are counted" '[(u["available"], u["security"]) for u in s["updates"] if u["id"]=="ubuntu"]' "[('2 bản vá', True)]"
+is "the issue installs them" '(I["PATCHES_PENDING"]["action"]["id"], I["PATCHES_PENDING"]["action"]["args"], I["PATCHES_PENDING"]["action"]["label"], I["PATCHES_PENDING"]["action"]["risk"], I["PATCHES_PENDING"]["guide"])' "('system.update', {'what': 'ubuntu'}, {'vi': 'Cài 2 bản vá Ubuntu', 'en': 'Install 2 Ubuntu updates'}, 'high', None)"
+pk11 "$D11"; st "$ps11"; is "only Docker waits: one button" "$a11" "{'ubuntu': None, 'docker': 'system.update', 'tailscale': None}"; is "and the issue keeps its guide" '(I["PATCHES_PENDING"]["action"], I["PATCHES_PENDING"]["guide"]["command"])' "(None, 'sudo apt update')"
+pk11 "$U11"; st "$ps11 unset 'API_ACTIONS[system.update]';"; is "without the action: no button, but the guide" '('"$a11"'["ubuntu"], I["PATCHES_PENDING"]["action"], bool(I["PATCHES_PENDING"]["guide"]))' "(None, None, True)"
 
 echo "== status json: other modules, odd names, speed"
 iss_box; m='bk_issues_json(){ printf "[{\"code\":\"BACKUP_SUSPECT\",\"severity\":\"critical\",\"part\":\"backup\",\"title\":{\"vi\":\"a\",\"en\":\"b\"}}]"; }; sec_patch_json(){ api_emit "[]"; }; sec_signs_json(){ echo broken; };'

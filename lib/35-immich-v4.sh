@@ -12,7 +12,7 @@
 #     <DB_DATA_LOCATION>/14.bak (immich-app/base-images, postgres/).
 #
 #  Entry points: v4_upgrade (terminal), v4_api_plan and v4_api_run (web),
-#  pg19_upgrade (terminal). Nothing here runs unless v4_enabled is true.
+#  pg19_upgrade (terminal).
 # =============================================================================
 V4_FROM="v3.4.3"                 # the only tested starting point is this or a later v3
 V4_PG14_IMAGE="ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0@sha256:bcf63357191b76a916ae5eb93464d65c07511da41e3bf7a8416db519b40b1c23"
@@ -23,7 +23,6 @@ V4_STALL_SEC=1200                # give up after this long without any sign of w
 V4_MAX_WAIT=21600                # and after this long in any case
 V4_IMAGE_GB=10                   # room for the new images
 
-v4_enabled() { [ "$IMMICH_MAX_MAJOR" -ge 4 ] || [ "${IZZ_ENABLE_V4:-}" = 1 ]; }
 # True when this update crosses into v4 and must therefore come through this
 # file. A running version that cannot be read is sent here too: it is refused.
 v4_is_move() {   # v4_is_move <running> <target>
@@ -209,7 +208,6 @@ v4_dbdir() { local d; d=$(env_get DB_DATA_LOCATION "$APP_DIR/.env"); [[ -z "$d" 
 # Shared by both plans. Fills V4_FACTS.
 v4_common_checks() {
     V4_NOTES=(); V4_FACTS=""
-    v4_enabled || v4_note block "Hỗ trợ Immich v4 đang là bản thử nghiệm và chưa bật." "Immich v4 support is experimental and not switched on."
     command -v python3 >/dev/null 2>&1 || { v4_note block "Thiếu python3." "python3 is missing."; return; }
     if restore_interrupted; then v4_note block "Lần khôi phục trước còn dở. Hãy vào Sửa lỗi trước." "A previous restore is unfinished. Open Repair first."; fi
     [ "$(state_get UPDATE_IN_PROGRESS)" != 1 ] || v4_note block "Lần cập nhật trước còn dở. Hãy vào Sửa lỗi trước." "A previous update is unfinished. Open Repair first."

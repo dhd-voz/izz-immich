@@ -23,7 +23,7 @@ gate() { [ "$FAIL" -eq 0 ] && return; echo "::endgroup::"; echo "STOPPED EARLY a
 said() { grep -qF -- "$1" "$WT_LOG"; }
 sec() { echo; echo "::group::$1"; }; end() { echo "::endgroup::"; }
 cat > "$W/pre.sh" <<X
-export PATH="$W/bin:\$PATH" IZZ_ENABLE_V4=1; source "$W/lib.sh"; clear(){ :; }; pause_return(){ :; }
+export PATH="$W/bin:\$PATH"; source "$W/lib.sh"; clear(){ :; }; pause_return(){ :; }
 mkdir -p "\$STATE_DIR"; chmod 700 "\$STATE_DIR"; WORK_DIR=\$(mktemp -d); platform_gate; scan_hardware
 # The registry rate-limits shared runners: retry the tool's own pull.
 source <(declare -f pull_guarded | sed '1s/pull_guarded/pull_once/')
@@ -108,7 +108,7 @@ fi
 people; import 12; is "photos users albums" "$(nums)" "12 2 1"; is "PostgreSQL" "$(pgv)" 14; disk; cp $APP/docker-compose.yml "$W/v3.yml"; gate "v3"; end
 
 sec "$V3 -> $V4 in the terminal"
-drive "" '0|1\n' "IMMICH_MAX_MAJOR=3; module_update; echo RC=\$?"; is "the normal update never leaves v3" "$(ver)" "$V3"
+drive "" '0|1\n' "module_update; echo RC=\$?"; is "the recommended update never leaves v3" "$(ver)" "$V3"
 drive "$V4\n" '0|3\n0|\n0|\n' "module_update; echo RC=\$?"; rc0 "upgrade verified"
 is "version" "$(ver)" "$V4"; is "nothing is lost" "$(nums)" "12 2 1"; is "PostgreSQL is still" "$(pgv)" 14
 docker exec immich_server sh -c 'touch /cache/t && rm /cache/t' && ok "/cache is writable" || bad "/cache"

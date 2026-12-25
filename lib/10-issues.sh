@@ -794,8 +794,10 @@ if installed:
     if cur:
         found = [newest.get(f"immich_{m}") for m in range(cur[0], MAX_MAJOR + 2)]
         found = [v for v in found if ver(v) and ver(v) > cur]
-        offer = next((v for v in found if ver(v)[0] <= MAX_MAJOR), None)
-        ahead = next((v for v in found if ver(v)[0] > MAX_MAJOR), None)
+        # The move to v4 starts from v3 only: anything older goes to v3 first.
+        top = MAX_MAJOR if cur[0] >= 3 else 3
+        offer = next((v for v in found if ver(v)[0] <= top), None)
+        ahead = next((v for v in found if ver(v)[0] > top), None)
         up_immich.update(available=offer or ahead, checked=cache_ok and f"immich_{cur[0]}" in newest, security=old,
                          action="immich.update" if offer and "immich.update" in ACTIONS else None)
     if old:
@@ -1195,6 +1197,13 @@ for i in got or []:
         low["guide"] = low["guide"] and i["guide"]
     else:
         issues.append(i)
+# What apt would install, by component. Read here because an issue offers it too.
+pk = read(f"{RUN}/packages") or ""
+pkv = keys(pk)
+inst = re.findall(r"^Inst (\S+)(?: \[[^\]]*\])? \((\S+) ([^)]*)", pk, re.M)
+apt = pkv.get("apt") == "yes"
+groups = {"docker": ("docker-ce", "docker.io"), "tailscale": ("tailscale",)}
+patches = [x for x in inst if not any(x[0] in g for g in groups.values())]
 for name, code, vi, en in (("sec_patch", "PATCHES_PENDING", "máy đã vá đủ chưa", "whether the server is patched"),
                            ("sec_signs", "SIGNS_OF_INTRUSION", "có dấu hiệu bất thường không", "whether there are unusual signs")):
     if fact(f"has_{name}_json") is None:
@@ -1204,6 +1213,10 @@ for name, code, vi, en in (("sec_patch", "PATCHES_PENDING", "máy đã vá đủ
     got = foreign(read(path)) if fresh and (read(path) or "").strip() else None
     if got is None:
         unknown(code, "system", vi, en, "Đang kiểm tra lần đầu, hoặc lần kiểm tra bị lỗi.", "The first check is still running, or the check failed.")
+    for i in got or []:
+        # Only for Ubuntu's own packages: that is what this button installs, and what the helper accepts.
+        if i["code"] == "PATCHES_PENDING" and patches and "system.update" in ACTIONS:
+            i["action"], i["guide"] = act("system.update", f"Cài {len(patches)} bản vá Ubuntu", f"Install {len(patches)} Ubuntu update{'s' if len(patches) > 1 else ''}", what="ubuntu"), None
     issues += got or []
 
 # ---- Telegram bot: a bot that fails cannot say so itself ------------------------------------
@@ -1387,25 +1400,19 @@ osr = keys(read("/etc/os-release"))
 up = read("/proc/uptime")
 
 # ---- Updates of the system, links --------------------------------------------------------------------
-pk = read(f"{RUN}/packages") or ""
-pkv = keys(pk)
-inst = re.findall(r"^Inst (\S+)(?: \[[^\]]*\])? \((\S+) ([^)]*)", pk, re.M)
-apt = pkv.get("apt") == "yes"
-groups = {"docker": ("docker-ce", "docker.io"), "tailscale": ("tailscale",)}
-rest = [x for x in inst if not any(x[0] in g for g in groups.values())]
-waiting = V(f"{len(rest)} bản vá", f"{len(rest)} patches")
+waiting = V(f"{len(patches)} bản vá", f"{len(patches)} patches")
 if installed and fact("s_UPDATE_IN_PROGRESS") == "1" and ver(fact("s_UPDATE_TARGET_VERSION")):
     # The unfinished target is the only version that may be asked for now.
     up_immich.update(available=fact("s_UPDATE_TARGET_VERSION"), action="immich.update" if open_ok and "immich.update" in ACTIONS else None)
 if present & {*DATA, "DB_LOOKS_EMPTY"}:
     up_immich["action"] = None          # as for the issues: never start over missing data
-updates = [up_immich, {"id": "ubuntu", "current": osr.get("VERSION_ID", "").strip('"'), "available": waiting if rest else None, "checked": apt,
-                       "security": any("-security" in x[2] for x in rest), "action": None}]
+updates = [up_immich, {"id": "ubuntu", "current": osr.get("VERSION_ID", "").strip('"'), "available": waiting if patches else None, "checked": apt,
+                       "security": any("-security" in x[2] for x in patches), "action": "system.update" if patches and "system.update" in ACTIONS else None}]
 for g, names_ in groups.items():
     new = next((x for x in inst if x[0] in names_), None)
     # Not installed: nothing to check, so current is null and checked is true.
     updates.append({"id": g, "current": pkv.get(g) or None, "available": new[1] if new else None, "checked": shutil.which(g) is None or (apt and bool(pkv.get(g))),
-                    "security": bool(new) and "-security" in new[2], "action": None})
+                    "security": bool(new) and "-security" in new[2], "action": "system.update" if new and "system.update" in ACTIONS else None})
 tool_new, latest = newest.get("tool"), newest.get("tool_latest")
 tool_up = bool(ver(tool_new)) and ver(tool_new) > ver(TOOL)
 updates.append({"id": "tool", "current": TOOL, "available": tool_new if tool_up else None, "checked": cache_ok and bool(ver(latest)) and (tool_up or ver(latest) <= ver(TOOL)), "security": False,

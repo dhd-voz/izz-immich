@@ -102,6 +102,17 @@ def version(update_id, pattern):
     return check
 
 
+def component(value, status):
+    """A part of the system that has an update waiting by the last measurement."""
+    if value not in ("ubuntu", "docker", "tailscale"):
+        raise bad_argument()
+    updates = status().get("updates")
+    for u in updates if isinstance(updates, list) else []:
+        if isinstance(u, dict) and u.get("id") == value and u.get("available"):
+            return
+    raise Refuse("NOTHING_TO_UPDATE", "Phần này không có bản cập nhật nào chờ cài.", "No update is waiting for this part.")
+
+
 def remote(value, _status):
     match(r"tailscale|none", value)
 
@@ -123,6 +134,7 @@ ACTIONS = {
     "immich.setup": ("high", {"disk": disk("data", "system"), "backup": disk("backup", "later"), "remote": remote}),
     "tailscale.up": ("low", {}),
     "tailscale.serve": ("medium", {}),
+    "system.update": ("high", {"what": component}),
     "tool.update": ("high", {"version": version("tool", rf"{NUM}\.{NUM}\.{NUM}")}),
 }
 

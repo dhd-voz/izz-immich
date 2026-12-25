@@ -590,7 +590,7 @@ Operator được hướng tới Repair target đang pin hoặc dùng Backup & R
 
 ### 16.6 Thế hệ Immich được hỗ trợ
 
-`IMMICH_MAX_MAJOR` (3) là major mới nhất bản này đã được thử. Update, cài mới, adopt và reinstall không bao giờ vượt qua nó, dù target được gợi ý hay nhập tay. `IMMICH_SECURITY_FLOOR` (v3.4.3) là bản cũ nhất không còn lỗ hổng nghiêm trọng đã biết; dashboard cảnh báo khi thấp hơn, và cài mới dùng bản này khi không đọc được GitHub.
+`IMMICH_MAX_MAJOR` (4) là major mới nhất bản này đã được thử. Update, adopt và reinstall không bao giờ vượt qua nó, dù target được gợi ý hay nhập tay. Cài mới dùng `IMMICH_INSTALL_MAJOR` (3). `IMMICH_SECURITY_FLOOR` (v3.4.3) là bản cũ nhất không còn lỗ hổng nghiêm trọng đã biết; dashboard cảnh báo khi thấp hơn, và cài mới dùng bản này khi không đọc được GitHub.
 
 ## 17. Repair
 
@@ -761,9 +761,11 @@ Lệnh: `web install [--port N]`, `pair`, `status`, `off`, `on`, `tailscale [off
 |---|---|
 | `docker.start`, `immich.start`, `backup.run`, `backup.mount`, `backup.timer`, `backup.verify`, `backup.restoretest`, `tailscale.up` | low |
 | `immich.repair`, `disk.clean`, `data.mount`, `tailscale.serve` | medium |
-| `backup.setup`, `immich.update`, `immich.setup`, `tool.update` | high (PIN) |
+| `backup.setup`, `immich.update`, `immich.setup`, `system.update`, `tool.update` | high (PIN) |
 
 Quy trình: lập kế hoạch, xác nhận, chạy. Không có việc khôi phục, xoá, định dạng, hạ phiên bản, tường lửa, hay đường dẫn và lệnh tự do. Chỉ báo thành công sau khi đo lại độc lập. Mỗi lúc một job. Sau reboot, job còn `running` thành `interrupted` và không tự chạy lại. `disk.clean` chỉ dọn image cũ, journal và cache apt, không đụng ảnh, database hay bản sao lưu. `tailscale.serve` làm tên máy xuất hiện trong sổ chứng chỉ công khai.
+
+`system.update` cài các gói đang chờ cho một trong ba phần `ubuntu`, `docker`, `tailscale`. `ubuntu` chạy `apt-get upgrade --with-new-pkgs`, nên gồm cả Docker và Tailscale nếu chúng đang chờ. Việc này không gỡ gói nào, giữ tệp cấu hình đã sửa, không đổi phiên bản Ubuntu và không khởi động lại máy. Nó từ chối khi có gói cài dở, `/` còn dưới 3 GB, `/boot` riêng còn dưới 300 MB mà có nhân mới, còn lần khôi phục hoặc cập nhật Immich dở dang, hoặc database không ở đúng chỗ khi Docker sắp khởi động lại. Chỉ báo thành công khi mô phỏng mới không còn gói nào cần cài, `dpkg --audit` sạch, và Docker, Immich, Tailscale chạy lại nếu trước đó đang chạy.
 
 ## 25. Cảnh báo ra điện thoại
 
@@ -796,11 +798,11 @@ Chỉ đọc. Nó báo:
 
 Tệp khoá và cron chỉ được đọc khi là tệp thường, tối đa 1 MB, có giới hạn thời gian. Phần này không bao giờ khẳng định máy sạch, vì root có thể giấu. Mốc được lưu từ menu terminal, chỉ sau khi đã hiện báo cáo và người dùng gõ xác nhận; khi có dấu hiệu đáng ngờ thì từ chối, trừ khi gõ một xác nhận riêng. Khi chưa có mốc, kết quả được ghi là chưa đủ và `web install` yêu cầu xem lại.
 
-## 27. Nâng lên Immich v4 (thử nghiệm)
+## 27. Nâng lên Immich v4
 
-Mặc định tắt. Chỉ bật cho phiên terminal mở bằng `sudo IZZ_ENABLE_V4=1 izz-immich`; job của web không có biến này. Điều kiện: Immich từ v3.4.3 và đang khoẻ, bản sao lưu mới, chính bản đó đã khôi phục thử đạt, VectorChord từ 0.4 (image database có thể được nâng lên 0.4.3, vẫn PostgreSQL 14), ổ hệ thống còn ít nhất 10 GB. Điện thoại cần ứng dụng từ v3. File Compose thêm `./cache:/cache`. Ảnh, người dùng, album được đếm trước và sau. Chỉ quay lại được bằng cách khôi phục bản sao lưu.
+Có trong menu và trên trang điều khiển (`immich.update`, cần PIN). Trong menu, bản v3 mới nhất vẫn là lựa chọn nên dùng; trang đề nghị v4 khi không còn bản v3 nào mới hơn. Các thế hệ cũ hơn phải lên v3 trước. Điều kiện: Immich từ v3.4.3 và đang khoẻ, bản sao lưu mới, chính bản đó đã khôi phục thử đạt, VectorChord từ 0.4 (image database có thể được nâng lên 0.4.3, vẫn PostgreSQL 14), ổ hệ thống còn ít nhất 10 GB. Điện thoại cần ứng dụng từ v3. File Compose thêm `./cache:/cache`. Ảnh, người dùng, album được đếm trước và sau. Chỉ quay lại được bằng cách khôi phục bản sao lưu.
 
-PostgreSQL 19 là bước riêng, không bắt buộc, trong menu; cluster cũ được giữ ở `<DB_DATA_LOCATION>/14.bak`.
+PostgreSQL 19 là bước riêng, không bắt buộc, chỉ có trong menu terminal; cluster cũ được giữ ở `<DB_DATA_LOCATION>/14.bak`.
 
 ## 28. Tự cập nhật công cụ
 
@@ -842,9 +844,9 @@ Các host apt/dpkg khác được xử lý bảo thủ cho đến khi project va
 
 Sau khi target release có thể đã migrate database, izz-immich không coi việc start image cũ là rollback an toàn. Recovery dựa trên pre-upgrade backup set thay vì automatic image downgrade.
 
-### 30.8 Immich v4 còn thử nghiệm
+### 30.8 Lên Immich v4 là một chiều
 
-Mặc định Update không chuyển sang Immich v4 và `IMMICH_MAX_MAJOR` vẫn là 3. Đường nâng ở mục 27 phải được bật rõ ràng.
+Sau khi nâng theo mục 27, chỉ quay lại v3 được bằng cách khôi phục bản sao lưu. Cài mới bắt đầu ở v3, và chưa hỗ trợ bản nào sau v4.
 
 ### 30.9 Restore bị ngắt giữa chừng
 

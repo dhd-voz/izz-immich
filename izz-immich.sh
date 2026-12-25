@@ -32,9 +32,9 @@ IMMICH_UPSTREAM_REPO="https://github.com/immich-app/immich"
 # Highest Immich MAJOR this release has been tested with. Nothing in this tool
 # may move an installation past it: a new major changes the database image and
 # the Compose layout, and Immich does not support downgrades.
-IMMICH_MAX_MAJOR=3
-# Opt-in trial of Immich v4: sudo IZZ_ENABLE_V4=1 izz-immich
-[ "${IZZ_ENABLE_V4:-}" = 1 ] && IMMICH_MAX_MAJOR=4
+IMMICH_MAX_MAJOR=4
+# A new installation starts on this major. v4 is reached by the upgrade only.
+IMMICH_INSTALL_MAJOR=3
 # First release with every security fix known when this version was published.
 # v3.4.3 fixes a critical remote code execution through uploaded files.
 IMMICH_SECURITY_FLOOR="v3.4.3"
@@ -934,11 +934,11 @@ immich_latest_in_major() {
 
 immich_major() { local m="${1#v}"; m="${m%%.*}"; [[ "$m" =~ ^[0-9]+$ ]] && printf '%s' "$m"; }
 
-# Version for a brand-new installation: newest release of the tested major,
+# Version for a brand-new installation: newest release of IMMICH_INSTALL_MAJOR,
 # never older than the security floor. Offline lookups fall back to the floor.
 immich_install_version() {
     local v
-    v=$(immich_latest_in_major "$IMMICH_MAX_MAJOR") || v=""
+    v=$(immich_latest_in_major "$IMMICH_INSTALL_MAJOR") || v=""
     if [ -z "$v" ] || [ "$(version_target_relation "$v" "$IMMICH_SECURITY_FLOOR")" = newer ]; then
         v="$IMMICH_SECURITY_FLOOR"
     fi
@@ -5922,7 +5922,7 @@ Run Repair first; if rollback is required, use Backup & Restore.")" 18 82
         return 1
     fi
 
-    local cmaj next=""
+    local cmaj nmaj next=""
     cmaj=$(immich_major "$current")
     if [ "$cmaj" -gt "$IMMICH_MAX_MAJOR" ]; then
         msg "$(t "Bạn đang chạy Immich $current. Bản izz-immich này mới được thử tới Immich v${IMMICH_MAX_MAJOR}, nên không cập nhật giúp được.
@@ -5938,7 +5938,9 @@ https://docs.immich.app/install/upgrading/")" 13 78
 
     say_info "$(t 'Đang tìm phiên bản mới...' 'Looking for new versions...')"
     latest=$(immich_latest_in_major "$cmaj") || latest=""
-    [ "$cmaj" -lt "$IMMICH_MAX_MAJOR" ] && { next=$(immich_latest_in_major "$IMMICH_MAX_MAJOR") || next=""; }
+    # The move to v4 starts from v3 only: anything older goes to v3 first.
+    nmaj=$IMMICH_MAX_MAJOR; [ "$cmaj" -ge 3 ] || nmaj=3
+    [ "$cmaj" -lt "$nmaj" ] && { next=$(immich_latest_in_major "$nmaj") || next=""; }
     local -a items=()
     # Never recommend a version without the known security fix: all of v2 lacks it.
     local note floor_note=""
@@ -5950,7 +5952,7 @@ https://docs.immich.app/install/upgrading/")" 13 78
     if [ -n "$next" ]; then
         if has_security_floor "$next"; then note="$(t '(CÓ bản vá, đọc kỹ thay đổi)' '(HAS the fix, read the changes)')"
         else note="$(t '(CHƯA có bản vá bảo mật)' '(NO security fix)')"; fi
-        items+=("3" "$(t "Lên thế hệ mới v${IMMICH_MAX_MAJOR}: $next" "Next generation v${IMMICH_MAX_MAJOR}: $next") $note")
+        items+=("3" "$(t "Lên thế hệ mới v${nmaj}: $next" "Next generation v${nmaj}: $next") $note")
     fi
     has_security_floor "$current" || floor_note="$(t "Bản vá lỗi bảo mật nghiêm trọng chỉ có từ $IMMICH_SECURITY_FLOOR trở lên." \
                                                     "Only $IMMICH_SECURITY_FLOOR and later have the critical security fix.")
@@ -6000,10 +6002,10 @@ Only stable vMAJOR.MINOR.PATCH is accepted.")" 10 72
     if [ "$(immich_major "$target")" -gt "$IMMICH_MAX_MAJOR" ]; then
         msg "$(t "Chưa hỗ trợ lên $target.
 
-Immich v$((IMMICH_MAX_MAJOR + 1)) đổi cấu hình và phiên bản database, và không quay lại được. Bản izz-immich này chưa được thử với nó nên dừng lại để bảo vệ dữ liệu của bạn. Bản sau sẽ hỗ trợ." \
+Một thế hệ Immich mới có thể đổi cấu hình và database mà không quay lại được. Bản izz-immich này chưa được thử với Immich v$((IMMICH_MAX_MAJOR + 1)) nên dừng lại để bảo vệ dữ liệu của bạn." \
                  "Updating to $target is not supported yet.
 
-Immich v$((IMMICH_MAX_MAJOR + 1)) changes the configuration and the database version, and there is no way back. This izz-immich release has not been tested with it and stops to protect your data. A later release will support it.")" 14 78
+A new generation of Immich may change the configuration and the database, with no way back. This izz-immich release has not been tested with Immich v$((IMMICH_MAX_MAJOR + 1)) and stops to protect your data.")" 14 78
         return 1
     fi
     if ! immich_release_exists "$target"; then

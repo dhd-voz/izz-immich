@@ -61,6 +61,7 @@ Text shown to people is always `{"vi": "...", "en": "..."}` (written **T** below
 `immich.admin_exists`: `false` on a new installation without an administrator, `null` when it could not be measured. A new installation is not `DB_LOOKS_EMPTY`; in doubt (photo files on disk, a backup that may hold photos, accounts seen earlier) the issue is reported.
 `backup.last_verify_at`, `backup.last_restoretest_at`: epoch or `null`, from the state keys `BACKUP_LAST_VERIFY` and `BACKUP_LAST_RESTORETEST`.
 `updates` always has the five entries. `available:null` means no newer version, but only when `checked` is `true`; `checked:false` means it could not be measured. `current:null` with `checked:true`: not installed. `action:null`: shown, no button (for example an Immich major this tool does not support yet). For `ubuntu`, `available` is a phrase in the tool's language ("4 bản vá").
+`ubuntu`, `docker` and `tailscale` have `action:"system.update"` when `available` is set; it is started with `what=<id>`. `ubuntu` counts neither Docker nor Tailscale, but installs them too when they wait, like `apt upgrade`; the plan then says so. While Ubuntu packages wait, `PATCHES_PENDING` offers the same action, otherwise its guide. For Immich v3.4.3 or later a v4 release has the button too (`immich.update`); a newer version of the running major comes first.
 `pending`: `null` or `{"workflow":"setup|repair|migrate","needs_reboot":true,"SETUP_DISK":"","SETUP_BACKUP":"","SETUP_REMOTE":""}`; the last three are the saved answers of an unfinished setup, or `null`.
 `disks`: on the system disk only the `/` entry has `ok_for:["data"]` (the choice `system`); its other partitions have none.
 `drives`: the physical disks inside the server in the order of the bays, the main disk first; `null` when they could not be measured. The registered backup disk is not listed, a USB disk or memory card only when the system or the data is on it. `health` is what the disk says about itself (`smartctl`, read in the background once an hour, never waking a sleeping disk), `null` when that is not known. `state` is the light: `health`, or `ok` when it is not known (`unknown` for a disk that had trouble and has not answered since the restart); for the first disk also its space, mounts and the database.
@@ -102,6 +103,7 @@ Codes: DOCKER_DOWN, IMMICH_DOWN, IMMICH_PARTIAL, IMMICH_NO_ANSWER, RESTART_LOOP,
 | `immich.setup` | high | `disk=<UUID or system>`, `backup=<UUID or later>`, `remote=tailscale or none` | first installation |
 | `tailscale.up` | low | | sign-in link as a `link` event |
 | `tailscale.serve` | medium | | HTTPS address for Immich |
+| `system.update` | high | `what=ubuntu` or `docker` or `tailscale` | install waiting packages; never removes one, never changes the Ubuntu release, never restarts the machine |
 | `tool.update` | high | `version=X.Y.Z` | signed izz-immich release only |
 
 There is no action for: restore, delete, format, downgrade, firewall, free-form paths or commands. The page shows the terminal command instead.
@@ -109,7 +111,7 @@ There is no action for: restore, delete, format, downgrade, firewall, free-form 
 `izz-immich api plan <action> [k=v]` → Plan `{"action","risk","title":T,"changes":[T],"warnings":[T],"minutes":5}` or `{"error":"CODE","message":T}`.
 `izz-immich api run <action> [k=v]` → events, one JSON per line; exit 0 only when verified. Helpers are in `lib/00-api.sh`.
 
-Events: `steps` (`steps:[{id,title:T,check:T}]`, always first), `step` (`id`, `state: run|ok|fail`), `progress` (`id,done,total,unit`), `log` (`line`), `measure` (`label:T,before,after`), `no_return` (`id`), `link` (`url,title:T`), `result` (`state: succeeded|verify_failed|failed|needs_reboot`, `title:T`, `detail:T`, always last). All carry `t`.
+Events: `steps` (`steps:[{id,title:T,check:T}]`, always first), `step` (`id`, `state: run|ok|fail`), `progress` (`id,done,total,unit`; `system.update` counts in `packages`), `log` (`line`), `measure` (`label:T,before,after`), `no_return` (`id`), `link` (`url,title:T`), `result` (`state: succeeded|verify_failed|failed|needs_reboot`, `title:T`, `detail:T`, always last). All carry `t`.
 
 ## 4. Helper socket (newline-delimited JSON, one request per connection)
 
