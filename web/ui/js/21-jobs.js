@@ -114,7 +114,7 @@ const word = s => (Object.hasOwn(WORD, s) ? WORD[s]() : t('Không rõ kết qu�
 const live = () => (S.job && S.job.job && !(S.job.job.state !== 'running' && App.store.get('seen-job') === S.job.job.id) ? S.job : null);
 /* The step to show: the running or failed one, else the first that is not done. */
 const at = j => { const n = j.steps.findIndex(s => s.state === 'run' || s.state === 'fail'); return n >= 0 ? n : j.steps.findIndex(s => s.state !== 'ok'); };
-const UNIT = { files: ['tệp', 'files'], photos: ['ảnh', 'photos'], assets: ['ảnh và video', 'photos and videos'] };
+const UNIT = { files: ['tệp', 'files'], photos: ['ảnh', 'photos'], assets: ['ảnh và video', 'photos and videos'], packages: ['gói', 'packages'] };
 function amount(p) {
   if (!p || !Number.isFinite(+p.done)) return '';
   if (/^(b|bytes)$/i.test(p.unit)) return +p.total ? `${App.gb(p.done / 1e9)} / ${App.gb(p.total / 1e9)}` : App.gb(p.done / 1e9);
@@ -127,6 +127,7 @@ const HINT = {
   'backup.mount': () => t('Kiểm tra dây và nguồn của ổ, đổi cổng USB, chờ khoảng 10 giây rồi thử lại.', 'Check the disk\'s cable and power, try another USB port, wait 10 seconds, then try again.'),
   'backup.run': () => t('Kiểm tra ổ sao lưu còn cắm và còn chỗ trống, rồi thử lại.', 'Make sure the backup disk is connected and has free space, then try again.'),
   'disk.clean': () => t('Nếu vẫn thiếu chỗ, chuyển bớt tệp không thuộc Immich sang ổ khác. Đừng xoá tệp trong thư mục của Immich.', 'If space is still low, move files that aren\'t part of Immich to another disk. Don\'t delete anything in the Immich folder.'),
+  'system.update': () => t('Kiểm tra máy chủ còn mạng và còn chỗ trống rồi thử lại. Nếu vẫn hỏng, chạy sudo dpkg --configure -a trong terminal của máy chủ.', 'Make sure the server is online and has free space, then try again. If it still fails, run sudo dpkg --configure -a in a terminal on the server.'),
   'tailscale.up': () => t('Liên kết đăng nhập chỉ dùng được một lúc. Thử lại để lấy liên kết mới.', 'Sign-in links expire quickly. Try again to get a new one.'),
 };
 function outcome(j) {
