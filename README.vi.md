@@ -12,7 +12,7 @@
 
 Công cụ chạy bằng quyền root và có thể làm mất dữ liệu nếu dùng sai. Hãy có bản sao lưu trước khi làm việc lớn.
 
-> **v4.1.0 là bản thử nghiệm.** Đã qua các bài thử tự động, gồm cả Immich thật trên máy của GitHub. Chưa thử: khởi động lại cả máy chủ tại nhà, bot Telegram thật, mở trang qua Tailscale, điện thoại thật. Nên thử trên máy phụ trước, hoặc dùng [v3.4.1](https://github.com/dhd-voz/izz-immich/tree/404fd3f575fcba7daf89e8e6de704c76e433f3f9) chỉ có menu trong terminal.
+> **v4.1.0 là bản thử nghiệm.** Đã qua các bài thử tự động, gồm cả Immich thật trên máy của GitHub, và tác giả đã dùng đủ tính năng trên một máy chủ thật ở nhà: khởi động lại máy, bot Telegram, mở trang qua Tailscale, điện thoại. Đó mới là một máy, phần cứng của bạn có thể khác. Nên thử trên máy phụ trước, hoặc dùng [v3.4.1](https://github.com/dhd-voz/izz-immich/tree/404fd3f575fcba7daf89e8e6de704c76e433f3f9) chỉ có menu trong terminal.
 
 ## Cần có
 
@@ -221,7 +221,7 @@ Thấy dấu hiệu đáng ngờ thì công cụ từ chối cài trang điều 
 
 ## Giới hạn đã biết
 
-- Một số phần mới được thử bằng bộ thử tự động và máy ảo, chưa thử trên máy thật. Hãy xem là bản mới và giữ sao lưu.
+- Bản này mới được dùng thật trên một máy chủ. Phần cứng khác có thể gặp lỗi chưa biết, hãy giữ sao lưu.
 - Chưa tự cập nhật được (chưa có khoá ký).
 - Cảnh báo thiết lập trong menu hoặc bằng lệnh. Trang chưa cho biết ntfy đang bật hay tắt.
 - Tin ntfy viết bằng cả hai ngôn ngữ.

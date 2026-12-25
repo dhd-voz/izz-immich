@@ -12,7 +12,7 @@
 
 It runs as root and can destroy data when misused. Have a backup before any big step.
 
-> **v4.1.0 is experimental.** It passed the automated tests, including real Immich servers on GitHub's machines. Not yet tried: a full reboot of a home server, a real Telegram bot, Tailscale access to the page, and real phones. Try it on a spare machine first, or stay on the terminal-only [v3.4.1](https://github.com/dhd-voz/izz-immich/tree/404fd3f575fcba7daf89e8e6de704c76e433f3f9).
+> **v4.1.0 is experimental.** It has passed the automated tests, including a real Immich on GitHub's machines, and the author has used all its features on one real home server: restarting the machine, the Telegram bot, opening the page through Tailscale, a phone. That is a single machine, and your hardware may differ. Try it on a spare machine first, or use [v3.4.1](https://github.com/dhd-voz/izz-immich/tree/404fd3f575fcba7daf89e8e6de704c76e433f3f9), which has only the terminal menu.
 
 ## You need
 
@@ -221,7 +221,7 @@ With suspicious signs the control panel is not installed.
 
 ## Known limits
 
-- Some parts have only been tried with automated tests and virtual machines, not on real hardware. Treat this as a new release and keep backups.
+- This release has been used for real on one server only. Other hardware may show problems nobody has seen yet, so keep backups.
 - No self-update yet (no signing key).
 - Alerts are set up in the menu or by command. The page does not say whether ntfy is on.
 - ntfy messages are written in both languages.
