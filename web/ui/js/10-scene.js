@@ -26,7 +26,7 @@ const LAMPS = {
   bay3: '707.1,630.8 713.8,631.2 711.2,675.4 704.5,675', bay4: '974.3,661.6 981.1,662.1 978.1,708.4 971.3,708',
   box: '1360.1,593.9 1666.5,623.6 1665.9,629.7 1359.5,600', copy: '1619.4,648.5 1625.6,649.1 1622.1,692.4 1615.9,691.9',
 };
-const NAME = { phone: ['Điện thoại', 'Phone'], net: ['Truy cập từ xa', 'Remote access'], immich: ['Immich', 'Immich'], disk: ['Ổ chính', 'Main disk'], backup: ['Ổ sao lưu', 'Backup disk'], system: ['Máy chủ', 'Server'] };
+const NAME = { phone: ['Điện thoại', 'Phone'], net: ['Truy cập từ xa', 'Remote access'], immich: ['Immich', 'Immich'], disk: ['Ổ đĩa', 'Disks'], backup: ['Ổ sao lưu', 'Backup disk'], system: ['Máy chủ', 'Server'] };
 const WORD = { ok: ['đang ổn', 'all good'], warn: ['nên xem', 'needs attention'], bad: ['cần sửa', 'fix now'], off: ['chưa dùng', 'not in use'], unknown: ['không rõ', 'unknown'] };
 
 const Scene = App.scene = {

@@ -38,7 +38,7 @@
 .short a{display:flex;align-items:center;gap:16px;min-height:64px;padding:8px 0;text-decoration:none}.short a>.ic{color:var(--ink-2)}.short a>span:not(.sr){display:grid;flex:1;min-width:0}.short a span span{font-size:14.5px;color:var(--ink-3)}.short a:hover .ic{color:var(--ink)}
 .notes li{display:grid;gap:4px;padding:14px 0}.notes span{font-size:15px;color:var(--ink-2)}
 .pp{display:grid;gap:22px}.pp>*{min-width:0}.pp .acts .btn{flex:1 1 auto}
-.kv{border-top:1px solid var(--line)}.kv div{display:flex;justify-content:space-between;gap:20px;padding:13px 0;border-bottom:1px solid var(--line)}.kv dt{color:var(--ink-3);font-size:15px}.kv dd{text-align:right;overflow-wrap:anywhere;min-width:0;font-size:15px}
+.kv{border-top:1px solid var(--line)}.kv div{display:flex;justify-content:space-between;gap:20px;padding:13px 0;border-bottom:1px solid var(--line)}.kv dt{color:var(--ink-3);font-size:15px}.kv dd{text-align:right;overflow-wrap:anywhere;min-width:0;font-size:15px}.kv.dl dt{min-width:0;overflow-wrap:anywhere}.kv.dl dd{flex:none;max-width:55%}
 .dchart figcaption{font-size:14px;color:var(--ink-3);margin-bottom:10px}.dchart svg{width:100%;height:auto;overflow:visible;border-bottom:1px solid var(--line-2)}
 .dchart path{fill:none;vector-effect:non-scaling-stroke}.dchart .cur{stroke:var(--ok);stroke-width:2;stroke-linejoin:round}.dchart .lim{stroke:var(--amber);stroke-dasharray:3 5;opacity:.7}.dchart circle{fill:var(--ink)}
 

@@ -145,7 +145,7 @@ const shortcuts = () => { const l = Object.keys(LINKS).filter(link); return l.le
 /* Something could not be measured, or is only worth knowing. Said here in full, because the issue list may be hidden. */
 const notes = part => { const n = open('info').filter(i => !part || i.part === part); return n.length ? `<section><h3>${t('Chưa rõ', 'Couldn\'t be checked')}</h3><ul class="rowlist notes">${n.map(i => `<li><b>${esc(T(i.title))}</b>${i.summary ? `<span>${esc(T(i.summary))}</span>` : ''}${i.guide ? `<span>${esc(T(i.guide.text))}</span>` : ''}</li>`).join('')}</ul></section>` : ''; };
 
-const kv = rows => `<dl class="kv">${rows.filter(Boolean).map(([k, v]) => `<div><dt>${k}</dt><dd>${v === '' || v == null ? none() : esc(v)}</dd></div>`).join('')}</dl>`;
+const kv = (rows, cls = '') => `<dl class="kv${cls}">${rows.filter(Boolean).map(([k, v]) => `<div><dt>${k}</dt><dd>${v === '' || v == null ? none() : esc(v)}</dd></div>`).join('')}</dl>`;
 const when = e => e ? `${App.clock(e)}, ${App.date(e)}` : '';
 /* Free space over the last days, with the 20 GB line. Plain numbers follow in words for those who cannot see it. */
 function diskChart() {
@@ -155,8 +155,8 @@ function diskChart() {
 <p class="ends"><span>${esc(App.date(d[0][0]))}: ${esc(App.gb(+d[0][1]))}</span><span>${t('Vạch vàng: 20 GB', 'Dashed: 20 GB')}</span><span>${esc(App.gb(+last[1]))}</span></p></figure>`;
 }
 /* The health of every disk, in the order of the bays. "Not known" is said, because its light is green as long as nothing bad is reported. */
-const HEALTH = { ok: ['ổn', 'good'], warn: ['có dấu hiệu xuống cấp', 'shows wear'], bad: ['sắp hỏng', 'failing'] };
-const drives = s => { const d = Array.isArray(s.drives) ? s.drives : []; return d.length ? `<h3>${t('Sức khoẻ từng ổ', 'Health of each disk')}</h3>` + kv(d.map((x, i) => [esc(t(`Khay ${i + 1}: `, `Bay ${i + 1}: `) + x.label + (has(x.size_gb) ? ', ' + App.gb(x.size_gb) : '')), HEALTH[x.health] ? t(...HEALTH[x.health]) : t('chưa đo được', 'not known')])) : ''; };
+const HEALTH = { ok: ['ổn', 'good'], warn: ['nên xem', 'needs a look'], bad: ['sắp hỏng', 'failing'] };
+const drives = s => { const d = Array.isArray(s.drives) ? s.drives : []; return d.length ? `<h3>${t('Sức khoẻ từng ổ', 'Health of each disk')}</h3>` + kv(d.map((x, i) => [esc(t(`Ổ ${i + 1}: `, `Disk ${i + 1}: `) + x.label + (has(x.size_gb) ? ', ' + App.gb(x.size_gb) : '')), HEALTH[x.health] ? t(...HEALTH[x.health]) : t('chưa đo được', 'not known')]), ' dl') : ''; };
 const PART = {
   phone: s => `<p class="dim">${t('Ứng dụng Immich trên điện thoại gửi ảnh mới về máy này.', 'The Immich app on your phone sends new photos to this server.')}</p>${kv([[t('Điện thoại', 'Phones'), T(App.part('phone').fact)], [t('Địa chỉ Immich', 'Immich address'), link('immich') || '']])}<div class="acts"><button type="button" class="btn line" data-a="go:settings">${t('Thêm điện thoại', 'Add a phone')}</button></div>`,
   net: s => `<p class="dim">${t('Tailscale là đường riêng giữa điện thoại và máy. Không mở cổng nào ra Internet.', 'Tailscale is a private connection between your phone and the server. Nothing is open to the internet.')}</p>${kv([[t('Điện thoại', 'Phones'), T(App.part('phone').fact)], [t('Địa chỉ Immich', 'Immich address'), link('immich') || '']])}<div class="acts"><button type="button" class="btn line" data-a="go:settings">${t('Thiết lập truy cập từ xa', 'Remote access settings')}</button></div>`,
@@ -183,7 +183,7 @@ function listing() {
   const days = has(h.uptime_s) ? Math.floor(h.uptime_s / 86400) : null, net = App.part('net').state, ph = T(App.part('phone').fact);
   const rows = [
     ['immich', 'immich', t('Ảnh và video', 'Photos and videos'), q || (Scene.state('immich') === 'bad' ? 'Immich ' + T(App.part('immich').fact) : [has(im.assets) && n0(im.assets), im.version && 'Immich ' + im.version].filter(Boolean).join(', ')), 'part:immich', col('immich')],
-    ['disk', 'disk', t('Ổ chính', 'Main disk'), q || (has(m.disk_free_gb) ? t(`Còn ${App.gb(+m.disk_free_gb)}`, `${App.gb(+m.disk_free_gb)} free`) + (has(m.disk_total_gb) ? t(` trên ${App.gb(+m.disk_total_gb)}`, ` of ${App.gb(+m.disk_total_gb)}`) : '') : none()), 'part:disk', col('disk')],
+    ['disk', 'disk', t('Ổ đĩa', 'Disks'), q || (has(m.disk_free_gb) ? t(`Còn ${App.gb(+m.disk_free_gb)}`, `${App.gb(+m.disk_free_gb)} free`) + (has(m.disk_total_gb) ? t(` trên ${App.gb(+m.disk_total_gb)}`, ` of ${App.gb(+m.disk_total_gb)}`) : '') : none()), 'part:disk', col('disk')],
     ['backup', 'backup', t('Sao lưu', 'Backup'), q || (!bk.enabled ? t('Chưa bật', 'Off') : App.issueOfPart('backup') ? T(App.part('backup').fact) : bk.last_ok_at ? t(`Xong lúc ${App.clock(bk.last_ok_at)} ${App.date(bk.last_ok_at)}`, `Done at ${App.clock(bk.last_ok_at)} ${App.date(bk.last_ok_at)}`) : t('Chưa có bản nào', 'None yet')), 'go:backup', col('backup')],
     ['net', 'net', t('Truy cập từ xa', 'Remote access'), q || (net === 'off' ? t('Chưa bật', 'Off') : 'Tailscale ' + T(App.part('net').fact) + (ph && net === 'ok' ? ', ' + ph.replace(/^(\d+) máy nối$/, '$1 điện thoại').replace(/^(\d+) (linked|connected)$/, (_, n) => n + (n === '1' ? ' phone' : ' phones')) : '')), 'part:net', col('net')],
     ['system', 'system', t('Máy chủ', 'Server'), q || [has(m.temp_c) && n0(m.temp_c) + ' °C', days != null && t(`chạy ${days} ngày`, `up ${days} days`)].filter(Boolean).join(', '), 'part:system', col('system')],
@@ -204,7 +204,7 @@ App.view('home', {
     const problems = App.issues().filter(i => i.severity !== 'info'), p = PART[S.sel] ? S.sel : null;
     if (App.unknown() && App.panelOffline) return App.panelOffline() + (p || S.open ? '' : listing());
     if (App.unknown() && !problems.length) return `<section><h2>${t('Chưa có số đo mới', 'No recent check')}</h2><p class="dim">${t('Immich có thể vẫn chạy bình thường. Trang này chỉ không đo được, nên không kết luận.', 'Immich may be running fine. This page just can\'t tell right now.')}</p></section>${notes()}${shortcuts()}`;
-    if (App.issueDetail && App.issueDetail()) return App.issueDetail();
+    if (App.issueDetail && App.issueDetail()) return App.issueDetail() + (S.sel === 'disk' ? drives(S.status) : '');
     if (p) return (problems.some(i => i.part === p) ? App.issueRows(problems.filter(i => i.part === p)) : '') + partPanel(p);
     return (App.panelIssues && (problems.length || S.job) ? App.panelIssues() : '') + security() + notes() + listing();
   },
