@@ -270,8 +270,72 @@ class Work(unittest.TestCase):
     def test_security_is_first_and_separate(self):
         p = self.open("patch", "update"); s = self.text(p)
         self.assertIn("bảo mật", self.text(p, "#page h2")); self.assertLess(s.index("Immich"), s.index("Docker"))
-        self.assertLess(s.index("Ubuntu"), s.index("Tailscale")); self.assertIn("sudo apt upgrade", s)
+        self.assertLess(s.index("Ubuntu"), s.index("Tailscale"))
         p.click("#up-immich"); p.wait_for_selector("#plan-pin")
+
+    def asked(self, p):
+        p.evaluate("() => { const f = App.data.plan; App.data.plan = (a, b) => { window.asked = [a, b]; return f(a, b); }; }")
+
+    def test_system_update_has_a_button_and_the_commands_are_folded(self):
+        p = self.open("patch", "update"); s = self.text(p)
+        self.assertIn("Cài 4 bản vá", self.text(p, "#up-ubuntu"))
+        self.assertIn("Tự chạy trong terminal", s); self.assertNotIn("sudo apt upgrade", s)
+        p.click("#up-run-ubuntu")
+        self.assertEqual(p.eval_on_selector_all("#up-row-ubuntu code", "e => e.map(x => x.textContent)"), ["sudo apt update", "sudo apt upgrade"])
+        p.evaluate("() => { App.s.status.measured_at += 3600; App.data.refresh = async () => {}; App.render(); }"); p.wait_for_timeout(80)
+        self.assertTrue(p.locator("#up-row-ubuntu details").evaluate("d => d.open"))       # a new measurement does not fold it again
+        self.asked(p); p.click("#up-ubuntu"); p.wait_for_selector("#plan-pin")
+        self.assertEqual(p.evaluate("window.asked"), ["system.update", {"what": "ubuntu"}])
+        self.assertIn("Không động tới", self.text(p, "#dlg"))
+        p.check("#plan-read"); p.fill("#plan-pin", "482915"); p.click("#plan-go")
+        p.wait_for_selector("#job[data-state=succeeded]")
+        self.assertIn("Gói đang chờ", self.text(p, "#job")); self.assertEqual(p.locator("#up-ubuntu").count(), 0)
+
+    def test_docker_and_tailscale_start_with_their_own_name(self):
+        p = self.open("ok", "update")
+        self.patch(p, "for (const u of S.status.updates) if (u.id === 'docker' || u.id === 'tailscale') Object.assign(u, { available: '99.1', action: 'system.update' })")
+        for what, name in (("docker", "Docker"), ("tailscale", "Tailscale")):
+            self.assertIn(f"Cập nhật {name} lên 99.1", self.text(p, f"#up-{what}"))
+            self.asked(p); p.click(f"#up-{what}"); p.wait_for_selector("#plan-pin")
+            self.assertEqual(p.evaluate("window.asked"), ["system.update", {"what": what}])
+            p.click("#dlg [data-a=close-dialog]")
+
+    def test_without_an_action_the_commands_are_the_only_way(self):
+        p = self.open("patch", "update"); self.patch(p, "S.status.updates[1].action=null")
+        self.assertEqual(p.locator("#up-ubuntu, #up-row-ubuntu details").count(), 0)
+        self.assertIn("sudo apt upgrade", self.text(p, "#up-row-ubuntu"))
+
+    def test_system_update_does_not_wait_for_a_backup(self):
+        p = self.open("bad", "update")
+        self.patch(p, "Object.assign(S.status.updates[1],{available:'7 bản vá',action:'system.update'})")
+        self.assertEqual(p.locator("#up-ubuntu").count(), 1)          # full disk and missing backup disk do not lock it
+        for code in ("RESTORE_INTERRUPTED", "UPDATE_UNVERIFIED"):
+            self.patch(p, f"S.status.issues=[{{code:'{code}',severity:'critical',part:'immich',title:{{vi:'Việc đang dở',en:'x'}},summary:null,why:null,evidence:[],blocked_by:[],action:null,guide:null,security:false,tech:''}}]")
+            self.assertEqual(p.locator("#up-ubuntu, #up-row-ubuntu details").count(), 0)
+            self.assertIn("Việc đang dở", self.text(p, "#up-why-ubuntu"))
+
+    def test_v4_is_offered_with_what_is_special_about_it(self):
+        p = self.open("v4", "update"); s = self.text(p, "#up-row-immich")
+        for x in ("một chiều", "khôi phục thử", "app Immich từ v3", "Nâng Immich lên v4.0.1", "Tự chạy trong terminal"):
+            self.assertIn(x, s)
+        self.assertNotIn("chưa hỗ trợ", s); self.assertIn("Cài 23 bản vá", self.text(p, "#up-ubuntu"))
+        self.asked(p); p.click("#up-immich"); p.wait_for_selector("#plan-pin")
+        self.assertEqual(p.evaluate("window.asked"), ["immich.update", {"version": "v4.0.1"}])
+        p.check("#plan-read"); p.fill("#plan-pin", "482915"); p.click("#plan-go"); p.wait_for_selector("#job")
+        self.assertIn("Khôi phục thử bản sao vừa làm", self.text(p, "#job .steps"))
+        p.wait_for_selector("#job[data-state=succeeded]"); self.assertEqual(p.locator("#up-immich").count(), 0)
+
+    def test_an_ordinary_update_has_no_restore_test_step(self):
+        p = self.open("patch", "update"); p.click("#up-immich"); p.check("#plan-read"); p.fill("#plan-pin", "482915"); p.click("#plan-go")
+        p.wait_for_selector("#job"); self.assertNotIn("Khôi phục thử", self.text(p, "#job .steps"))
+
+    def test_system_update_words(self):
+        p = self.open("ok")
+        self.assertTrue(all(p.evaluate("App.does('system.update')")))
+        self.job(p, "running", "{type:'step',id:'b',state:'run'},{type:'progress',id:'b',done:3,total:23,unit:'packages'}", "system.update")
+        p.wait_for_timeout(60); self.assertIn("3 / 23 gói", self.text(p, "#job"))
+        self.job(p, "failed", "{type:'step',id:'b',state:'fail'},{type:'result',state:'failed',title:{vi:'Hỏng',en:'x'},detail:{vi:'',en:''}}", "system.update")
+        self.assertIn("sudo dpkg --configure -a", self.text(p, "#job"))
 
     def test_unsupported_v4_is_explained(self):
         p = self.open("ok", "update"); self.patch(p, "Object.assign(S.status.updates[0],{available:'v4.0.2',action:null,security:false})")
@@ -290,7 +354,7 @@ class Work(unittest.TestCase):
     # ---- everywhere -----------------------------------------------------------
     def test_fits_and_is_touchable_and_stable(self):
         for w, h in ((320, 640), (390, 844), (820, 1100), (1100, 800), (1440, 900)):
-            for s, v in (("bad", "home"), ("ok", "backup"), ("patch", "update"), ("updatefail", "home")):
+            for s, v in (("bad", "home"), ("ok", "backup"), ("patch", "update"), ("v4", "update"), ("updatefail", "home")):
                 with self.subTest(w=w, s=s, v=v):
                     p = self.open(s, v, w, h)
                     if s == "updatefail":
