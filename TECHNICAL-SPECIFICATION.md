@@ -1,10 +1,10 @@
-# izz-immich v4.0.0: Technical Specification
+# izz-immich v4.0.1: Technical Specification
 
 [English](TECHNICAL-SPECIFICATION.md) | [Tiếng Việt](TECHNICAL-SPECIFICATION.vi.md)  
 [User README](README.md) | [README tiếng Việt](README.vi.md)
 
-> **Document version:** 4.0.0  
-> **Applies to:** izz-immich v4.0.0  
+> **Document version:** 4.0.1  
+> **Applies to:** izz-immich v4.0.1  
 > **Last updated:** 2026-12-24  
 > **Implementation:** one Bash tool run as root (interactive menu) with an optional local control panel written in Python
 
@@ -14,13 +14,13 @@
 
 The primary design goal is to make destructive host-level operations **observable and reversible where practical**, and to **fail closed** when the tool cannot prove that a dangerous assumption is true.
 
-This document describes the behavior implemented by v4.0.0. It intentionally records constraints and non-goals in addition to features.
+This document describes the behavior implemented by v4.0.1. It intentionally records constraints and non-goals in addition to features.
 
 ## 2. Supported platform policy
 
 ### 2.1 Full-mutation platform
 
-Ubuntu 24.04 LTS is the only platform on which v4.0.0 allows package/repository/driver mutation automatically.
+Ubuntu 24.04 LTS is the only platform on which v4.0.1 allows package/repository/driver mutation automatically.
 
 On this platform, the tool may:
 
@@ -491,7 +491,7 @@ Use Tailscale ACLs/grants for restrictions inside the tailnet.
 
 Maintainer-selected immutable references are embedded in the source for privileged external dependencies.
 
-v4.0.0 pins:
+v4.0.1 pins:
 
 - `apfs-fuse` by Git commit;
 - `immich-cli` by OCI digest;
@@ -594,7 +594,7 @@ This is deliberate: image/config rollback alone is not treated as a safe databas
 
 Repair is the preferred response when an existing installation is unhealthy.
 
-In v4.0.0, Repair is version-preserving by design:
+In v4.0.1, Repair is version-preserving by design:
 
 - when an exact version can be resolved from the existing server container, Repair normalizes `.env` to that exact version before pulling;
 - when an exact version already exists in `.env`, it is reused;
@@ -801,7 +801,7 @@ PostgreSQL 19 is a separate optional step in the menu; the old cluster is kept a
 
 ## 28. Self-update of the tool
 
-The tool accepts a release only when `izz-immich.sh.sig` verifies with `ssh-keygen -Y verify` against a key in `SU_PUBLIC_KEYS` (namespace `izz-immich-release`), and the signed file is exactly the requested, newer version. It tests the new file, keeps the old one, and puts the old one back if the new version cannot read the machine state or its page fails. In 4.0.0 `SU_PUBLIC_KEYS` is empty, so self-update is off. See `docs/SIGNING.md`. A first download cannot be verified this way.
+The tool accepts a release only when `izz-immich.sh.sig` verifies with `ssh-keygen -Y verify` against a key in `SU_PUBLIC_KEYS` (namespace `izz-immich-release`), and the signed file is exactly the requested, newer version. It tests the new file, keeps the old one, and puts the old one back if the new version cannot read the machine state or its page fails. In 4.0.1 `SU_PUBLIC_KEYS` is empty, so self-update is off. See `docs/SIGNING.md`. A first download cannot be verified this way.
 
 ## 29. Build and clients
 
@@ -852,7 +852,7 @@ The recovery marker covers a killed process or a power cut. Returning to the old
 - Self-update: no signing key in this version.
 - Alerts cannot be set up or viewed from the control panel.
 - "Undo" of Tailscale-only mode restores the earlier Compose snapshot, so later Compose edits are lost.
-- Parts of 4.0.0 have been exercised by automated tests only, not on real hardware.
+- Parts of 4.0.1 have been exercised by automated tests only, not on real hardware.
 
 ## 31. Operational security assumptions
 
@@ -868,7 +868,7 @@ The design assumes:
 
 ## 32. Versioning and documentation discipline
 
-This specification is tied to **v4.0.0**.
+This specification is tied to **v4.0.1**.
 
 Future functional or safety changes should update:
 
