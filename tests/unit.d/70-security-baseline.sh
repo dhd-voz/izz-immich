@@ -7,6 +7,9 @@ o=$(sec_run 'sec_own_begin; echo new > "$SEC_ROOT/etc/systemd/system/izz-immich-
 has "own units: recorded" "rc=0" "$o"; hasnt "own units: no warning" "SIGNS_OF_INTRUSION" "$o"
 o=$(sec_run 'sec_own_begin; echo new > "$SEC_ROOT/etc/systemd/system/evil.service"; echo x > "$SEC_ROOT/etc/systemd/system/izz-immich-evil.service"; sec_own_end; sec_signs_json')
 has "a foreign unit made meanwhile still warns" "evil.service" "$o"; has "a name that only looks like ours still warns" "izz-immich-evil.service" "$o"
+sec_fresh; sec_base
+o=$(sec_run 'sec_own_begin; mkdir -p "$SEC_ROOT/etc/systemd/system/multi-user.target.wants"; ln -s /usr/lib/systemd/system/smartmontools.service "$SEC_ROOT/etc/systemd/system/smartd.service"; ln -s /usr/lib/systemd/system/smartmontools.service "$SEC_ROOT/etc/systemd/system/multi-user.target.wants/smartmontools.service"; sec_own_end; echo "rc=$?"; sec_signs_json')
+hasnt "smartmontools, installed with the page: no warning" "SIGNS_OF_INTRUSION" "$o"
 sec_unit izz-immich-backup.service "ExecStart=/tmp/evil"
 o=$(sec_run 'sec_own_begin; sec_own_end; sec_signs_json'); has "our unit changed by somebody else keeps its warning" "izz-immich-backup.service" "$o"
 [ "$(stat -c %a "$TT/state/security-baseline")" = 600 ] && ok "the baseline stays private" || bad "baseline rights"

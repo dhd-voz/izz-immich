@@ -723,6 +723,7 @@ izz-immich-telegram.service (người dùng izz-tele): đọc status.json, lịc
 - Helper không có capability, không có mạng. Nó kiểm UID phía gọi (`SO_PEERCRED`), chỉ nhận danh sách việc cố định và tự kiểm PIN.
 - Kế hoạch do `izz-immich-plan@.service` chuẩn bị. Mã kế hoạch ngẫu nhiên, dùng một lần, sống 5 phút.
 - Unit job và collector cố ý không dùng sandbox tạo mount namespace riêng: mount làm hay đọc trong đó sẽ khác với máy thật.
+- Sức khoẻ ổ đĩa: `smartctl --json=c -n standby -H -A` cho từng ổ SATA, SAS và NVMe, mỗi giờ một lần ở chế độ nền, lưu trong `/var/lib/izz-immich/smart.cache`. `web install` cài gói `smartmontools`; nếu thiếu gói này, hoặc ổ không cho đọc SMART (nhiều card RAID, đầu chuyển USB và ổ ảo), trang ghi là chưa đo được.
 - Máy chủ web chỉ dùng thư viện chuẩn của Python. Cần Python 3.12 trở lên.
 
 ### 23.2 Tệp

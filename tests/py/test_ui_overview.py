@@ -165,15 +165,26 @@ class Overview(unittest.TestCase):
                          ("offline", ["off"] * 7), ("setup", ["off"] * 7)):
             with self.subTest(sc): p = self.open(sc); p.wait_for_timeout(100); self.assertEqual(self.lamps(p), want)
         # Immich alone is down: the strip is red, the disks are fine
-        p = self.open("bad"); self.set_status(p, "s.issues = s.issues.filter(i => i.code !== 'DISK_FULL'); s.parts.disk.state = 'ok'")
+        p = self.open("bad"); self.set_status(p, "s.issues = s.issues.filter(i => i.code !== 'DISK_FULL'); s.parts.disk.state = 'ok'; s.drives[0].state = 'ok'")
         self.assertEqual(self.lamps(p), ["bad", *two, "warn", "off"])
         self.assertEqual([p.locator(f".hs[data-part={x}]").get_attribute("data-state") for x in PARTS], ["ok", "bad", "ok", "warn"])
 
     def test_one_light_for_each_disk(self):
         p = self.open("ok")
-        for n, lit in ((1, 1), (3, 3), (4, 4), (9, 4), ("null", 1), ("undefined", 1), (0, 1)):
-            with self.subTest(n): self.set_status(p, f"s.drives = {n}"); self.assertEqual(self.lamps(p)[1:5], ["ok"] * lit + ["off"] * (4 - lit))
-        self.set_status(p, "s.drives = 2; s.parts.disk.state = 'warn'"); self.assertEqual(self.lamps(p)[:5], ["warn", "warn", "ok", "off", "off"])
+        for n, lit in ((1, 1), (3, 3), (4, 4), (9, 4)):
+            with self.subTest(n): self.set_status(p, f"s.drives = Array({n}).fill({{ label: 'x', state: 'ok' }})"); self.assertEqual(self.lamps(p)[1:5], ["ok"] * lit + ["off"] * (4 - lit))
+        for n in ("null", "undefined", "[]", "2"):          # an older tool, or not measured: only the main disk is known
+            with self.subTest(n): self.set_status(p, f"s.drives = {n}"); self.assertEqual(self.lamps(p)[1:5], ["ok", "off", "off", "off"])
+        self.set_status(p, "s.drives = null; s.parts.disk.state = 'warn'"); self.assertEqual(self.lamps(p)[:2], ["warn", "warn"])
+
+    def test_each_bay_shows_its_own_disk(self):
+        p = self.open("ok")
+        for states, want in ((["ok", "ok", "bad"], ["ok", "ok", "bad", "off"]), (["ok", "warn"], ["ok", "warn", "off", "off"]), (["unknown", "ok"], ["off", "ok", "off", "off"]),
+                             (["ok", "ok", "ok", "ok", "ok", "bad"], ["ok", "ok", "ok", "bad"])):
+            with self.subTest(states): self.set_status(p, f"s.drives = {states}.map(state => ({{ label: 'x', state }}))"); self.assertEqual(self.lamps(p)[1:5], want)
+        self.set_status(p, "s.drives = [{ label: 'NVMe A', size_gb: 480, health: 'ok', state: 'ok' }, { label: '<b>B</b>', size_gb: 4000, health: 'bad', state: 'bad' }, { label: 'C', health: null, state: 'ok' }]")
+        p.evaluate("document.querySelector('#row-disk').click()"); p.wait_for_timeout(300); text = p.locator("#app").inner_text()
+        for x in ("Khay 1: NVMe A", "Khay 2: <b>B</b>", "sắp hỏng", "Khay 3: C", "chưa đo được"): self.assertIn(x, text)
 
     def test_no_measurement_yet_is_dark_and_not_an_error(self):
         p = self.open("ok")
@@ -264,7 +275,7 @@ class Overview(unittest.TestCase):
         self.set_status(p, "for (const k in s.metrics) s.metrics[k] = null; s.immich.assets = null; S.history.disk = []")
         for part in (None, "system", "disk", "immich"):
             p.evaluate("x => App.select(x)", part); p.wait_for_timeout(60); text = p.locator("#app").inner_text()
-            self.assertIn("chưa đo được", text.lower()); self.assertNotIn("0 GB", text.replace("20 GB", "")); self.assertNotRegex(text, r"\b0 ?%"); self.assertNotIn("NaN", text)
+            self.assertIn("chưa đo được", text.lower()); self.assertNotRegex(text, r"(?<!\d)0 GB"); self.assertNotRegex(text, r"\b0 ?%"); self.assertNotIn("NaN", text)
 
     def test_nights_by_pointer_and_keyboard(self):
         p = self.open("bad", more="#backup")

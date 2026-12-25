@@ -9013,6 +9013,23 @@ iss_refresh_local() {
     } > "$WORK_DIR/packages"
     mv -f "$WORK_DIR/packages" "$ISS_RUN_DIR/packages"
 }
+# What the disks say about their own health. A sleeping disk is not woken: its last
+# answer stays. One line for each disk: name, exit code, JSON.
+ISS_SMART_TTL=3600
+iss_smart_sig() { printf '%s %s\n' "$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)" "$(timeout 2 lsblk -dnro NAME,SIZE,TYPE 2>/dev/null | awk '$3 == "disk" {printf "%s:%s ", $1, $2}')"; }
+iss_refresh_smart() {
+    local n out rc old="$STATE_DIR/smart.cache"
+    {
+        while read -r n; do
+            [[ "$n" =~ ^(sd[a-z]+|nvme[0-9]+n[0-9]+)$ ]] || continue
+            out=$(timeout -k 2 20 smartctl --json=c -n standby -H -A "/dev/$n" 2>/dev/null); rc=$?
+            if [[ "$out" == *'"smart_status"'* ]] || [[ "$out" == *'"nvme_smart_health_information_log"'* ]]; then printf '%s\t%s\t%s\n' "$n" "$rc" "${out//[$'\t\r\n']/ }"
+            elif [ $((rc & 2)) -ne 0 ]; then grep -m1 "^$n"$'\t' "$old" 2>/dev/null; fi
+        done < <(lsblk -dnro NAME,TYPE 2>/dev/null | awk '$2 == "disk" {print $1}')
+    } > "$WORK_DIR/smart"
+    # The names may stand for other disks after a restart, so the list is kept with it.
+    cp "$WORK_DIR/smart" "$old.new" && chmod 600 "$old.new" && mv -f "$old.new" "$old" && iss_smart_sig > "$ISS_RUN_DIR/smart.sig"
+}
 iss_refresh_updates() {
     local m v latest found=false
     # One major further than supported: it is shown, but gets no button.
@@ -9037,6 +9054,9 @@ iss_refresh_updates() {
 iss_refresh() {
     local v cache="$STATE_DIR/updates.cache"
     iss_older "$ISS_RUN_DIR/packages" "$ISS_LOCAL_TTL" && iss_background iss_refresh_local
+    if ! iss_missing smartctl; then
+        if iss_older "$STATE_DIR/smart.cache" "$ISS_SMART_TTL" || [ "$(iss_smart_sig)" != "$(cat "$ISS_RUN_DIR/smart.sig" 2>/dev/null)" ]; then iss_background iss_refresh_smart; fi
+    fi
     v=$(cat "$ISS_DIR/f/version" 2>/dev/null); ISS_MAJOR=$(immich_major "$v"); ISS_MAJOR="${ISS_MAJOR:-$IMMICH_MAX_MAJOR}"
     iss_older "$STATE_DIR/updates.fail" "$ISS_UPDATES_RETRY" || return 0
     if iss_older "$cache" "$ISS_UPDATES_TTL" || ! grep -q "^immich_${ISS_MAJOR}=" "$cache"; then
@@ -9598,8 +9618,85 @@ def inside(r):
     return name in sysd or name in datad or not (r.get("tran") == "usb" or name.startswith("mmcblk") or (bk_uuid and holds(r, bk_uuid)))
 
 
-# Without the list of system disks or the backup disk's id the count would be a guess.
-drives = sum(map(inside, disk_rows)) if disk_rows and sysd and bk_uuid is not None else None
+# What the disks say about themselves (iss_refresh_smart). None: not known, which is never called healthy in words.
+smart = {x[0]: x[1:] for x in (r.split("\t", 2) for r in (read(f"{STATE}/smart.cache") or "").split("\n")) if len(x) == 3}
+try:
+    if NOW - os.stat(f"{STATE}/smart.cache").st_mtime > 6 * 3600:      # nobody asks the disks any more
+        smart = {}
+except OSError:
+    pass
+
+
+def health(dev):
+    """("ok" | "warn" | "bad" | None, [what was found])"""
+    name, found = str(dev.get("name")), []
+    if (read(f"/sys/block/{name}/device/state") or "").strip() in ("offline", "transport-offline", "dead"):
+        return "bad", [T("ổ không còn trả lời", "the disk no longer answers")]
+    rc, doc = smart.get(name, ("", ""))
+    try:
+        d = json.loads(doc)
+        nv, passed = d.get("nvme_smart_health_information_log"), (d.get("smart_status") or {}).get("passed")
+        if nv is not None:
+            flags, media, worn = int(nv.get("critical_warning") or 0), int(nv.get("media_errors") or 0), int(nv.get("percentage_used") or 0)
+            if flags & ~0x12:                     # all but "too warm" and "cache battery"
+                return "bad", [T("ổ tự báo sắp hỏng", "the disk reports that it is failing")]
+            if flags & 2:
+                found.append(T("ổ quá nóng", "the disk is too hot"))
+            if media:
+                found.append(T(f"{media} lỗi đọc ghi", f"{media} media errors"))
+            if worn >= 100:
+                found.append(T(f"đã dùng {worn}% tuổi thọ", f"{worn}% of its rated life used"))
+            return ("warn" if found else "ok"), found
+        if passed is None:
+            return None, []
+        if passed is False:
+            return "bad", [T("ổ tự báo sắp hỏng", "the disk reports that it is failing")]
+        for row in (d.get("ata_smart_attributes") or {}).get("table") or []:
+            n = int((row.get("raw") or {}).get("value") or 0)
+            if n > 0 and row.get("name") == "Current_Pending_Sector":
+                found.append(T(f"{n} vùng khó đọc", f"{n} sectors that are hard to read"))
+            elif n > 0 and row.get("name") == "Offline_Uncorrectable":
+                found.append(T(f"{n} vùng không đọc được", f"{n} unreadable sectors"))
+        if (num(rc) or 0) & 16:
+            found.append(T("một chỉ số đã xuống dưới ngưỡng của hãng", "a value is below the maker's limit"))
+        return ("warn" if found else "ok"), found
+    except (ValueError, TypeError, AttributeError):
+        return None, []
+
+
+def at_root(dev):
+    return "/" in (dev.get("mountpoints") or []) or any(at_root(c) for c in dev.get("children") or [])
+
+
+# One entry for each disk, the main one first: the order of the bays. Without the list of system disks or the backup disk's id it would be a guess.
+drives = None
+if disk_rows and sysd and bk_uuid is not None:
+    drives = [{"name": r["name"], "label": (r.get("model") or r["name"]).strip(), "size_gb": whole(r.get("size")), "health": health(r)[0]}
+              for r in sorted(filter(inside, disk_rows), key=lambda r: not at_root(r))]
+
+
+def ill(part_, prefix, rows):
+    """One issue for the failing disks and one for those with a warning."""
+    for word, code, sev in (("bad", "FAILING", "critical"), ("warn", "WARNING", "warning")):
+        them = [(r, health(r)[1]) for r in rows if health(r)[0] == word]
+        if not them:
+            continue
+        name, back = (them[0][0].get("model") or them[0][0]["name"]).strip(), part_ == "backup"
+        issue(f"{prefix}_{code}", sev, part_,
+              (T(f"Ổ sao lưu {name} sắp hỏng", f"Backup disk {name} is failing") if back else T(f"Ổ {name} sắp hỏng", f"Disk {name} is failing")) if word == "bad"
+              else (T(f"Ổ sao lưu {name} có dấu hiệu xuống cấp", f"Backup disk {name} shows wear") if back else T(f"Ổ {name} có dấu hiệu xuống cấp", f"Disk {name} shows wear")),
+              (T("Nên thay ổ này càng sớm càng tốt.", "Replace this disk as soon as you can.") if word == "bad" else T("Ổ vẫn chạy, nhưng nên theo dõi và chuẩn bị ổ thay.", "It still works. Keep an eye on it and have a replacement ready.")),
+              (T("Nếu ổ này hỏng, bạn mất bản sao thứ hai của ảnh.", "If it fails, the second copy of your photos is gone.") if back else T("Nếu ổ này hỏng, dữ liệu trên nó sẽ mất.", "If it fails, what is on it is lost.")),
+              [ev((r.get("model") or r["name"]).strip(), (r.get("model") or r["name"]).strip(), "; ".join(V(f["vi"], f["en"]) for f in found)) for r, found in them],
+              guide_=guide("Chuẩn bị một ổ mới, rồi mở công cụ và chọn Sao lưu để đăng ký ổ đó.", "Get a new disk, then open the tool and choose Backup to register it.") if back
+              else guide("Sao lưu ngay, rồi mới thay ổ. Muốn xem số đo đầy đủ, chạy lệnh dưới đây.", "Back up now, then replace the disk. The command below shows all its values.", f"sudo smartctl -a /dev/{them[0][0]['name']}"))
+
+
+if installed:
+    if drives is not None:
+        ill("disk", "DISK", list(filter(inside, disk_rows)))
+    if bk_uuid:
+        ill("backup", "BACKUP_DISK", [r for r in disk_rows if r.get("type") == "disk" and holds(r, bk_uuid) and not inside(r)])
 bk_present = any(holds(r, bk_uuid) for r in disk_rows) if disk_rows and bk_uuid else None
 
 if installed and enabled == "no" and bk_uuid == "":
@@ -9776,16 +9873,16 @@ telegram = telegram and {k: telegram.get(k) for k in ("enabled", "state", "recip
 # ---- Root causes ---------------------------------------------------------------------------
 STOPPED = ["IMMICH_DOWN", "IMMICH_PARTIAL", "IMMICH_NO_ANSWER"]
 DATA = ["DATA_MOUNT_MISSING", "RESTORE_INTERRUPTED", "DB_MISSING"]
-ORDER = ["DISK_FULL", "DATA_MOUNT_MISSING", "DOCKER_DOWN", "RESTORE_INTERRUPTED", "DB_MISSING", "DB_LOOKS_EMPTY", "UPDATE_UNVERIFIED", "RESTART_LOOP", *STOPPED,
-         "SIGNS_OF_INTRUSION", "BACKUP_CORRUPT", "BACKUP_SUSPECT", "BACKUP_OFF", "BACKUP_TIMER_OFF", "BACKUP_DISK_OFFLINE", "BACKUP_DISK_LOW", "BACKUP_FAILED", "BACKUP_PARTIAL", "BACKUP_STALE", "BACKUP_OFFLINE_OLD",
-         "UPDATE_SECURITY", "TAILSCALE_DOWN", "SERVE_MISMATCH", "LAN_EXPOSED", "FIREWALL_DRIFT", "TAILSCALE_KEY_EXPIRING", "DISK_LOW", "REBOOT_REQUIRED", "GPU_UNAVAILABLE", "PATCHES_PENDING", "TELEGRAM_FAILED"]
+ORDER = ["DISK_FAILING", "DISK_FULL", "DATA_MOUNT_MISSING", "DOCKER_DOWN", "RESTORE_INTERRUPTED", "DB_MISSING", "DB_LOOKS_EMPTY", "UPDATE_UNVERIFIED", "RESTART_LOOP", *STOPPED,
+         "SIGNS_OF_INTRUSION", "BACKUP_CORRUPT", "BACKUP_SUSPECT", "BACKUP_OFF", "BACKUP_TIMER_OFF", "BACKUP_DISK_OFFLINE", "BACKUP_DISK_FAILING", "BACKUP_DISK_LOW", "BACKUP_FAILED", "BACKUP_PARTIAL", "BACKUP_STALE", "BACKUP_OFFLINE_OLD",
+         "UPDATE_SECURITY", "TAILSCALE_DOWN", "SERVE_MISMATCH", "LAN_EXPOSED", "FIREWALL_DRIFT", "TAILSCALE_KEY_EXPIRING", "DISK_LOW", "DISK_WARNING", "BACKUP_DISK_WARNING", "REBOOT_REQUIRED", "GPU_UNAVAILABLE", "PATCHES_PENDING", "TELEGRAM_FAILED"]
 CAUSES = {
     "DOCKER_DOWN": ["DISK_FULL"], "RESTORE_INTERRUPTED": ["DATA_MOUNT_MISSING"], "DB_MISSING": ["DATA_MOUNT_MISSING", "RESTORE_INTERRUPTED"],
     "DB_LOOKS_EMPTY": ["DATA_MOUNT_MISSING", "RESTORE_INTERRUPTED"], "UPDATE_UNVERIFIED": ["DISK_FULL", "DOCKER_DOWN", *DATA],
     "RESTART_LOOP": ["DISK_FULL", "DOCKER_DOWN", "UPDATE_UNVERIFIED", *DATA],
     **{c: ["DISK_FULL", "DOCKER_DOWN", "UPDATE_UNVERIFIED", "RESTART_LOOP", *DATA] for c in STOPPED},
     "UPDATE_SECURITY": ["DISK_FULL", "DOCKER_DOWN", "UPDATE_UNVERIFIED", "RESTART_LOOP", "DB_LOOKS_EMPTY", *DATA, *STOPPED],
-    "BACKUP_FAILED": ["DOCKER_DOWN", "RESTART_LOOP", "BACKUP_DISK_LOW", "IMMICH_DOWN", *DATA], "BACKUP_PARTIAL": ["BACKUP_DISK_LOW", "DATA_MOUNT_MISSING"],
+    "BACKUP_FAILED": ["DOCKER_DOWN", "RESTART_LOOP", "BACKUP_DISK_FAILING", "BACKUP_DISK_LOW", "IMMICH_DOWN", *DATA], "BACKUP_PARTIAL": ["BACKUP_DISK_LOW", "DATA_MOUNT_MISSING"],
     "BACKUP_STALE": ["DOCKER_DOWN", "IMMICH_DOWN"], "SERVE_MISMATCH": ["TAILSCALE_DOWN"], "GPU_UNAVAILABLE": ["REBOOT_REQUIRED"],
 }
 UNKNOWN_CAUSES = ["DISK_FULL", "DOCKER_DOWN", "RESTART_LOOP", "IMMICH_DOWN", *DATA]     # why something cannot be asked
@@ -9831,8 +9928,8 @@ issues.sort(key=place)
 MILD = ("BACKUP_CORRUPT_UNKNOWN", "BACKUP_OFFLINE_OLD_UNKNOWN")
 
 
-def look(part):
-    mine_ = [i for i in issues if i["part"] == part]
+def look(part, but=()):
+    mine_ = [i for i in issues if i["part"] == part and i["code"] not in but]
     for sev, word in (("critical", "bad"), ("warning", "warn")):
         if any(i["severity"] == sev for i in mine_):
             return word
@@ -9855,6 +9952,7 @@ else:
         p_immich["fact"] = T("chưa có tài khoản", "no account yet")
     bw = {"BACKUP_FAILED": ("lần cuối hỏng", "last run failed"), "BACKUP_DISK_OFFLINE": ("không thấy ổ", "disk missing"), "BACKUP_TIMER_OFF": ("lịch đang tắt", "schedule off"),
           "BACKUP_PARTIAL": ("chưa đầy đủ", "incomplete"), "BACKUP_STALE": ("đã cũ", "out of date"), "BACKUP_DISK_LOW": ("ổ sắp đầy", "disk nearly full"),
+          "BACKUP_DISK_FAILING": ("ổ sắp hỏng", "disk failing"), "BACKUP_DISK_WARNING": ("ổ xuống cấp", "disk shows wear"),
           "BACKUP_CORRUPT": ("có tệp hỏng", "damaged files"), "BACKUP_SUSPECT": ("bất thường", "looks unusual")}
     lb = look("backup")
     hit_ = next((bw[i["code"]] for i in issues if i["code"] in bw and i["severity"] != "info"), None)
@@ -9880,8 +9978,18 @@ else:
     p_net = part(ln, *(NOT_KNOWN if ln == "unknown" else ("mất kết nối", "disconnected") if net == "down" else ("tường lửa bị lệch", "firewall changed") if has("FIREWALL_DRIFT")
                        else ("mở trong mạng nhà", "open at home") if lan == "yes" else ("đã nối", "connected")))
 ld = look("disk")
+sick_bay = [next((n + 1 for n, d in enumerate(drives or []) if d["health"] == x), 0) for x in ("bad", "warn")]
 p_disk = part(ld, *(("chưa gắn ổ dữ liệu", "data disk missing") if has("DATA_MOUNT_MISSING") else ("thiếu database", "database missing") if has("DB_MISSING")
+                    else (f"khay {sick_bay[0]} sắp hỏng", f"bay {sick_bay[0]} is failing") if has("DISK_FAILING") and sick_bay[0]
+                    else (f"khay {sick_bay[1]} xuống cấp", f"bay {sick_bay[1]} shows wear") if has("DISK_WARNING") and sick_bay[1] and ld == "warn"
                     else (f"còn {free} GB", f"{free} GB free") if free is not None else NOT_KNOWN))
+
+# The colour of each bay. The main disk also answers for space, mounts and the database; the others only for themselves.
+for n, d in enumerate(drives or []):
+    d["state"] = d["health"] or "ok"          # there, and nothing bad reported; "health" says whether it was measured
+    if n == 0:
+        rest = look("disk", ("DISK_FAILING", "DISK_WARNING"))
+        d["state"] = next((x for x in ("bad", "warn", "unknown") if x in (rest, d["state"])), "ok")
 
 real = {i["severity"] for i in issues}
 blind = any(i["code"].endswith("_UNKNOWN") and i["code"] not in MILD and i["part"] in ("immich", "disk", "backup") for i in issues)
@@ -14676,6 +14784,14 @@ web_need_python() {
     web_python_ok || { say_bad "$(t 'Trang điều khiển cần Python 3.12 trở lên' 'The control panel needs Python 3.12 or newer')"; return 1; }
 }
 
+# For the health of the disks. The page works without it and then says that the health is not known.
+web_want_smart() {
+    command -v smartctl >/dev/null 2>&1 && return 0
+    say_info "$(t 'Cài smartmontools để đọc sức khoẻ ổ đĩa' 'Installing smartmontools to read the health of the disks')"
+    { apt_get update -qq >>"$LOG_FILE" 2>&1; apt_install --no-install-recommends smartmontools; } && command -v smartctl >/dev/null 2>&1 && return 0
+    say_warn "$(t 'Chưa cài được smartmontools. Trang vẫn chạy nhưng không biết ổ nào sắp hỏng. Cài sau: sudo apt install smartmontools' 'Could not install smartmontools. The page works, but cannot tell when a disk is failing. Install it later: sudo apt install smartmontools')"
+}
+
 # Not the usual highest free number, which is 999 on a new Ubuntu: inside the
 # containers PostgreSQL and Valkey run as 999, so that user of the host owns the
 # files of the Immich database.
@@ -14894,6 +15010,7 @@ web_install() {
     fi
     web_need_port "$port" && web_need_python || return 1
     [ "$mode" = upgrade ] || web_sec_gate || return 1
+    web_want_smart
     web_need_user && web_need_dirs || { say_bad "$(t 'Không chuẩn bị được người dùng và thư mục' 'Could not prepare the user and folders')"; return 1; }
 
     WEB_NEW=""; WEB_NEW_MADE=false; WEB_PREV=""; WEB_PREV_TOOL=""; WEB_WAS_ON=true; WEB_WHY=""; WEB_OLD_PORT=$(web_port); WEB_OLD_OFF=$(state_get WEB_OFF)
@@ -15889,7 +16006,7 @@ sec_baseline_save() {
 # page would then warn about its own work. Only these fixed names, and only when
 # they were as expected BEFORE the work: a unit of ours that somebody else
 # changed keeps its warning.
-SEC_OWN_UNIT='(izz-immich-(web|web-taken|helper|collector|backup|telegram|firewall-sync|job@|plan@)|izz-rollback|docker|containerd|tailscaled)\.(service|socket|timer)'
+SEC_OWN_UNIT='(izz-immich-(web|web-taken|helper|collector|backup|telegram|firewall-sync|job@|plan@)|izz-rollback|docker|containerd|tailscaled|smartmontools|smartd)\.(service|socket|timer)'
 sec_own_lines() {   # today's lines of our own files and of the port of Immich
     local port; port=$(get_current_port "${APP_DIR:-$(state_get APP_DIR)}" 2>/dev/null) || port=""
     { api_limit "$SEC_PART_SECS" sec_collect_auto && api_limit "$SEC_PART_SECS" sec_collect_ports; } \
@@ -16597,7 +16714,7 @@ tele_menu_notify() {
     done
 }
 # ---- web files, embedded by build/build.sh ------------------------------------
-WEB_PAYLOAD_ID="fd2de94b0ab4"
+WEB_PAYLOAD_ID="3e8c727785bc"
 WEB_PAYLOAD_LIST='9080fed1a38bc8d0a6b0438625e74d842e1740dcf03fb22589448fe54494398b  units/izz-immich-collector.service
 019defe10b2cb23d7ca05c3d0b422a3411e5a5917cb1b783468640d15f4d4a2a  units/izz-immich-helper.service
 8524d9b606c227882b2280e437321af6e719a2281266aa483955190f5b9dac1a  units/izz-immich-job@.service
@@ -16606,14 +16723,14 @@ f5878be2a4749dc9379430d908546a036df1474db7e8ebc17a3db4d5b69b121c  units/izz-immi
 72f2bc3f714c58bdb6d7c0857c17f72a12d4b2e944ba15224af853e011eaeb22  units/izz-immich-web-taken.service
 fdf787b3608ea09cee9f738826ca72be2b53ae59c8b8c3cbb9ffa29049566bff  units/izz-immich-web.service
 f289cbf387684eed94f5528fe3ae8e5928aa333baec512a88cbea71df1fedc9e  units/izz-immich-web.socket
-9b8e59ae017f31aa5c46e65fd2630bb8908002e4eb6d31329f4269ead31a824c  web/collector.py
+846b5abc61c7fcd27a53525b5e172a65f8e4af21b77edccbd922ab4f21d3c40e  web/collector.py
 927dff13d234dc94ac9a2db257dddf31e0a7f71ae6a52679d22444621a0d8831  web/helper.py
 20c47369784807358d2beb2769fb6102be1bc27a6f32672aa9e53ca8d485fb58  web/history.py
 177475086338fe77e0a079ef43bcf7b2b36f9dbc7d52bffa917e45da8911d77d  web/job_runner.py
 451f4750c3a402372dc0b48ffb8c4de7f21a1bea6e5b8d13feeeb101cca094a2  web/server.py
-3000febbce572875771ebadba6f36aac004f512ac3a1c861b25037dab1e764dc  web/telegram_bot.py
+5cfeaea9f5b80031db04339c941a4eb6001cf8bc9ea88461f71ec09c51cc6f79  web/telegram_bot.py
 0bd4db1cda123af9d91794b0f98324b7d7d81aef0fcaf78c433160153f2c6f25  web/ui/OFL.txt
-fab16c27e052264874fc766d929a8381777b8009c673187941b56ae9f2472c50  web/ui/index.html'
+3f47b4670cfee1f6e02526169c14df3891f9e3f4d46b1120a7dbccc6bc909a92  web/ui/index.html'
 web_payload_cat() {
     case "$1" in
     'units/izz-immich-collector.service') cat <<'IZZ_FILE_9080fed1a38bc8d0a6b04386'
@@ -16978,7 +17095,7 @@ TriggerLimitIntervalSec=0
 WantedBy=sockets.target
 IZZ_FILE_f289cbf387684eed94f5528f
     ;;
-    'web/collector.py') cat <<'IZZ_FILE_9b8e59ae017f31aa5c46e65f'
+    'web/collector.py') cat <<'IZZ_FILE_846b5abc61c7fcd27a53525b'
 #!/usr/bin/env python3
 """izz-immich collector (root). Every 30 s: run `izz-immich api status`, check it,
 publish /run/izz-immich/status.json, keep history, send alerts to ntfy.
@@ -17295,6 +17412,10 @@ SENTENCES = {
     "RESTART_LOOP": ("Dịch vụ khởi động lại liên tục.", "A service keeps restarting."),
     "DISK_FULL": ("Ổ đĩa gần đầy.", "Disk almost full."),
     "DISK_LOW": ("Ổ đĩa sắp hết chỗ.", "Disk space is low."),
+    "DISK_FAILING": ("Có ổ đĩa sắp hỏng.", "A disk is failing."),
+    "DISK_WARNING": ("Có ổ đĩa xuống cấp.", "A disk shows wear."),
+    "BACKUP_DISK_FAILING": ("Ổ sao lưu sắp hỏng.", "The backup disk is failing."),
+    "BACKUP_DISK_WARNING": ("Ổ sao lưu xuống cấp.", "The backup disk shows wear."),
     "DB_LOOKS_EMPTY": ("Database trông như trống. Đừng tạo tài khoản mới.", "Database looks empty. Do not create a new account."),
     "DB_MISSING": ("Không thấy database.", "Database is missing."),
     "DATA_MOUNT_MISSING": ("Ổ dữ liệu chưa được gắn.", "Data disk is not mounted."),
@@ -17389,7 +17510,7 @@ def compose(problems, recovered):
 # Read from the backup disk. While that disk is away, or while the schedule is
 # off, nobody looks at them, so their absence is not good news.
 ON_BACKUP_DISK = {"BACKUP_FAILED", "BACKUP_PARTIAL", "BACKUP_STALE", "BACKUP_DISK_LOW"}
-HIDDEN_BY = {"BACKUP_DISK_OFFLINE": ON_BACKUP_DISK | {"BACKUP_SUSPECT", "BACKUP_CORRUPT"},
+HIDDEN_BY = {"BACKUP_DISK_OFFLINE": ON_BACKUP_DISK | {"BACKUP_SUSPECT", "BACKUP_CORRUPT", "BACKUP_DISK_FAILING", "BACKUP_DISK_WARNING"},
              "BACKUP_TIMER_OFF": ON_BACKUP_DISK | {"BACKUP_DISK_OFFLINE"},
              "BACKUP_OFF": ON_BACKUP_DISK | {"BACKUP_DISK_OFFLINE", "BACKUP_SUSPECT", "BACKUP_CORRUPT"}}
 
@@ -17582,7 +17703,7 @@ def main(argv=None):
 
 if __name__ == "__main__":
     sys.exit(main())
-IZZ_FILE_9b8e59ae017f31aa5c46e65f
+IZZ_FILE_846b5abc61c7fcd27a53525b
     ;;
     'web/helper.py') cat <<'IZZ_FILE_927dff13d234dc94ac9a2db2'
 #!/usr/bin/env python3
@@ -19921,7 +20042,7 @@ if __name__ == "__main__":
     main()
 IZZ_FILE_451f4750c3a402372dc0b48f
     ;;
-    'web/telegram_bot.py') cat <<'IZZ_FILE_3000febbce572875771ebadb'
+    'web/telegram_bot.py') cat <<'IZZ_FILE_5cfeaea9f5b80031db04339c'
 #!/usr/bin/env python3
 """izz-immich Telegram bot (user izz-tele, izz-immich-telegram.service).
 
@@ -20020,6 +20141,14 @@ EXPLAIN = {
                   "Dọn ổ từ trang điều khiển. Việc này không đụng tới ảnh.", "Free up space from the control panel. This does not touch your photos."),
     "DISK_LOW": ("Ảnh và video mới sẽ dần dùng hết chỗ còn lại.", "New photos and videos will use up what is left.",
                  "Dọn ổ từ trang điều khiển, hoặc tính chuyện thêm ổ.", "Free up space from the control panel, or plan for a bigger disk."),
+    "DISK_FAILING": ("Ổ tự báo sắp hỏng, hoặc không còn trả lời.", "It reports that it is failing, or no longer answers.",
+                     "Sao lưu ngay, rồi thay ổ.", "Back up now, then replace the disk."),
+    "DISK_WARNING": ("Ổ vẫn chạy nhưng đã có dấu hiệu xấu.", "It still works, but shows bad signs.",
+                     "Kiểm tra bản sao lưu và chuẩn bị ổ thay.", "Check your backup and have a replacement ready."),
+    "BACKUP_DISK_FAILING": ("Nếu ổ này hỏng, bạn mất bản sao thứ hai.", "If it fails, your second copy is gone.",
+                            "Chuẩn bị ổ mới và đăng ký lại ổ sao lưu.", "Get a new disk and register it for backups."),
+    "BACKUP_DISK_WARNING": ("Ổ vẫn chạy nhưng đã có dấu hiệu xấu.", "It still works, but shows bad signs.",
+                            "Chuẩn bị một ổ sao lưu thay thế.", "Have another backup disk ready."),
     "DB_LOOKS_EMPTY": ("Có thể ổ dữ liệu chưa được gắn, hoặc Immich đang mở nhầm chỗ.", "The data disk may not be mounted, or Immich may be looking in the wrong place.",
                        "Đừng tạo tài khoản mới và đừng xoá gì. Mở trang điều khiển.", "Do not create an account and do not delete anything. Open the control panel."),
     "DB_MISSING": ("Không có database thì Immich không biết các ảnh của bạn.", "Without its database Immich does not know about your photos.",
@@ -21092,7 +21221,7 @@ def main(argv=None):
 
 if __name__ == "__main__":
     sys.exit(main())
-IZZ_FILE_3000febbce572875771ebadb
+IZZ_FILE_5cfeaea9f5b80031db04339c
     ;;
     'web/ui/OFL.txt') cat <<'IZZ_FILE_0bd4db1cda123af9d91794b0'
 Copyright 2021 The Be Vietnam Pro Project Authors (https://github.com/bettergui/BeVietnamPro) BeVietnamPro-ThinItalic.ttf: Copyright 2021 The Be Vietnam Pro Project Authors (https://github.com/bettergui/BeVietnamPro) BeVietnamPro-ExtraLight.ttf: Copyright 2021 The Be Vietnam Pro Project Authors (https://github.com/bettergui/BeVietnamPro) BeVietnamPro-ExtraLightItalic.ttf: Copyright 2021 The Be Vietnam Pro Project Authors (https://github.com/bettergui/BeVietnamPro) BeVietnamPro-Light.ttf: Copyright 2021 The Be Vietnam Pro Project Authors (https://github.com/bettergui/BeVietnamPro) BeVietnamPro-LightItalic.ttf: Copyright 2021 The Be Vietnam Pro Project Authors (https://github.com/bettergui/BeVietnamPro) BeVietnamPro-Regular.ttf: Copyright 2021 The Be Vietnam Pro Project Authors (https://github.com/bettergui/BeVietnamPro) BeVietnamPro-Italic.ttf: Copyright 2021 The Be Vietnam Pro Project Authors (https://github.com/bettergui/BeVietnamPro) BeVietnamPro-Medium.ttf: Copyright 2021 The Be Vietnam Pro Project Authors (https://github.com/bettergui/BeVietnamPro) BeVietnamPro-MediumItalic.ttf: Copyright 2021 The Be Vietnam Pro Project Authors (https://github.com/bettergui/BeVietnamPro) BeVietnamPro-SemiBold.ttf: Copyright 2021 The Be Vietnam Pro Project Authors (https://github.com/bettergui/BeVietnamPro) BeVietnamPro-SemiBoldItalic.ttf: Copyright 2021 The Be Vietnam Pro Project Authors (https://github.com/bettergui/BeVietnamPro) BeVietnamPro-Bold.ttf: Copyright 2021 The Be Vietnam Pro Project Authors (https://github.com/bettergui/BeVietnamPro) BeVietnamPro-BoldItalic.ttf: Copyright 2021 The Be Vietnam Pro Project Authors (https://github.com/bettergui/BeVietnamPro) BeVietnamPro-ExtraBold.ttf: Copyright 2021 The Be Vietnam Pro Project Authors (https://github.com/bettergui/BeVietnamPro) BeVietnamPro-ExtraBoldItalic.ttf: Copyright 2021 The Be Vietnam Pro Project Authors (https://github.com/bettergui/BeVietnamPro) BeVietnamPro-Black.ttf: Copyright 2021 The Be Vietnam Pro Project Authors (https://github.com/bettergui/BeVietnamPro) BeVietnamPro-BlackItalic.ttf: Copyright 2021 The Be Vietnam Pro Project Authors (https://github.com/bettergui/BeVietnamPro)
@@ -21190,7 +21319,7 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 IZZ_FILE_0bd4db1cda123af9d91794b0
     ;;
-    'web/ui/index.html') cat <<'IZZ_FILE_fab16c27e052264874fc766d'
+    'web/ui/index.html') cat <<'IZZ_FILE_3f47b4670cfee1f6e0252616'
 <!DOCTYPE html>
 <html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="dark"><meta name="theme-color" content="#0B0A09"><title>izz-immich</title>
@@ -22029,22 +22158,25 @@ const Scene = App.scene = {
     const p = S.job && S.job.job.action === 'immich.setup' ? Scene.progress() : null;
     return p == null ? [] : ['immich', 'disk', 'net', 'backup', 'phone'].slice(0, Math.floor(p * 5));
   },
-  /* Disks inside the server, without the backup disk. The picture has four bays; an older tool does not count them. */
-  drives() { const n = S.status ? S.status.drives : null; return Math.max(1, Math.min(4, Number.isInteger(n) ? n : 1)); },
+  /* The state of each bay with a disk, the main disk first, without the backup disk. The picture has four bays: the last one answers for all further disks.
+     An older tool does not list them; then only the main disk is known. */
+  drives() {
+    const d = S.status && Array.isArray(S.status.drives) ? S.status.drives.map(x => x.state) : [], worst = l => ['bad', 'warn', 'unknown'].find(x => l.includes(x)) || 'ok';
+    return !d.length ? [Scene.state('disk')] : d.length > 4 ? [...d.slice(0, 3), worst(d.slice(3))] : d;
+  },
   /* The colour of every light: ok green, warn amber, bad red, off. A bay without a disk stays dark.
-     The first bay is the main disk. The strip tells the worst of the server itself; the backup disk speaks for itself. */
+     Each bay shows its own disk. The strip tells the worst of the server itself; the backup disk speaks for itself. */
   look() {
-    const tone = Scene.tone(), lit = Scene.litParts(), o = Object.fromEntries(Object.keys(LAMPS).map(k => [k, 'off'])), bays = Array.from({ length: Scene.drives() }, (_, i) => 'bay' + (i + 1));
+    const tone = Scene.tone(), lit = Scene.litParts(), o = Object.fromEntries(Object.keys(LAMPS).map(k => [k, 'off'])), bays = Scene.drives();
     if (tone === 'lost') return o;
     if (tone === 'dark') {
       if (lit.includes('immich')) o.nas = 'ok';
-      if (lit.includes('disk')) for (const k of bays) o[k] = 'ok';
+      if (lit.includes('disk')) bays.forEach((_, i) => { o['bay' + (i + 1)] = 'ok'; });
       if (lit.includes('backup')) o.box = o.copy = 'ok';
       return o;
     }
     const lamp = st => ['ok', 'warn', 'bad'].includes(st) ? st : 'off', own = ['disk', 'immich', 'system'].map(Scene.state);
-    for (const k of bays) o[k] = 'ok';
-    o.bay1 = lamp(Scene.state('disk'));
+    bays.forEach((st, i) => { o['bay' + (i + 1)] = lamp(st); });
     o.nas = lamp(['bad', 'warn', 'unknown', 'off'].find(x => own.includes(x)) || 'ok');
     o.box = lamp(Scene.state('backup'));
     const b = S.status && S.status.backup, there = b ? b.disk_present : null;     // null or missing: not known, the issue decides
@@ -22307,11 +22439,14 @@ function diskChart() {
   return `<figure class="dchart"><figcaption>${t(`Dung lượng trống, ${d.length} ngày`, `Free space, ${d.length} days`)}</figcaption><svg viewBox="0 0 336 121" role="img" aria-label="${esc(t(`Từ ${App.gb(+d[0][1])} đến ${App.gb(+last[1])}. Thấp nhất ${App.gb(Math.min(...d.map(p => +p[1])))}.`, `From ${App.gb(+d[0][1])} to ${App.gb(+last[1])}. Lowest ${App.gb(Math.min(...d.map(p => +p[1])))}.`))}"><path class="lim" d="M0 ${Y(20)}H336"/><path class="cur" d="M${d.map(p => X(p) + ' ' + Y(+p[1])).join('L')}"/><circle cx="336" cy="${Y(+last[1])}" r="3.5"/></svg>
 <p class="ends"><span>${esc(App.date(d[0][0]))}: ${esc(App.gb(+d[0][1]))}</span><span>${t('Vạch vàng: 20 GB', 'Dashed: 20 GB')}</span><span>${esc(App.gb(+last[1]))}</span></p></figure>`;
 }
+/* The health of every disk, in the order of the bays. "Not known" is said, because its light is green as long as nothing bad is reported. */
+const HEALTH = { ok: ['ổn', 'good'], warn: ['có dấu hiệu xuống cấp', 'shows wear'], bad: ['sắp hỏng', 'failing'] };
+const drives = s => { const d = Array.isArray(s.drives) ? s.drives : []; return d.length ? `<h3>${t('Sức khoẻ từng ổ', 'Health of each disk')}</h3>` + kv(d.map((x, i) => [esc(t(`Khay ${i + 1}: `, `Bay ${i + 1}: `) + x.label + (has(x.size_gb) ? ', ' + App.gb(x.size_gb) : '')), HEALTH[x.health] ? t(...HEALTH[x.health]) : t('chưa đo được', 'not known')])) : ''; };
 const PART = {
   phone: s => `<p class="dim">${t('Ứng dụng Immich trên điện thoại gửi ảnh mới về máy này.', 'The Immich app on your phone sends new photos to this server.')}</p>${kv([[t('Điện thoại', 'Phones'), T(App.part('phone').fact)], [t('Địa chỉ Immich', 'Immich address'), link('immich') || '']])}<div class="acts"><button type="button" class="btn line" data-a="go:settings">${t('Thêm điện thoại', 'Add a phone')}</button></div>`,
   net: s => `<p class="dim">${t('Tailscale là đường riêng giữa điện thoại và máy. Không mở cổng nào ra Internet.', 'Tailscale is a private connection between your phone and the server. Nothing is open to the internet.')}</p>${kv([[t('Điện thoại', 'Phones'), T(App.part('phone').fact)], [t('Địa chỉ Immich', 'Immich address'), link('immich') || '']])}<div class="acts"><button type="button" class="btn line" data-a="go:settings">${t('Thiết lập truy cập từ xa', 'Remote access settings')}</button></div>`,
   immich: s => { const i = s.immich || {}; return kv([[t('Phiên bản', 'Version'), i.version], [t('Ảnh và video', 'Photos and videos'), has(i.assets) ? n0(i.assets) : ''], [t('Dịch vụ đang chạy', 'Services running'), has(i.running) && has(i.required) ? t(`${i.running} trên ${i.required}`, `${i.running} of ${i.required}`) : ''], S.tech && [t('Cổng', 'Port'), i.port]]) + (link('immich') ? `<div class="acts"><a class="btn" href="${esc(link('immich'))}" target="_blank" rel="noopener noreferrer">${t('Mở Immich', 'Open Immich')}${ic('open', 18)}</a><button type="button" class="btn line" data-a="go:update">${t('Xem bản cập nhật', 'View updates')}</button></div>` : ''); },
-  disk: s => { const m = s.metrics || {}, free = m.disk_free_gb, total = m.disk_total_gb, low = !has(free) ? '' : free < 5 ? 'st-bad' : free < 20 ? 'st-warn' : ''; return `<div class="i-disk ${low}">${scale(has(free) ? free : null, has(total) ? total : 0, has(total) && total > 20 ? `<i class="need" data-x="${pct(20, total)}"></i>` : '')}<p class="ends"><span>${t('Vạch vàng: cần ít nhất 20 GB', 'Amber mark: 20 GB minimum')}</span></p></div>` + diskChart() + kv([[t('Đang dùng', 'Used'), has(free) && has(total) ? App.gb(total - free) : ''], [t('Tổng dung lượng', 'Total size'), has(total) ? App.gb(+total) : '']]); },
+  disk: s => { const m = s.metrics || {}, free = m.disk_free_gb, total = m.disk_total_gb, low = !has(free) ? '' : free < 5 ? 'st-bad' : free < 20 ? 'st-warn' : ''; return `<div class="i-disk ${low}">${scale(has(free) ? free : null, has(total) ? total : 0, has(total) && total > 20 ? `<i class="need" data-x="${pct(20, total)}"></i>` : '')}<p class="ends"><span>${t('Vạch vàng: cần ít nhất 20 GB', 'Amber mark: 20 GB minimum')}</span></p></div>` + diskChart() + kv([[t('Đang dùng', 'Used'), has(free) && has(total) ? App.gb(total - free) : ''], [t('Tổng dung lượng', 'Total size'), has(total) ? App.gb(+total) : '']]) + drives(s); },
   backup: s => { const b = s.backup || {}, m = s.metrics || {}; return kv([[t('Ổ sao lưu', 'Backup disk'), b.disk_label || (b.enabled ? '' : t('chưa chọn', 'not chosen'))], [t('Lần tốt gần nhất', 'Last good backup'), b.last_ok_at ? when(b.last_ok_at) : t('chưa có', 'none yet')], b.enabled && [t('Lần tới', 'Next'), when(b.next_at)], b.enabled && [t('Còn trống', 'Free'), has(m.backup_free_gb) ? App.gb(+m.backup_free_gb) : '']]) + `<div class="acts"><button type="button" class="btn line" data-a="go:backup">${t('Mở trang Sao lưu', 'Go to Backup')}</button></div>`; },
   system: s => { const m = s.metrics || {}, h = s.host || {}, d = has(h.uptime_s) ? Math.floor(h.uptime_s / 86400) : null;
     return `<ul class="gauges">${gauge('i-temp', t('Nhiệt độ', 'Temperature'), has(m.temp_c) ? n0(m.temp_c) : null, '°C', m.temp_c, 100)}${gauge('i-cpu', 'CPU', has(m.cpu_pct) ? n0(m.cpu_pct) : null, '%', m.cpu_pct, 100)}${gauge('i-ram', 'RAM', has(m.ram_used_gb) ? App.num(m.ram_used_gb, 1) + (has(m.ram_total_gb) ? ' / ' + n0(m.ram_total_gb) : '') : null, 'GB', m.ram_used_gb, m.ram_total_gb)}</ul>`
@@ -23542,7 +23677,7 @@ App.region('head', () => { const v = App.views[K.shown()]; if (!v || !v.head || 
 })();
 
 </script></body></html>
-IZZ_FILE_fab16c27e052264874fc766d
+IZZ_FILE_3f47b4670cfee1f6e0252616
     ;;
     *) return 1 ;;
     esac

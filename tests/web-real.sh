@@ -147,6 +147,8 @@ gate "pairing"; end
 
 sec "the page says what is true"
 page do immich.start --seconds 200 >/dev/null; is "start on a healthy Immich only checks" "$(get 'd["state"]')" succeeded
+is "smartmontools came with the page" "$(command -v smartctl > /dev/null && echo yes)" yes
+wait_status 150 "every disk inside has a state, the health may be unknown here" "len(d['drives']) >= 1 and all(x['state'] in ('ok','warn','bad') and x['health'] in ('ok','warn','bad',None) for x in d['drives'])"; echo "disks: $(get 'd["drives"]')"
 wait_status 420 "newest version was looked up" "[u for u in d['updates'] if u['id']=='immich'][0]['checked']"
 wait_status 420 "nothing is unknown except the untested backup" "set($UNKNOWNS) <= {'BACKUP_CORRUPT_UNKNOWN'}"; show 400 > "$W/status.txt"
 page status

@@ -721,6 +721,7 @@ izz-immich-telegram.service (user izz-tele): reads status.json, history, job.jso
 - The helper has no capability and no network. It checks the peer UID (`SO_PEERCRED`), accepts only the fixed action list, and checks the PIN itself.
 - Plans are prepared by `izz-immich-plan@.service`. Plan ids are random, single use and valid for 5 minutes.
 - Job and collector units deliberately do not use mount-namespace sandboxing: mounts made or observed there would differ from those of the machine.
+- Disk health: `smartctl --json=c -n standby -H -A` for every SATA, SAS and NVMe disk, once an hour in the background, kept in `/var/lib/izz-immich/smart.cache`. `web install` installs `smartmontools`; without it, or for a disk that gives no SMART data (many RAID controllers, USB adapters and virtual disks), the health is shown as not known.
 - The server is Python standard library only. Python 3.12 or newer is required.
 
 ### 23.2 Files
