@@ -2,8 +2,8 @@
   "version": "4.0.1",
   "tag": null,
   "date": "2026-12-25",
-  "commit": "5ba3b9f9abf0975c8bdc04e122a3ac15c0a55075",
-  "sha256": "9ccd20f8bebabb3c826c82176e72fa55832985194bf3810a83b80c220af832d8",
+  "commit": "96317736d34e8ea0667e9d33b351e4dd2d551e24",
+  "sha256": "f2670158a2ac73416b0b890538bd05d086747bab47738ae09b246d98c75f40fa",
   "whats_new": {
     "version": "4.0.1",
     "groups": [
@@ -14,8 +14,8 @@
         },
         "items": [
           {
-            "vi": "Xanh lá là ổn, vàng là nên xem, đỏ là lỗi, tắt là không có ổ hoặc chưa rõ.",
-            "en": "Green works, amber needs a look, red is broken, dark means no disk or not known."
+            "vi": "Xanh lá là ổn hoặc chưa thấy lỗi, vàng là nên xem, đỏ là lỗi, tắt là không có ổ hoặc trang không đo được máy.",
+            "en": "Green is fine or nothing bad reported, amber needs a look, red is broken, dark means no disk or that the page could not check the server."
           },
           {
             "vi": "Mỗi ổ trong máy có một đèn, nhiều nhất bốn. Đèn đổi màu theo sức khoẻ của chính ổ đó, đọc từ SMART mỗi giờ.",
