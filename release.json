@@ -1,14 +1,14 @@
 {
-  "version": "4.0.1",
+  "version": "4.1.0",
   "tag": null,
   "date": "2026-12-25",
-  "commit": "84d82c1d4ef24b849436963d20b924332a871945",
-  "sha256": "ece400ecbc1b9572f7d481fcb9b80e8dc073967f6c3af6bfaf813416d4f26b52",
+  "commit": "a10be354bd7dcca18b941e4a980d8605de81f01e",
+  "sha256": "2c01d757e0956a6d66d511b5e18a0cff9dd0d341b13f66dbc1d91b5c53168eb0",
   "whats_new": {
-    "version": "4.0.1",
+    "version": "4.1.0",
     "text": {
-      "vi": "Mới trong 4.0.1: đèn trên trang báo sức khoẻ từng ổ, và có cảnh báo khi một ổ sắp hỏng.",
-      "en": "New in 4.0.1: the lights show the health of each disk, and you get a warning when one is failing."
+      "vi": "Mới trong 4.1.0: nâng Immich lên v4 và cài bản cập nhật Ubuntu bằng một nút, trang tổng quan có biểu đồ.",
+      "en": "New in 4.1.0: upgrade Immich to v4 and install Ubuntu updates with one button, and an overview with charts."
     }
   }
 }

@@ -6,7 +6,7 @@
 
 <title>izz-immich: set up and run your own Immich photo server</title>
 <meta name="description" content="A free, open-source tool with a web control panel that installs, backs up, updates and repairs an Immich photo server on Ubuntu 24.04. Available in English and Vietnamese.">
-<meta property="og:title" content="izz-immich 4.0.1: your own Immich photo server">
+<meta property="og:title" content="izz-immich 4.1.0: your own Immich photo server">
 <meta property="og:description" content="A free tool to install, back up, update and repair Immich on Ubuntu 24.04.">
 <meta property="og:locale" content="en_US">
 <meta property="og:locale:alternate" content="vi_VN">
@@ -41,8 +41,9 @@
     <div>
       <h1>Your own Immich photo server, easy to set up and look after</h1>
       <p>A free tool for Ubuntu 24.04. It installs Immich, backs it up every night, tells you when something breaks and fixes it with one button in your browser.</p>
-    </div>
-    <img src="/img/ok.webp" width="1800" height="1012" alt="" fetchpriority="high">
+      <div class="actions"><a class="btn" id="dung-thu" href="/demo?lang=en">Try it, nothing to install</a></div>
+      <p class="under">The control panel with sample data. Press anything you like.</p>    </div>
+    <img src="/img/ok.webp" width="1210" height="832" alt="" fetchpriority="high">
   </div>
 </section>
 
@@ -59,15 +60,15 @@
     <p class="warn" id="sao-luu"><b>First, copy your important photos to another drive and unplug it.</b> The tool runs as root. Already running Immich? Back up its database too.</p>
     <ol class="steps">
       <li><h3>Open a terminal on the Ubuntu machine and paste this line</h3>
-        <div class="cmd"><pre><code id="cmd-install">wget -nv -O izz-immich.sh https://izz-immich.dhd-690.workers.dev/izz-immich.sh &amp;&amp; echo &quot;ece400ecbc1b9572f7d481fcb9b80e8dc073967f6c3af6bfaf813416d4f26b52  izz-immich.sh&quot; | sha256sum -c - &amp;&amp; sudo bash izz-immich.sh web install</code></pre><button type="button" class="copy" data-copy="cmd-install" hidden>Copy</button></div>
+        <div class="cmd"><pre><code id="cmd-install">wget -nv -O izz-immich.sh https://izz-immich.dhd-690.workers.dev/izz-immich.sh &amp;&amp; echo &quot;2c01d757e0956a6d66d511b5e18a0cff9dd0d341b13f66dbc1d91b5c53168eb0  izz-immich.sh&quot; | sha256sum -c - &amp;&amp; sudo bash izz-immich.sh web install</code></pre><button type="button" class="copy" data-copy="cmd-install" hidden>Copy</button></div>
         <p>It downloads the tool, checks the file, and only then runs it. Paste with Ctrl + Shift + V. Your password stays hidden as you type.</p></li>
       <li><h3>Follow the screen</h3>
         <p>Type <code>accept</code> to agree to the terms, type <code>install</code> if asked, then choose a 6-digit PIN.</p></li>
       <li><h3>Open the page and install Immich there</h3>
         <p>At the end it prints the address of the page and a pairing code. On another computer? See <a href="#mo-trang">Open the control panel</a>.</p></li>
     </ol>
-    <p class="fit"><b>You need:</b> Ubuntu 24.04, 6 GB of RAM or more, 2 CPU cores, a separate drive for backups. For Immich v3, not v4 yet.</p>
-    <p class="fit">Version 4.0.1 is still <b>experimental</b>. For an older, more settled one with terminal menus only: <a href="https://github.com/dhd-voz/izz-immich/tree/404fd3f575fcba7daf89e8e6de704c76e433f3f9">v3.4.1</a>.</p>
+    <p class="fit"><b>You need:</b> Ubuntu 24.04, 6 GB of RAM or more, 2 CPU cores, a separate drive for backups. Installs Immich v3, with a button to upgrade to v4.</p>
+    <p class="fit">Version 4.1.0 is still <b>experimental</b>. For an older, more settled one with terminal menus only: <a href="https://github.com/dhd-voz/izz-immich/tree/404fd3f575fcba7daf89e8e6de704c76e433f3f9">v3.4.1</a>.</p>
   </section>
 
   <section class="task two" id="mo-trang" aria-labelledby="chon-mo-trang">
@@ -77,7 +78,7 @@
       <h3>From another computer at home</h3>
       <p>Open PowerShell (Windows) or Terminal (macOS), put in your own name and IP, and leave that window open:</p>
       <div class="cmd"><pre><code id="cmd-ssh">ssh -N -L 127.0.0.1:8686:127.0.0.1:8686 username@server-ip</code></pre><button type="button" class="copy" data-copy="cmd-ssh" hidden>Copy</button></div>
-      <p>Then open <a href="http://127.0.0.1:8686">http://127.0.0.1:8686</a>. To skip typing the IP each time, use the ready-made script for <a href="https://github.com/dhd-voz/izz-immich/blob/84d82c1d4ef24b849436963d20b924332a871945/release/v4.0.1/client/connect.ps1">Windows</a> or <a href="https://github.com/dhd-voz/izz-immich/blob/84d82c1d4ef24b849436963d20b924332a871945/release/v4.0.1/client/connect.sh">macOS</a>.</p>
+      <p>Then open <a href="http://127.0.0.1:8686">http://127.0.0.1:8686</a>. To skip typing the IP each time, use the ready-made script for <a href="https://github.com/dhd-voz/izz-immich/blob/a10be354bd7dcca18b941e4a980d8605de81f01e/release/v4.1.0/client/connect.ps1">Windows</a> or <a href="https://github.com/dhd-voz/izz-immich/blob/a10be354bd7dcca18b941e4a980d8605de81f01e/release/v4.1.0/client/connect.sh">macOS</a>.</p>
       <h3>From a phone, or away from home</h3>
       <p>This uses Tailscale. Run it once on the server, then open the address it prints:</p>
       <div class="cmd"><pre><code id="cmd-ts">sudo izz-immich web tailscale</code></pre><button type="button" class="copy" data-copy="cmd-ts" hidden>Copy</button></div>
@@ -93,11 +94,11 @@
 
   <section class="task" id="cap-nhat" aria-labelledby="chon-cap-nhat">
     <h3>Paste this line on the server</h3>
-    <div class="cmd"><pre><code id="cmd-update">wget -nv -O izz-immich.sh https://izz-immich.dhd-690.workers.dev/izz-immich.sh &amp;&amp; echo &quot;ece400ecbc1b9572f7d481fcb9b80e8dc073967f6c3af6bfaf813416d4f26b52  izz-immich.sh&quot; | sha256sum -c - &amp;&amp; sudo bash izz-immich.sh web install</code></pre><button type="button" class="copy" data-copy="cmd-update" hidden>Copy</button></div>
+    <div class="cmd"><pre><code id="cmd-update">wget -nv -O izz-immich.sh https://izz-immich.dhd-690.workers.dev/izz-immich.sh &amp;&amp; echo &quot;2c01d757e0956a6d66d511b5e18a0cff9dd0d341b13f66dbc1d91b5c53168eb0  izz-immich.sh&quot; | sha256sum -c - &amp;&amp; sudo bash izz-immich.sh web install</code></pre><button type="button" class="copy" data-copy="cmd-update" hidden>Copy</button></div>
     <p>Your photos, PIN and settings stay as they are. Paired devices stay paired, so you can ignore the code it prints at the end.</p>
     <p><b>From 3.x:</b> afterwards, run <code>sudo izz-immich</code> once so that the new backup job takes over.</p>
     <p><b>Updating Immich itself</b> is separate: open the control panel and choose Updates.</p>
-    <p class="fit">New in 4.0.1: the lights show the health of each disk, and you get a warning when one is failing. <a href="https://github.com/dhd-voz/izz-immich/blob/84d82c1d4ef24b849436963d20b924332a871945/CHANGELOG.md">See all changes</a></p>
+    <p class="fit">New in 4.1.0: upgrade Immich to v4 and install Ubuntu updates with one button, and an overview with charts. <a href="https://github.com/dhd-voz/izz-immich/blob/a10be354bd7dcca18b941e4a980d8605de81f01e/CHANGELOG.md">See all changes</a></p>
   </section>
 
   <section class="task" id="truc-trac" aria-labelledby="chon-truc-trac">
@@ -107,7 +108,7 @@
       <div><dt>It asks for a pairing code</dt><dd><code>sudo izz-immich web pair</code></dd></div>
       <div><dt>Forgot the PIN</dt><dd><code>sudo izz-immich web pin-reset</code></dd></div>
       <div><dt>Immich is down</dt><dd>Use the fix button on the page, or run <code>sudo izz-immich</code> and choose Repair.</dd></div>
-      <div><dt>Lost photos, dead disk, new machine</dt><dd>Do not reinstall yet. Read <a href="https://github.com/dhd-voz/izz-immich/blob/84d82c1d4ef24b849436963d20b924332a871945/README.md#restore">how to restore</a> first.</dd></div>
+      <div><dt>Lost photos, dead disk, new machine</dt><dd>Do not reinstall yet. Read <a href="https://github.com/dhd-voz/izz-immich/blob/a10be354bd7dcca18b941e4a980d8605de81f01e/README.md#restore">how to restore</a> first.</dd></div>
       <div><dt>Remove the control panel</dt><dd><code>sudo izz-immich web remove</code> keeps your photos and backups.</dd></div>
       <div><dt>Something else</dt><dd><a href="https://github.com/dhd-voz/izz-immich/issues">Report it on GitHub</a></dd></div>
     </dl>
@@ -117,8 +118,8 @@
 
 <footer>
   <div class="wrap foot">
-    <p>Version 4.0.1, December 25, 2026. Free, MIT license, no warranty. The author is not liable for data loss. Not affiliated with the Immich team.</p>
-    <p><a href="https://github.com/dhd-voz/izz-immich/blob/84d82c1d4ef24b849436963d20b924332a871945/README.md">Full guide</a> <a href="/izz-immich.sh">Read the script</a> <a href="https://github.com/dhd-voz/izz-immich/blob/84d82c1d4ef24b849436963d20b924332a871945/release/v4.0.1/SHA256SUMS">Checksums on GitHub</a> <a href="/fonts/LICENSE.txt">Font license</a></p>
+    <p>Version 4.1.0, December 25, 2026. Free, MIT license, no warranty. The author is not liable for data loss. Not affiliated with the Immich team.</p>
+    <p><a href="https://github.com/dhd-voz/izz-immich/blob/a10be354bd7dcca18b941e4a980d8605de81f01e/README.md">Full guide</a> <a href="/izz-immich.sh">Read the script</a> <a href="https://github.com/dhd-voz/izz-immich/blob/a10be354bd7dcca18b941e4a980d8605de81f01e/release/v4.1.0/SHA256SUMS">Checksums on GitHub</a> <a href="/fonts/LICENSE.txt">Font license</a></p>
     <p>By DHD@VOZ. No cookies, no tracking.</p>
   </div>
 </footer>

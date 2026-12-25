@@ -6,7 +6,7 @@
 
 <title>izz-immich: dựng và chăm sóc máy chủ ảnh Immich tại nhà</title>
 <meta name="description" content="Công cụ miễn phí, mã nguồn mở, có trang điều khiển trên trình duyệt. Cài đặt, sao lưu, cập nhật và sửa lỗi máy chủ ảnh Immich trên Ubuntu 24.04. Có tiếng Việt và tiếng Anh.">
-<meta property="og:title" content="izz-immich 4.0.1: máy chủ ảnh Immich tại nhà">
+<meta property="og:title" content="izz-immich 4.1.0: máy chủ ảnh Immich tại nhà">
 <meta property="og:description" content="Công cụ miễn phí để cài đặt, sao lưu, cập nhật và sửa lỗi Immich trên Ubuntu 24.04.">
 <meta property="og:locale" content="vi_VN">
 <meta property="og:locale:alternate" content="en_US">
@@ -41,8 +41,9 @@
     <div>
       <h1>Máy chủ ảnh Immich tại nhà, dễ cài và dễ chăm</h1>
       <p>Công cụ miễn phí cho Ubuntu 24.04: cài Immich, sao lưu mỗi đêm, báo khi có lỗi và sửa bằng một nút bấm trên trình duyệt.</p>
-    </div>
-    <img src="/img/ok.webp" width="1800" height="1012" alt="" fetchpriority="high">
+      <div class="actions"><a class="btn" id="dung-thu" href="/demo?lang=vi">Dùng thử, không cần cài</a></div>
+      <p class="under">Trang điều khiển mẫu với số liệu giả. Bấm gì cũng được.</p>    </div>
+    <img src="/img/ok.webp" width="1210" height="832" alt="" fetchpriority="high">
   </div>
 </section>
 
@@ -59,15 +60,15 @@
     <p class="warn" id="sao-luu"><b>Trước tiên, chép ảnh quan trọng sang một ổ khác rồi rút ổ đó ra.</b> Công cụ chạy với quyền root. Đã có Immich thì sao lưu cả database.</p>
     <ol class="steps">
       <li><h3>Mở Terminal trên máy Ubuntu, dán dòng này</h3>
-        <div class="cmd"><pre><code id="cmd-install">wget -nv -O izz-immich.sh https://izz-immich.dhd-690.workers.dev/izz-immich.sh &amp;&amp; echo &quot;ece400ecbc1b9572f7d481fcb9b80e8dc073967f6c3af6bfaf813416d4f26b52  izz-immich.sh&quot; | sha256sum -c - &amp;&amp; sudo bash izz-immich.sh web install</code></pre><button type="button" class="copy" data-copy="cmd-install" hidden>Chép</button></div>
+        <div class="cmd"><pre><code id="cmd-install">wget -nv -O izz-immich.sh https://izz-immich.dhd-690.workers.dev/izz-immich.sh &amp;&amp; echo &quot;2c01d757e0956a6d66d511b5e18a0cff9dd0d341b13f66dbc1d91b5c53168eb0  izz-immich.sh&quot; | sha256sum -c - &amp;&amp; sudo bash izz-immich.sh web install</code></pre><button type="button" class="copy" data-copy="cmd-install" hidden>Chép</button></div>
         <p>Dòng này tải công cụ, kiểm tệp, rồi mới chạy. Dán bằng Ctrl + Shift + V. Mật khẩu không hiện khi gõ.</p></li>
       <li><h3>Làm theo màn hình</h3>
         <p>Gõ <code>dongy</code> để đồng ý điều khoản, gõ <code>cai</code> nếu được hỏi, rồi đặt mã PIN 6 số.</p></li>
       <li><h3>Mở trang và bấm cài Immich</h3>
         <p>Cuối cùng máy in ra địa chỉ trang và mã ghép. Dùng máy khác để mở thì xem <a href="#mo-trang">Mở trang điều khiển</a>.</p></li>
     </ol>
-    <p class="fit"><b>Cần có:</b> Ubuntu 24.04, từ 6 GB RAM, 2 nhân CPU, một ổ riêng để sao lưu. Dùng cho Immich v3, chưa dùng cho v4.</p>
-    <p class="fit">Bản 4.0.1 còn <b>thử nghiệm</b>. Cần bản dùng lâu hơn, chỉ có menu Terminal: <a href="https://github.com/dhd-voz/izz-immich/tree/404fd3f575fcba7daf89e8e6de704c76e433f3f9">v3.4.1</a>.</p>
+    <p class="fit"><b>Cần có:</b> Ubuntu 24.04, từ 6 GB RAM, 2 nhân CPU, một ổ riêng để sao lưu. Cài Immich v3, có nút nâng lên v4.</p>
+    <p class="fit">Bản 4.1.0 còn <b>thử nghiệm</b>. Cần bản dùng lâu hơn, chỉ có menu Terminal: <a href="https://github.com/dhd-voz/izz-immich/tree/404fd3f575fcba7daf89e8e6de704c76e433f3f9">v3.4.1</a>.</p>
   </section>
 
   <section class="task two" id="mo-trang" aria-labelledby="chon-mo-trang">
@@ -77,7 +78,7 @@
       <h3>Từ máy tính khác trong nhà</h3>
       <p>Mở PowerShell (Windows) hoặc Terminal (macOS), thay tên và IP của bạn, rồi để yên cửa sổ đó:</p>
       <div class="cmd"><pre><code id="cmd-ssh">ssh -N -L 127.0.0.1:8686:127.0.0.1:8686 ten-dang-nhap@IP-may-chu</code></pre><button type="button" class="copy" data-copy="cmd-ssh" hidden>Chép</button></div>
-      <p>Sau đó mở <a href="http://127.0.0.1:8686">http://127.0.0.1:8686</a>. Muốn khỏi gõ IP mỗi lần, dùng khối lệnh có sẵn cho <a href="https://github.com/dhd-voz/izz-immich/blob/84d82c1d4ef24b849436963d20b924332a871945/release/v4.0.1/client/connect.ps1">Windows</a> hoặc <a href="https://github.com/dhd-voz/izz-immich/blob/84d82c1d4ef24b849436963d20b924332a871945/release/v4.0.1/client/connect.sh">macOS</a>.</p>
+      <p>Sau đó mở <a href="http://127.0.0.1:8686">http://127.0.0.1:8686</a>. Muốn khỏi gõ IP mỗi lần, dùng khối lệnh có sẵn cho <a href="https://github.com/dhd-voz/izz-immich/blob/a10be354bd7dcca18b941e4a980d8605de81f01e/release/v4.1.0/client/connect.ps1">Windows</a> hoặc <a href="https://github.com/dhd-voz/izz-immich/blob/a10be354bd7dcca18b941e4a980d8605de81f01e/release/v4.1.0/client/connect.sh">macOS</a>.</p>
       <h3>Từ điện thoại, hoặc khi ra ngoài</h3>
       <p>Cần có Tailscale. Chạy một lần trên máy chủ, rồi mở địa chỉ mà máy in ra:</p>
       <div class="cmd"><pre><code id="cmd-ts">sudo izz-immich web tailscale</code></pre><button type="button" class="copy" data-copy="cmd-ts" hidden>Chép</button></div>
@@ -93,11 +94,11 @@
 
   <section class="task" id="cap-nhat" aria-labelledby="chon-cap-nhat">
     <h3>Dán dòng này trên máy chủ</h3>
-    <div class="cmd"><pre><code id="cmd-update">wget -nv -O izz-immich.sh https://izz-immich.dhd-690.workers.dev/izz-immich.sh &amp;&amp; echo &quot;ece400ecbc1b9572f7d481fcb9b80e8dc073967f6c3af6bfaf813416d4f26b52  izz-immich.sh&quot; | sha256sum -c - &amp;&amp; sudo bash izz-immich.sh web install</code></pre><button type="button" class="copy" data-copy="cmd-update" hidden>Chép</button></div>
+    <div class="cmd"><pre><code id="cmd-update">wget -nv -O izz-immich.sh https://izz-immich.dhd-690.workers.dev/izz-immich.sh &amp;&amp; echo &quot;2c01d757e0956a6d66d511b5e18a0cff9dd0d341b13f66dbc1d91b5c53168eb0  izz-immich.sh&quot; | sha256sum -c - &amp;&amp; sudo bash izz-immich.sh web install</code></pre><button type="button" class="copy" data-copy="cmd-update" hidden>Chép</button></div>
     <p>Ảnh, mã PIN và thiết lập được giữ nguyên. Thiết bị đã ghép không phải ghép lại; mã ghép in ra cuối cùng có thể bỏ qua.</p>
     <p><b>Từ bản 3.x:</b> cập nhật xong, gõ <code>sudo izz-immich</code> một lần để lịch sao lưu mới có hiệu lực.</p>
     <p><b>Cập nhật Immich</b> là việc khác: mở trang điều khiển, chọn Cập nhật.</p>
-    <p class="fit">Mới trong 4.0.1: đèn trên trang báo sức khoẻ từng ổ, và có cảnh báo khi một ổ sắp hỏng. <a href="https://github.com/dhd-voz/izz-immich/blob/84d82c1d4ef24b849436963d20b924332a871945/CHANGELOG.md">Xem mọi thay đổi</a></p>
+    <p class="fit">Mới trong 4.1.0: nâng Immich lên v4 và cài bản cập nhật Ubuntu bằng một nút, trang tổng quan có biểu đồ. <a href="https://github.com/dhd-voz/izz-immich/blob/a10be354bd7dcca18b941e4a980d8605de81f01e/CHANGELOG.md">Xem mọi thay đổi</a></p>
   </section>
 
   <section class="task" id="truc-trac" aria-labelledby="chon-truc-trac">
@@ -107,7 +108,7 @@
       <div><dt>Trang hỏi mã ghép</dt><dd><code>sudo izz-immich web pair</code></dd></div>
       <div><dt>Quên mã PIN</dt><dd><code>sudo izz-immich web pin-reset</code></dd></div>
       <div><dt>Immich không chạy</dt><dd>Bấm nút sửa trên trang, hoặc <code>sudo izz-immich</code> rồi chọn Sửa lỗi.</dd></div>
-      <div><dt>Mất ảnh, hỏng ổ, đổi máy</dt><dd>Đừng cài lại vội. Đọc <a href="https://github.com/dhd-voz/izz-immich/blob/84d82c1d4ef24b849436963d20b924332a871945/README.vi.md#khôi-phục">cách khôi phục</a> trước.</dd></div>
+      <div><dt>Mất ảnh, hỏng ổ, đổi máy</dt><dd>Đừng cài lại vội. Đọc <a href="https://github.com/dhd-voz/izz-immich/blob/a10be354bd7dcca18b941e4a980d8605de81f01e/README.vi.md#khôi-phục">cách khôi phục</a> trước.</dd></div>
       <div><dt>Gỡ trang điều khiển</dt><dd><code>sudo izz-immich web remove</code> giữ nguyên ảnh và bản sao lưu.</dd></div>
       <div><dt>Việc khác</dt><dd><a href="https://github.com/dhd-voz/izz-immich/issues">Báo lỗi trên GitHub</a></dd></div>
     </dl>
@@ -117,8 +118,8 @@
 
 <footer>
   <div class="wrap foot">
-    <p>Phiên bản 4.0.1, 25/12/2026. Miễn phí, giấy phép MIT, không bảo hành. Tác giả không chịu trách nhiệm nếu mất dữ liệu. Không phải sản phẩm của nhóm Immich.</p>
-    <p><a href="https://github.com/dhd-voz/izz-immich/blob/84d82c1d4ef24b849436963d20b924332a871945/README.vi.md">Hướng dẫn đầy đủ</a> <a href="/izz-immich.sh">Đọc mã công cụ</a> <a href="https://github.com/dhd-voz/izz-immich/blob/84d82c1d4ef24b849436963d20b924332a871945/release/v4.0.1/SHA256SUMS">Mã băm trên GitHub</a> <a href="/fonts/LICENSE.txt">Giấy phép phông chữ</a></p>
+    <p>Phiên bản 4.1.0, 25/12/2026. Miễn phí, giấy phép MIT, không bảo hành. Tác giả không chịu trách nhiệm nếu mất dữ liệu. Không phải sản phẩm của nhóm Immich.</p>
+    <p><a href="https://github.com/dhd-voz/izz-immich/blob/a10be354bd7dcca18b941e4a980d8605de81f01e/README.vi.md">Hướng dẫn đầy đủ</a> <a href="/izz-immich.sh">Đọc mã công cụ</a> <a href="https://github.com/dhd-voz/izz-immich/blob/a10be354bd7dcca18b941e4a980d8605de81f01e/release/v4.1.0/SHA256SUMS">Mã băm trên GitHub</a> <a href="/fonts/LICENSE.txt">Giấy phép phông chữ</a></p>
     <p>DHD@VOZ. Trang này không đặt cookie, không theo dõi.</p>
   </div>
 </footer>
