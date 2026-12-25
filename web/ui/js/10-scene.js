@@ -73,7 +73,7 @@ const Scene = App.scene = {
     return p == null ? [] : ['immich', 'disk', 'net', 'backup', 'phone'].slice(0, Math.floor(p * 5));
   },
   /* Disks inside the server, without the backup disk. The picture has four bays; an older tool does not count them. */
-  drives() { const n = S.status.drives; return Math.max(1, Math.min(4, Number.isInteger(n) ? n : 1)); },
+  drives() { const n = S.status ? S.status.drives : null; return Math.max(1, Math.min(4, Number.isInteger(n) ? n : 1)); },
   /* The colour of every light: ok green, warn amber, bad red, off. A bay without a disk stays dark.
      The first bay is the main disk. The strip tells the worst of the server itself; the backup disk speaks for itself. */
   look() {
