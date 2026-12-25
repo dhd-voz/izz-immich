@@ -138,7 +138,7 @@ print(" ".join(out))' <<< "$1" 2>&1; }
 eq() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1: got '$2', expected '$3'"; fi; }
 st() { grep -m1 "^$1=" "$TT/state/state" | cut -d= -f2-; }
 pin() { grep -m1 '^IMMICH_VERSION=' "$TT/app/.env" | cut -d= -f2; }
-export FAKE_TAGS="v3.4.0 v3.4.3 v3.5.0 v4.0.1"
+export FAKE_TAGS="v3.4.0 v3.4.3 v3.5.0 v4.0.1 v5.0.0"
 
 UPD="run immich.update version=v3.4.3"
 f16; o=$(api plan immich.update version=v3.4.3); has "update: plan" '"risk":"high"' "$o"; python3 -I -c 'import json,sys;json.loads(sys.argv[1])' "$o" && ok "update: plan is one JSON" || bad "plan JSON" "$o"; hasnt "update: plan pulls nothing" "pull" "$(cat "$TT/docker.log")"
@@ -147,7 +147,7 @@ eq "update: version runs" "$(cat "$TT/d/ver")" v3.4.3; eq "update: marker cleare
 refuse() { # <name> <code> <args...>
     local n="$1" c="$2" p; shift 2; p=$(api plan "$@"); has "$n: plan refuses" "\"error\":\"$c\"" "$p"
     p=$(evs "$(api run "$@")"); has "$n: run fails" "result:failed" "$p"; has "$n: run names $c" "$c" "$p"; hasnt "$n: nothing started" " up -d" "$(cat "$TT/docker.log")"; }
-f16; refuse "update to v4" MAJOR_NOT_SUPPORTED immich.update version=v4.0.1
+f16; refuse "update to v5" MAJOR_NOT_SUPPORTED immich.update version=v5.0.0
 f16; refuse "downgrade" DOWNGRADE_REFUSED immich.update version=v3.4.0
 f16; refuse "unknown release" RELEASE_NOT_FOUND immich.update version=v3.4.9
 f16; refuse "unknown argument" BAD_ARGUMENT immich.update version=v3.4.3 path=x

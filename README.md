@@ -197,15 +197,11 @@ Switch to advanced mode, "Backup & restore", "Restore from a backup set". The ol
 
 **Coming from v3.x:** open `sudo izz-immich` once so that the backup job is replaced by the new one.
 
-## Immich v4: experimental only
+## Moving to Immich v4
 
-**Off** by default, and it cannot be turned on from the control panel. To enable it for one menu session:
+Choose it on the Updates page (PIN) or in the menu under **Update Immich**. Immich v3.4.3 or later must be running.
 
-```bash
-sudo IZZ_ENABLE_V4=1 izz-immich
-```
-
-Immich v3.4.3 or later must be running. The tool backs up, test-restores that very backup, then upgrades. **There is no way back from v4 to v3** except restoring the backup. The Immich app on every phone must be v3 or later. Moving the database to PostgreSQL 19 is a separate, optional step. Do not try it on your only copy of your photos.
+The tool backs up, test-restores that very backup, then upgrades and counts photos, users and albums again. **There is no way back from v4 to v3** except restoring the backup. The Immich app on every phone must be v3 or later. A new installation still starts on v3. Moving the database to PostgreSQL 19 is a separate, optional step in the terminal menu.
 
 ## Checking for unusual signs
 
@@ -229,7 +225,7 @@ With suspicious signs the control panel is not installed.
 - ntfy messages are written in both languages.
 - No restore from the control panel.
 - The page runs one job at a time.
-- Immich v4 is experimental.
+- Going from Immich v4 back to v3 means restoring the backup.
 - "Undo" of Tailscale-only mode puts back the earlier copy of `docker-compose.yml`, so later edits to it are lost.
 
 ## Main paths

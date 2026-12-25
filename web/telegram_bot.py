@@ -173,7 +173,7 @@ JOBS = {
     "backup.timer": ("Bật lịch sao lưu", "Turning on the backup schedule"), "backup.setup": ("Thiết lập sao lưu", "Backup setup"),
     "backup.verify": ("Kiểm tra bản sao lưu", "Backup verification"), "backup.restoretest": ("Khôi phục thử", "Restore test"),
     "tailscale.up": ("Nối Tailscale", "Connecting Tailscale"), "tailscale.serve": ("Đặt địa chỉ Tailscale", "Setting the Tailscale address"),
-    "tool.update": ("Cập nhật công cụ", "izz-immich update"),
+    "system.update": ("Cập nhật hệ thống", "System update"), "tool.update": ("Cập nhật công cụ", "izz-immich update"),
 }
 RESULTS = {"succeeded": ("✅ đã xong", "✅ finished"), "needs_reboot": ("⚠️ đã xong, cần khởi động lại máy", "⚠️ finished, a restart is needed"),
            "verify_failed": ("⚠️ đã chạy nhưng kiểm tra lại không đạt", "⚠️ ran, but the check afterwards failed"),

@@ -197,15 +197,11 @@ Vào chế độ nâng cao, "Sao lưu & khôi phục", "Khôi phục từ một 
 
 **Đang dùng v3.x:** sau khi lên v4, mở `sudo izz-immich` một lần để tác vụ sao lưu được thay bằng bản mới.
 
-## Immich v4: chỉ thử nghiệm
+## Lên Immich v4
 
-Mặc định **tắt**, và không bật được từ trang điều khiển. Bật cho đúng một lần chạy menu:
+Bấm trên trang Cập nhật (cần PIN) hoặc chọn **Cập nhật Immich** trong menu. Máy cần đang chạy Immich v3.4.3 trở lên.
 
-```bash
-sudo IZZ_ENABLE_V4=1 izz-immich
-```
-
-Cần đang chạy Immich v3.4.3 trở lên. Công cụ sao lưu, khôi phục thử đúng bản đó, rồi mới nâng. **Lên v4 rồi không quay lại v3 được**, trừ khi khôi phục bản sao lưu. Ứng dụng Immich trên điện thoại phải từ v3 trở lên. Chuyển database sang PostgreSQL 19 là bước riêng, không bắt buộc. Đừng thử trên thư viện ảnh duy nhất của bạn.
+Công cụ sao lưu, khôi phục thử đúng bản đó, rồi mới nâng và đếm lại ảnh, người dùng, album. **Lên v4 rồi không quay lại v3 được**, trừ khi khôi phục bản sao lưu. Ứng dụng Immich trên mọi điện thoại phải từ v3 trở lên. Cài mới vẫn bắt đầu ở v3. Chuyển database sang PostgreSQL 19 là bước riêng, không bắt buộc, chỉ có trong menu terminal.
 
 ## Kiểm tra dấu hiệu bất thường
 
@@ -229,7 +225,7 @@ Thấy dấu hiệu đáng ngờ thì công cụ từ chối cài trang điều 
 - Tin ntfy viết bằng cả hai ngôn ngữ.
 - Không khôi phục được từ trang điều khiển.
 - Mỗi lúc trang chỉ chạy một việc.
-- Immich v4 còn thử nghiệm.
+- Từ Immich v4 muốn về v3 phải khôi phục bản sao lưu.
 - "Hoàn tác" chế độ chỉ Tailscale trả `docker-compose.yml` về bản chụp trước đó, nên chỉnh sửa sau này sẽ mất.
 
 ## Đường dẫn chính

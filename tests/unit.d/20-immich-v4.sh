@@ -53,7 +53,7 @@ v4_pre() { cat <<X
 source "$HERE/../lib/00-api.sh"; source "$HERE/../lib/35-immich-v4.sh"
 X
 cat <<'X'
-V4_POLL=0; V4_STALL_SEC=1; API_RESULT_SENT=false; pg19_free_bytes(){ echo 99999999999; }; IZZ_ENABLE_V4=1; OP_LOCK_HELD=true
+V4_POLL=0; V4_STALL_SEC=1; API_RESULT_SENT=false; pg19_free_bytes(){ echo 99999999999; }; OP_LOCK_HELD=true
 pull_guarded(){ echo "pull $* [${IMMICH_VERSION:-}]" >> "$TT/docker.log"; [ ! -e "$TT/pullfail" ]; }
 firewall_sync_after_compose(){ :; }
 immich_http_ok(){ [ ! -e "$TT/noanswer" ] && [ ! -e "$TT/stopped" ]; }
@@ -144,7 +144,6 @@ o=$(v4run 'v4_compose_change cache; echo rc=$?'); has "unknown layout is refused
 # ---- preflight ----------------------------------------------------------------
 pf='v4_preflight "$(get_running_version)" v4.0.1; echo rc=$?; v4_notes block; v4_notes change; v4_notes warn'
 v4case; o=$(v4run "$pf"); has "ready machine passes" "rc=0" "$o"; has "plan names the cache folder" "/cache" "$o"; has "plan warns about phone app v2" "điện thoại" "$o"; has "plan says there is no way back" "không quay lại" "$o"
-v4case; o=$(v4run "IZZ_ENABLE_V4=0; $pf"); has "off without the switch" "rc=1" "$o"
 v4case; echo v3.4.1 > "$TT/running"; o=$(v4run "$pf"); has "older v3 must go to v3.4.3 first" "rc=1" "$o"; has "and says so" "v3.4.3" "$o"
 v4case; echo v4.0.0 > "$TT/running"; o=$(v4run "$pf"); has "already on v4: not this way" "rc=1" "$o"
 v4case; touch "$TT/unhealthy"; o=$(v4run "$pf"); has "unhealthy machine is blocked" "rc=1" "$o"
@@ -191,8 +190,8 @@ v4case; touch "$TT/flowbad"; o=$(v4run "$api v4_api_run v4.0.1"); has "run: back
 for x in none skipped other; do v4case; case $x in none) rm "$TT/bk/.izz-restoretest" ;; skipped) printf 'set=x\nresult=skipped\n' > "$TT/bk/.izz-restoretest" ;; other) printf 'set=y\nresult=ok\n' > "$TT/bk/.izz-restoretest" ;; esac
     o=$(v4run "$ap"); has "restore test $x: the upgrade itself refuses" "rc=1" "$o"; hasnt "restore test $x: nothing pulled" "pull" "$(cat "$TT/docker.log")"; done
 v4case; touch "$TT/dies"; o=$(v4run "state_write_pairs UPDATE_ASSETS 999; $ap; echo assets=[\$(state_get UPDATE_ASSETS)]"); has "old photo count is replaced" "assets=[12]" "$o"
-v4case; o=$(v4run 'for p in "v3.4.3 v4.0.1" "v3.4.3 v3.4.4" "v4.0.0 v4.0.1" "v2.1.0 v4.0.1" " v4.0.1"; do set -- $p; v4_is_move "${2:+$1}" "${2:-$1}" && echo -n Y || echo -n n; done; echo; IZZ_ENABLE_V4=; v4_is_move v3.4.3 v4.0.1 && echo open || echo closed')
-has "only a move from below v4 takes the v4 road" "YnnYY" "$o"; has "without the switch it still routes there, and is refused there" "open" "$o"
+v4case; o=$(v4run 'for p in "v3.4.3 v4.0.1" "v3.4.3 v3.4.4" "v4.0.0 v4.0.1" "v2.1.0 v4.0.1" " v4.0.1"; do set -- $p; v4_is_move "${2:+$1}" "${2:-$1}" && echo -n Y || echo -n n; done; echo')
+has "only a move from below v4 takes the v4 road" "YnnYY" "$o"
 
 # ---- PostgreSQL 19 ------------------------------------------------------------
 v4pg() { v4case; echo v4.0.1 > "$TT/running"; sed -i 's/^IMMICH_VERSION=.*/IMMICH_VERSION=v4.0.1/' "$TT/app/.env"; echo keep > "$TT/app/postgres/base/1"; }

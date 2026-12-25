@@ -588,7 +588,7 @@ This is deliberate: image/config rollback alone is not treated as a safe databas
 
 ### 16.6 Supported Immich generation
 
-`IMMICH_MAX_MAJOR` (3) is the newest major this release was tested with. Update, fresh install, adopt and reinstall never move past it, whether the target is offered or typed. `IMMICH_SECURITY_FLOOR` (v3.4.3) is the oldest release without a known critical flaw; the dashboard warns below it, and a fresh install falls back to it when GitHub cannot be read.
+`IMMICH_MAX_MAJOR` (4) is the newest major this release was tested with. Update, adopt and reinstall never move past it, whether the target is offered or typed. A fresh install uses `IMMICH_INSTALL_MAJOR` (3). `IMMICH_SECURITY_FLOOR` (v3.4.3) is the oldest release without a known critical flaw; the dashboard warns below it, and a fresh install falls back to it when GitHub cannot be read.
 
 ## 17. Repair
 
@@ -759,9 +759,11 @@ Commands: `web install [--port N]`, `pair`, `status`, `off`, `on`, `tailscale [o
 |---|---|
 | `docker.start`, `immich.start`, `backup.run`, `backup.mount`, `backup.timer`, `backup.verify`, `backup.restoretest`, `tailscale.up` | low |
 | `immich.repair`, `disk.clean`, `data.mount`, `tailscale.serve` | medium |
-| `backup.setup`, `immich.update`, `immich.setup`, `tool.update` | high (PIN) |
+| `backup.setup`, `immich.update`, `immich.setup`, `system.update`, `tool.update` | high (PIN) |
 
 The flow is plan, confirm, run. There is no action for restore, delete, format, downgrade, firewall, or free-form paths and commands. A run reports success only after an independent measurement. One job runs at a time. After a reboot a job left `running` becomes `interrupted` and is never restarted by itself. `disk.clean` only removes old images, journal and apt cache, never photos, databases or backups. `tailscale.serve` puts the machine name in the public certificate log.
+
+`system.update` installs waiting packages for one of `ubuntu`, `docker`, `tailscale`. `ubuntu` runs `apt-get upgrade --with-new-pkgs`, so Docker and Tailscale are included when they wait. It removes nothing, keeps edited configuration files, does not change the Ubuntu release and does not restart the machine. It refuses with half-installed packages, less than 3 GB free on `/`, less than 300 MB on a separate `/boot` when a kernel is due, an unfinished restore or Immich update, or a database that is not in place when Docker would restart. Success needs a new simulation without any of the wanted packages, a clean `dpkg --audit`, and Docker, Immich and Tailscale running again if they ran before.
 
 ## 25. Phone alerts
 
@@ -794,11 +796,11 @@ Read-only. It reports:
 
 Key and cron files are read only when ordinary and at most 1 MB, with time limits. The check never states that a machine is clean, because root can hide. The baseline is saved from the terminal menu, only after the report was shown and a word was typed; with suspicious signs it is refused unless a separate confirmation is typed. Until one exists the check is reported as incomplete and `web install` asks for a review.
 
-## 27. Immich v4 upgrade (experimental)
+## 27. Immich v4 upgrade
 
-Off by default. Enabled only for a terminal session started with `sudo IZZ_ENABLE_V4=1 izz-immich`; web jobs do not inherit the variable. Requirements: Immich v3.4.3 or later and healthy, a fresh backup, a passed restore test of that very set, VectorChord 0.4 or later (the database image may be raised to 0.4.3, still PostgreSQL 14), at least 10 GB free on the system disk. Phones need app v3 or later. The Compose file gains `./cache:/cache`. Photos, users and albums are counted before and after. The only way back is restoring the backup.
+Offered in the menu and on the control panel (`immich.update`, PIN). In the menu a newer v3 stays the recommended choice; the page offers v4 when no newer v3 exists. Older generations go to v3 first. Requirements: Immich v3.4.3 or later and healthy, a fresh backup, a passed restore test of that very set, VectorChord 0.4 or later (the database image may be raised to 0.4.3, still PostgreSQL 14), at least 10 GB free on the system disk. Phones need app v3 or later. The Compose file gains `./cache:/cache`. Photos, users and albums are counted before and after. The only way back is restoring the backup.
 
-PostgreSQL 19 is a separate optional step in the menu; the old cluster is kept as `<DB_DATA_LOCATION>/14.bak`.
+PostgreSQL 19 is a separate optional step, in the terminal menu only; the old cluster is kept as `<DB_DATA_LOCATION>/14.bak`.
 
 ## 28. Self-update of the tool
 
@@ -840,9 +842,9 @@ Other apt/dpkg hosts are intentionally conservative until explicitly validated b
 
 Once a target release may have migrated the database, izz-immich does not treat starting an older image as a safe rollback. Recovery is based on the pre-upgrade backup set rather than automatic image downgrade.
 
-### 30.8 Immich v4 is experimental
+### 30.8 Immich v4 is one-way
 
-By default Update does not move to Immich v4 and `IMMICH_MAX_MAJOR` stays 3. The upgrade in section 27 must be enabled explicitly.
+After the upgrade in section 27 the only way back to v3 is restoring the backup. A fresh install starts on v3, and no version after v4 is supported.
 
 ### 30.9 Interrupted restore
 
