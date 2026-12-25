@@ -7,6 +7,7 @@ Trang https://izz-immich.dhd-690.workers.dev/ và Worker trả script của đú
 | `release.json` | Nơi duy nhất ghi phiên bản, ngày, commit, mã băm và một câu "Mới trong bản này" |
 | `public/` | Mẫu trang (`{{version}}`, `{{sha256}}`...), CSS, JS, phông |
 | `build.mjs` | Ghim thẻ, build ra `dist/`, kiểm lại sau khi đăng |
+| `/demo` | Bản mẫu trang điều khiển, `build.mjs` ghép từ `web/ui` của đúng commit đã ghim; bản cũ không có thì nút tự ẩn |
 | `worker.js` | `/install`, `/izz-immich.sh`, `/SHA256SUMS`, liên kết cũ, tiêu đề bảo mật |
 | `HUONG-DAN.md` | Hướng dẫn đăng cho người không rành, đi kèm gói `pack` |
 | `serve.mjs` | Xem thử trên máy, không cần Cloudflare |

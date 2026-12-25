@@ -17182,7 +17182,7 @@ tele_menu_notify() {
     done
 }
 # ---- web files, embedded by build/build.sh ------------------------------------
-WEB_PAYLOAD_ID="b5a3267bdaba"
+WEB_PAYLOAD_ID="4bde0a0de4fb"
 WEB_PAYLOAD_LIST='9080fed1a38bc8d0a6b0438625e74d842e1740dcf03fb22589448fe54494398b  units/izz-immich-collector.service
 019defe10b2cb23d7ca05c3d0b422a3411e5a5917cb1b783468640d15f4d4a2a  units/izz-immich-helper.service
 8524d9b606c227882b2280e437321af6e719a2281266aa483955190f5b9dac1a  units/izz-immich-job@.service
@@ -17198,7 +17198,7 @@ f289cbf387684eed94f5528fe3ae8e5928aa333baec512a88cbea71df1fedc9e  units/izz-immi
 451f4750c3a402372dc0b48ffb8c4de7f21a1bea6e5b8d13feeeb101cca094a2  web/server.py
 cb3563fad3efea2f0e1190d315cf197cd345ea66b86763c562d9698e0a643a34  web/telegram_bot.py
 0bd4db1cda123af9d91794b0f98324b7d7d81aef0fcaf78c433160153f2c6f25  web/ui/OFL.txt
-060754a39779fb4ecb810868a41151cc631fc5a7951fcba66bcda9c20c3b7d37  web/ui/index.html'
+668627760ce2be25cfe0d993cdb1e6392e3efd0095ad3c61fcd97f2a1e98a405  web/ui/index.html'
 web_payload_cat() {
     case "$1" in
     'units/izz-immich-collector.service') cat <<'IZZ_FILE_9080fed1a38bc8d0a6b04386'
@@ -21802,7 +21802,7 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 IZZ_FILE_0bd4db1cda123af9d91794b0
     ;;
-    'web/ui/index.html') cat <<'IZZ_FILE_060754a39779fb4ecb810868'
+    'web/ui/index.html') cat <<'IZZ_FILE_668627760ce2be25cfe0d993'
 <!DOCTYPE html>
 <html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="dark"><meta name="theme-color" content="#0B0A09"><title>izz-immich</title>
@@ -21846,9 +21846,12 @@ dialog{background:#1d1e21;color:var(--ink);border:1px solid var(--line-2);border
 dialog::backdrop{background:#08090acc}dialog>*+*{margin-top:16px}
 #toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:50;pointer-events:none}
 #toast>div{background:var(--ink);color:#141517;border-radius:var(--r);padding:12px 18px;max-width:min(520px,calc(100vw - 32px))}
-#demo{background:#0d0e10;color:#a3a6ac;font-size:14px}#demo>div{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;padding:4px 20px;min-height:44px}
-#demo select{min-height:36px;background:transparent;border:1px solid #ffffff33;border-radius:8px;padding:0 8px}#demo option{color:#111}
-@media(max-width:760px){#toast{width:max-content}#demo span{display:none}#demo label{display:flex;align-items:center;gap:10px;width:100%}#demo select{flex:1;min-width:0}}
+/* The bar of the mockup (05-demo.js); empty in the real panel. */
+#demo{background:#0d0e10;color:#c9ccd1;font-size:14px}#demo>div{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center;padding:4px 20px;min-height:44px}
+#demo label{display:flex;align-items:center;gap:10px}#demo select{min-height:36px;background:transparent;border:1px solid #ffffff33;border-radius:8px;padding:0 8px;min-width:0}#demo option{color:#111}
+#demo button{min-height:36px;padding:0 12px;border:0;border-radius:8px;background:none;color:inherit;cursor:pointer}#demo button:hover{color:#fff}#demo a{display:inline-flex;align-items:center;min-height:36px;padding:0 14px;border-radius:9px;background:#fff;color:#141517;font-weight:500;text-decoration:none}
+#demo button{margin-left:auto}
+@media(max-width:760px){#toast{width:max-content}#demo:not(:empty){position:sticky;top:0;z-index:11}#demo>div{gap:2px 10px;padding:6px 16px}#demo>div>span{flex:1 1 100%;font-size:13px}#demo .sc{display:none}#demo label{flex:1 1 0;min-width:0}#demo select{flex:1;min-height:44px}#demo a,#demo button{min-height:44px;padding:0 10px}#demo button{margin:0}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
 
 /* Shell. From 1100px up: the machine with its name and round controls on the left (about a third), everything to read and press on the right, the dock below.
@@ -24355,7 +24358,7 @@ App.region('head', () => { const v = App.views[K.shown()]; if (!v || !v.head || 
 })();
 
 </script></body></html>
-IZZ_FILE_060754a39779fb4ecb810868
+IZZ_FILE_668627760ce2be25cfe0d993
     ;;
     *) return 1 ;;
     esac

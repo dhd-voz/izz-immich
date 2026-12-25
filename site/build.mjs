@@ -52,6 +52,30 @@ function filesAt(repoDir, commit, version) {
   return { script, sums, hash, dir };
 }
 
+// The mockup of the control panel, put together from the released commit like web/ui/build_ui.py does, but as separate
+// files: the policy of the site allows no inline code. null when that commit has none.
+function demoAt(repoDir, commit, version) {
+  const list = (dir) => { try { return git(repoDir, 'ls-tree', '--name-only', commit, `web/ui/${dir}/`).toString().split('\n').filter(Boolean).sort(); } catch { return []; } };
+  const show = (f) => git(repoDir, 'show', `${commit}:${f}`);
+  const js = list('js').filter((f) => f.endsWith('.js') && !f.endsWith('/06-live.js')); const css = list('css').filter((f) => f.endsWith('.css'));
+  // Older releases have a mockup that was never meant for the public.
+  if (!css.length || !js.some((f) => f.endsWith('/05-demo.js')) || !show('web/ui/js/05-demo.js').includes('id="demo-get"')) return null;
+  const pictures = new Set();
+  const text = (names) => names.map((f) => show(f).toString()).join('\n').replace(/@@img\/([\w.-]+)@@/g, (_, f) => { pictures.add(f); return `/demo/${f}`; });
+  const faces = readFileSync(join(repoDir, 'site/public/style.css'), 'utf8').match(/@font-face\{[^}]*\}/g).join('\n');
+  const files = { 'demo.css': `${faces}\n${text(css)}`, 'demo.js': text(js) };
+  for (const f of pictures) files[f] = show(`web/ui/img/${f}`);
+  const about = 'Bản mẫu trang điều khiển izz-immich với số liệu giả. / A mockup of the izz-immich control panel with sample data.';
+  const page = `<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark"><meta name="theme-color" content="#0d0e10"><title>izz-immich ${version}</title><meta name="description" content="${about}">
+<link rel="icon" href="/favicon.png" type="image/png"><link rel="canonical" href="${SITE_URL}/demo">
+<link rel="stylesheet" href="/demo/demo.css"><script src="/demo/demo.js" defer></script></head>
+<body><noscript>Trang này cần JavaScript. / This page needs JavaScript.</noscript></body></html>
+`;
+  return { page, files };
+}
+
 // Without a tag, being part of GitHub's main branch is what makes a commit public.
 const onMain = (repoDir, commit) => {
   try { git(repoDir, 'merge-base', '--is-ancestor', commit, 'refs/remotes/origin/main'); return true; } catch { return false; }
@@ -96,7 +120,8 @@ const only = (html, lang) => html
   .replace(/<!--vi-->([\s\S]*?)<!--en-->([\s\S]*?)<!--\/-->/g, (_, vi, en) => (lang === 'vi' ? vi : en))
   .replace(/<span lang="(vi|en)">([\s\S]*?)<\/span>/g, (_, l, text) => (l === lang ? text : ''));
 
-function render(template, rel, preview, folder) {
+function render(template, rel, preview, folder, demo) {
+  template = template.replace(/<!--demo-->([\s\S]*?)<!--\/demo-->\n?/g, (_, part) => (demo ? part : ''));
   const [y, m, d] = rel.date.split('-');
   const values = {
     version: rel.version, commit: rel.commit, commit_short: rel.commit.slice(0, 7), sha256: rel.sha256,
@@ -119,10 +144,16 @@ export function build({ repoDir = REPO_DIR, preview = false } = {}) {
   for (const d of [out, tmp]) rmSync(d, { recursive: true, force: true });
   const rel = readRelease(repoDir);
   const files = check(repoDir, rel, preview);
-  const html = render(readFileSync(join(repoDir, 'site/public/index.html'), 'utf8'), rel, preview, files.dir);
+  const demo = demoAt(repoDir, rel.commit, rel.version);
+  const html = render(readFileSync(join(repoDir, 'site/public/index.html'), 'utf8'), rel, preview, files.dir, !!demo);
   cpSync(join(repoDir, 'site/public'), tmp, { recursive: true });
   rmSync(join(tmp, 'index.html'));
   for (const lang of ['vi', 'en']) writeFileSync(join(tmp, `${lang}.html`), only(html, lang));
+  if (demo) {
+    writeFileSync(join(tmp, 'demo.html'), demo.page);
+    mkdirSync(join(tmp, 'demo'));
+    for (const [name, data] of Object.entries(demo.files)) writeFileSync(join(tmp, 'demo', name), data);
+  }
   writeFileSync(join(tmp, 'izz-immich.sh'), files.script);
   writeFileSync(join(tmp, 'SHA256SUMS'), files.sums);
   writeFileSync(join(tmp, 'release.json'), JSON.stringify(rel, null, 2) + '\n');

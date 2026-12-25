@@ -17,11 +17,11 @@ function reset(name) {
   const old = ['patch', 'update', 'updatefail'].includes(sc);
   W = { installed: sc !== 'setup', free: sc === 'bad' ? 1.2 : 214, immich: sc !== 'bad', backup: !['bad', 'warn', 'setup'].includes(sc), backupOn: sc !== 'setup', ver: old ? 'v3.3.5' : 'v3.4.3', cleaned: false, tries: 0, remote: sc !== 'setup', patched: false, pin: sc !== 'pair' && sc !== 'setup', admin: sc !== 'setup', updateFailed: false };
   S.offline = false; S.stale = false; S.job = null; S.sel = null; S.open = null;
-  S.session = sc === 'pair' ? { paired: false } : { paired: true, csrf: 'demo', device: { id: 'd1', name: App.t('Máy tính của Dat', "Dat's laptop") }, pin_set: W.pin };
+  S.session = sc === 'pair' ? { paired: false } : { paired: true, csrf: 'demo', device: { id: 'd1', name: App.t('Máy tính ở bàn làm việc', 'Desk computer') }, pin_set: W.pin };
   S.activity = sc === 'setup' ? [] : [
     { at: at(0, 3, 21), device: App.t('Lịch tự động', 'Nightly schedule'), title: ['bad', 'warn'].includes(sc) ? t2('Sao lưu hằng đêm', 'Nightly backup') : t2('Sao lưu hằng đêm', 'Nightly backup'), state: ['bad', 'warn'].includes(sc) ? 'failed' : 'succeeded' },
-    { at: at(4, 20, 14), device: App.t('Máy tính của Dat', "Dat's laptop"), title: t2('Khôi phục thử bản sao lưu', 'Test restore'), state: 'succeeded' },
-    { at: at(9, 9, 30), device: App.t('Điện thoại của Dat', "Dat's phone"), title: t2('Dọn 6,1 GB image Docker cũ', 'Cleared 6.1 GB of old Docker images'), state: 'succeeded' }];
+    { at: at(4, 20, 14), device: App.t('Máy tính ở bàn làm việc', 'Desk computer'), title: t2('Khôi phục thử bản sao lưu', 'Test restore'), state: 'succeeded' },
+    { at: at(9, 9, 30), device: App.t('Điện thoại', 'Phone'), title: t2('Dọn 6,1 GB image Docker cũ', 'Cleared 6.1 GB of old Docker images'), state: 'succeeded' }];
   S.history = history(); measure();
   if (sc === 'offline') { S.offline = true; S.age = 14 * 60 + 8; S.status.measured_at -= S.age; }
   if (sc === 'update' || sc === 'updatefail') { play('immich.update', { version: 'v3.4.3' }, 2); }
@@ -118,7 +118,9 @@ const JOBS = {
     done() { W.installed = true; W.immich = true; W.remote = a.remote === 'tailscale'; W.backupOn = W.backup = !!(a.backup && a.backup !== 'later'); }, ok: t2('Immich đã cài xong', 'Immich is installed'), okd: t2('Mọi bước đã được kiểm tra lại.', 'Every step was verified.') }),
 };
 function bkSteps() { return [st('dump', 'Sao lưu database', 'Back up the database', 'Tệp nén đọc được từ đầu đến cuối', 'The copy can be read in full', 2200), st('copy', 'Chép ảnh mới', 'Copy new photos', 'Đếm lại số tệp ở hai bên', 'Same number of files on both disks', 3400, { gb: 12.6 }), st('test', 'Kiểm tra bộ sao lưu', 'Check the backup', 'Số ảnh khớp Immich', 'Same number of photos as in Immich')]; }
-for (const id of ['docker.start', 'data.mount', 'backup.timer', 'tailscale.up', 'tailscale.serve', 'tool.update']) JOBS[id] = () => ({ title: t2('Thao tác mẫu: ' + id, 'Sample action: ' + id), risk: id === 'tool.update' ? 'high' : 'low', minutes: 1, changes: [], warnings: [], steps: [st('a', 'Thực hiện', 'Do it', 'Đo lại', 'Check again')], done() { if (id.startsWith('tailscale')) W.remote = true; }, ok: t2('Đã xong', 'Done'), okd: t2('Đã đo lại sau khi làm.', 'Checked again afterwards.') });
+const PLAIN = { 'docker.start': t2('Khởi động Docker', 'Start Docker'), 'data.mount': t2('Gắn lại ổ ảnh', 'Reconnect the photo disk'), 'backup.timer': t2('Bật lại lịch sao lưu', 'Turn nightly backups back on'),
+  'tailscale.up': t2('Nối Tailscale', 'Connect Tailscale'), 'tailscale.serve': t2('Tạo địa chỉ riêng cho Immich', 'Create a private address for Immich'), 'tool.update': t2('Cập nhật izz-immich', 'Update izz-immich') };
+for (const id of Object.keys(PLAIN)) JOBS[id] = () => ({ title: PLAIN[id], risk: id === 'tool.update' ? 'high' : 'low', minutes: 1, changes: [], warnings: [], steps: [st('a', 'Thực hiện', 'Do it', 'Đo lại', 'Check again')], done() { if (id.startsWith('tailscale')) W.remote = true; }, ok: t2('Đã xong', 'Done'), okd: t2('Đã đo lại sau khi làm.', 'Checked again afterwards.') });
 
 function play(action, args, from = 0) {
   const j = JOBS[action](args), id = 'j' + Date.now(), t0 = now();
@@ -154,11 +156,16 @@ App.data = {
   async plan(action, args) { if (App.busy()) return fail('BUSY', 'Đang có việc khác chạy. Đợi việc đó xong.', 'Another operation is running. Wait for it to finish.'); const j = JOBS[action](args || {}), id = 'p' + Math.random(); plans[id] = { action, args: args || {} }; return { plan_id: id, expires_at: now() + 300, plan: { action, risk: j.risk, title: j.title, changes: j.changes, warnings: j.warnings, minutes: j.minutes } }; },
   async run(plan_id, pin) { const p = plans[plan_id]; if (!p) return fail('PLAN_EXPIRED', 'Kế hoạch đã hết hạn. Làm lại từ đầu.', 'The plan expired. Start again.'); if (JOBS[p.action](p.args).risk === 'high' && !/^\d{6}$/.test(pin || '')) return fail('PIN_WRONG', 'Mã PIN gồm 6 số. Bản mẫu nhận 6 số bất kỳ.', 'The PIN has 6 digits. The mockup accepts any 6.'); delete plans[plan_id]; return { job_id: play(p.action, p.args) }; },
   async pinCheck() { S.session.pin_set = W.pin = true; App.render(); return true; },
-  async pair(code, device) { if (!/^[A-Z0-9-]{6,}$/i.test(code)) return fail('CODE_WRONG', 'Mã không đúng hoặc đã hết hạn. Lấy mã mới bằng lệnh bên dưới.', 'Wrong or expired code. Get a new one with the command below.'); S.session = { paired: true, csrf: 'demo', device: { id: 'd1', name: device || App.t('Thiết bị này', 'This device') }, pin_set: false }; W.pin = false; App.render(); },
-  async devices() { return [{ id: 'd1', name: S.session.device ? S.session.device.name : '', last_seen: now(), current: true }, { id: 'd2', name: App.t('Điện thoại của Dat', "Dat's phone"), last_seen: now() - 5 * H, current: false }]; },
+  async pair(code, device) { if (!/^[A-Z0-9-]{6,}$/i.test(code)) return fail('CODE_WRONG', 'Mã quá ngắn. Bản mẫu nhận mã bất kỳ từ 6 chữ hoặc số, ví dụ DEMO12.', 'That code is too short. The mockup accepts any 6 letters or digits, such as DEMO12.'); S.session = { paired: true, csrf: 'demo', device: { id: 'd1', name: device || App.t('Thiết bị này', 'This device') }, pin_set: false }; W.pin = false; App.render(); },
+  async devices() { return [{ id: 'd1', name: S.session.device ? S.session.device.name : '', last_seen: now(), current: true }, { id: 'd2', name: App.t('Điện thoại', 'Phone'), last_seen: now() - 5 * H, current: false }]; },
   async revoke(id, pin) { if (!/^\d{6}$/.test(pin || '')) return fail('PIN_WRONG', 'Mã PIN gồm 6 số. Bản mẫu nhận 6 số bất kỳ.', 'The PIN has 6 digits. The mockup accepts any 6.'); App.toast(App.t('Bản thật sẽ gỡ thiết bị này.', 'In the real version, this removes the device.')); }, async logout() { S.session = { paired: false }; App.render(); },
   adminCreated() { W.admin = true; measure(); App.render(); },
 };
-App.region('demo', () => `<div><span>${App.t('Bản mẫu, số liệu giả, không chạy lệnh nào.', 'Mockup with sample data. Nothing runs.')}</span><label>${App.t('Tình huống', 'Scenario')} <select id="demo-sc">${SC.map(([k, l]) => `<option value="${k}" ${k === (App._sc || App.query.get('s') || 'ok') ? 'selected' : ''}>${App.T(l)}</option>`).join('')}</select></label></div>`);
+/* On the web site this page stands beside the real download, so it says what it is on every screen and leads there. */
+const site = /^https?:$/.test(location.protocol);
+App.region('demo', () => `<div><span>${App.t('Bản mẫu, số liệu giả. Mã PIN: 6 số bất kỳ.', 'Mockup with sample data. PIN: any 6 digits.')}</span><label><span class="sc">${App.t('Tình huống', 'Scenario')}</span> <select id="demo-sc" aria-label="${App.t('Tình huống', 'Scenario')}">${SC.map(([k, l]) => `<option value="${k}" ${k === (App._sc || App.query.get('s') || 'ok') ? 'selected' : ''}>${App.T(l)}</option>`).join('')}</select></label>
+<button type="button" id="demo-lang" data-a="lang" lang="${S.lang === 'vi' ? 'en' : 'vi'}">${S.lang === 'vi' ? 'English' : 'Tiếng Việt'}</button>${site ? `<a id="demo-get" href="/${S.lang}#cai-moi">${App.t('Cài lên máy của bạn', 'Install it on your server')}</a>` : ''}</div>`);
+/* The sample addresses lead nowhere. Say what the real button does instead of opening an error page. */
+document.addEventListener('click', e => { const a = e.target.closest('a[target=_blank]'); if (a) { e.preventDefault(); App.toast(App.t('Bản mẫu không mở trang ngoài. Trên máy của bạn, nút này mở ' + new URL(a.href).host.replace('photos.vi-du.ts.net', 'Immich') + '.', 'The mockup opens no other page. On your server this opens ' + new URL(a.href).host.replace('photos.vi-du.ts.net', 'Immich') + '.')); } }, true);
 document.addEventListener('change', e => { if (e.target.id === 'demo-sc') { App._sc = e.target.value; reset(App._sc); if (location.hash && location.hash !== '#home') location.hash = 'home'; else App.route(); } });
 })();

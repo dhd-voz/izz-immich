@@ -320,6 +320,23 @@ test('with a release/ folder the built file is served, never the source in the r
   assert.ok(readFileSync(join(r.out, 'vi.html'), 'utf8').includes('/release/v9.8.7/SHA256SUMS'));
 });
 
+test('the demo comes from the released commit, as files the policy allows', async () => {
+  // A release without a mockup for the public: no page and no button.
+  assert.equal((await get(good.out, '/demo')).status, 404); assert.doesNotMatch(page + en, /\/demo|dung-thu/);
+  const r = repo({ tag: null }); const ui = join(r.dir, 'web/ui');
+  for (const [f, text] of Object.entries({ 'js/00-core.js': 'one', 'js/05-demo.js': 'id="demo-get"', 'js/06-live.js': 'SECRET-LIVE', 'css/a.css': 'b{background:url(@@img/p.webp@@)}', 'img/p.webp': 'pic', 'img/other.webp': 'x' }))
+    { mkdirSync(dirname(join(ui, f)), { recursive: true }); writeFileSync(join(ui, f), text); }
+  r.git('add', '-A'); r.git('commit', '-qm', 'ui'); r.git('tag', '-a', 'v9.8.7', '-m', 'x'); pin(r.dir, 'v9.8.7'); r.edit((j) => { j.whats_new.version = j.version; });
+  writeFileSync(join(ui, 'js/00-core.js'), 'unreleased');
+  build({ repoDir: r.dir });
+  const res = await get(r.out, '/demo'); assert.equal(res.status, 200); assert.match(res.headers.get('content-security-policy'), /script-src 'self'/);
+  const html = await res.text(); assert.doesNotMatch(html, /<style|\sstyle=|\son\w+=|<script(?![^>]*\ssrc=)|https?:\/\/(?!izz-immich\.dhd-690)/);
+  assert.equal(await (await get(r.out, '/demo/demo.js')).text(), 'one\nid="demo-get"');
+  assert.match(await (await get(r.out, '/demo/demo.css')).text(), /@font-face[\s\S]*url\(\/demo\/p\.webp\)/);
+  assert.equal(await (await get(r.out, '/demo/p.webp')).text(), 'pic'); assert.equal((await get(r.out, '/demo/other.webp')).status, 404);
+  assert.match(readFileSync(join(r.out, 'vi.html'), 'utf8'), /href="\/demo\?lang=vi"/); assert.match(readFileSync(join(r.out, 'en.html'), 'utf8'), /href="\/demo\?lang=en"/);
+});
+
 test('copy rules: no long dash, no emoji, unique ids, anchors land', () => {
   const text = (page + en).replace(/<[^>]+>/g, ' ');
   assert.doesNotMatch(text, /[—–]/); assert.doesNotMatch(text, /\p{Extended_Pictographic}/u);
