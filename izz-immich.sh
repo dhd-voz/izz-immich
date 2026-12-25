@@ -471,16 +471,51 @@ immich_tailscale_url() {
     [ -n "$u" ] && printf '%s' "$u"
 }
 
+# The address of THIS server that the current ssh session came in on; 1 when
+# unknown. sudo strips SSH_CONNECTION, so the parent processes are asked too.
+# A hint for a command we print, NOT a security decision: the environment can be
+# set by the user or be old (tmux). Who may do what is ssh_origin's question.
+ssh_server_addr() {
+    local c="${SSH_CONNECTION:-}" p="$$" n=0 a
+    while [ -z "$c" ] && [[ "$p" =~ ^[0-9]+$ ]] && [ "$p" -gt 1 ] && [ "$n" -lt 64 ]; do
+        c=$(tr '\0' '\n' 2>/dev/null < "$PROC_DIR/$p/environ" | sed -n 's/^SSH_CONNECTION=//p' | head -1)
+        p=$(proc_field "$p" PPid); n=$((n + 1))
+    done
+    a=$(awk '{print $3}' <<< "$c"); a="${a#::ffff:}"
+    case "$a" in 127.*|::1) return 1 ;; esac
+    is_ip_literal "$a" || return 1
+    printf '%s' "$a"
+}
+
+# IPv4 addresses of the real network cards, one per line, the one of the default
+# route first. Bridges of Docker and virtual machines lead nowhere from outside.
+own_ipv4s() {
+    local first
+    first=$(lan_ip) || first=""
+    { [ -z "$first" ] || echo "$first"
+      ip -4 -o addr show scope global 2>/dev/null \
+          | awk '$2 !~ /^(lo$|docker|br-|veth|virbr|tailscale)/ { sub(/\/.*/, "", $4); print $4 }'
+    } | awk 'NF && !seen[$0]++'
+}
+
 # user@host for a sample ssh command: the address this session already reached,
 # else the one that suits the network the admin comes from.
+# Returns 0 when the session proves the address, 2 when it is a guess.
 ssh_login_hint() {
-    local u="${SUDO_USER:-}" h
+    local u="${SUDO_USER:-}" h rc=0
     [ -n "$u" ] || u=$(logname 2>/dev/null) || u=root
-    h=$(awk '{print $3}' <<< "${SSH_CONNECTION:-}")
-    if [ -z "$h" ] && [ "$TS_OK" = true ] && [[ "$(ssh_origin):" =~ $TAILNET_RE ]]; then h="${TS_HOST:-$TS_IP}"; fi
-    [ -n "$h" ] || h=$(lan_ip) || h=""
+    if ! h=$(ssh_server_addr); then
+        h=""; rc=2
+        if is_tailnet_addr "$(ssh_origin)"; then
+            h="${TS_HOST:-}"
+            [ -n "$h" ] || h=$(get_ts_hostname) || h=""
+            [ -n "$h" ] || [ "$TS_OK" != true ] || h="$TS_IP"
+        fi
+        [ -n "$h" ] || h=$(lan_ip) || h=$(own_ipv4s | head -1)
+    fi
     [ -n "$h" ] || h="$(t '<địa-chỉ-máy-chủ>' '<server-address>')"
     printf '%s@%s' "$u" "$h"
+    return "$rc"
 }
 
 # best_immich_url <port> — the address the reader can really open.

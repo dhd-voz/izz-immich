@@ -610,17 +610,36 @@ web_wait_status() {
 }
 
 web_print_access() {
-    local port="$1" user ip
-    user="${SUDO_USER:-root}"
-    # First address that is not loopback and not a Docker bridge.
-    ip=$(hostname -I 2>/dev/null | tr ' ' '\n' | grep -E '^[0-9.]+$' | grep -vE '^(127\.|172\.(1[6-9]|2[0-9]|3[01])\.)' | head -1) || ip=""
+    local port="$1" to rc=0 addrs others host ts
+    to=$(ssh_login_hint) || rc=$?
+    host=$(state_get WEB_TAILNET)
+    # The state remembers the name also while Tailscale no longer leads here.
+    [ -z "$host" ] || [ "$(web_ts_state "$port")" = ours ] || host=""
     echo
     echo "$(t 'Mở trang' 'Open the page')"
+    if [ -n "$host" ]; then
+        echo "$(t 'Cách đơn giản nhất, trên máy tính hay điện thoại đã vào Tailscale: mở địa chỉ này rồi nhập mã ở trên' 'The simplest way, on a computer or phone that is in your Tailscale: open this address and enter the code above')"
+        echo "     https://${host}:${WEB_TS_PORT}"
+        echo "$(t 'Hoặc đi qua ssh:' 'Or go through ssh:')"
+    fi
     echo "  1. $(t 'Trên máy tính của bạn, mở PowerShell hoặc Terminal, dán dòng này rồi để yên cửa sổ đó:' 'On your computer, open PowerShell or Terminal, paste this line, then leave that window open:')"
-    echo "     ssh -N -L 127.0.0.1:${port}:127.0.0.1:${port} ${user}@${ip:-$(t '<IP-máy-chủ>' '<server-IP>')}"
+    echo "     ssh -N -L 127.0.0.1:${port}:127.0.0.1:${port} ${to}"
+    # A guess on a machine with several cards: name the other candidates.
+    if [ "$rc" != 0 ]; then
+        addrs=$(own_ipv4s)
+        if [ "$(grep -c . <<< "$addrs")" -gt 1 ]; then
+            others=$(grep -vxF -- "${to##*@}" <<< "$addrs" | paste -sd' ' -)
+            echo "     $(t 'Máy này có nhiều địa chỉ. Nếu không nối được, thay bằng' 'This machine has several addresses. If it does not connect, use instead'): ${others// /, }"
+        fi
+    fi
     echo "  2. $(t 'Mở trình duyệt' 'Open a browser'): http://127.0.0.1:${port}"
     echo "  3. $(t 'Nhập mã ở trên' 'Enter the code above')"
     echo "$(t 'Ngồi ngay tại máy chủ thì chỉ cần bước 2 và 3.' 'At the server itself, steps 2 and 3 are enough.')"
+    if [ -z "$host" ]; then
+        ts=$(quick 5 tailscale ip -4 2>/dev/null) || ts=""
+        ! is_tailnet_addr "${ts%%$'\n'*}" \
+            || echo "$(t 'Muốn mở không cần cửa sổ ssh, cả trên điện thoại, hãy chạy' 'To open it without the ssh window, also on a phone, run'): sudo izz-immich web tailscale"
+    fi
 }
 
 # ---- Settings of the page: systemd drop-ins, written as a whole ------------------------------

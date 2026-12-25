@@ -15,6 +15,8 @@ Máy chủ Ubuntu không cần màn hình sau lần cài đầu. Bạn dán mộ
    Lệnh đầu cho địa chỉ IP. Lệnh sau cho chuỗi `SHA256:...` (dấu vân tay của máy chủ).
 3. Nên đặt IP cố định cho máy chủ trong trang quản trị router (DHCP reservation).
 
+Nếu `hostname -I` in ra nhiều địa chỉ, dùng đúng địa chỉ bạn vẫn `ssh` vào. Gõ `http://<IP-máy-chủ>:8686` vào trình duyệt sẽ không vào được: trình duyệt chỉ cấp khoá thiết bị cho địa chỉ `https` hoặc `localhost`, còn qua `http` thường thì mã PIN đi trên mạng mà không được che. Có hai cách vào: đường hầm SSH bên dưới, hoặc [Tailscale](../README.vi.md).
+
 ## Kết nối
 
 Lấy khối lệnh ở **trang phát hành** (khối ở đó đã điền phiên bản và mã SHA-256). Tệp trong thư mục này chưa được điền nên sẽ từ chối chạy. `build/build.sh` ghi bản đã điền vào `dist/client/`.

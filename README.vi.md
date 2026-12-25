@@ -52,6 +52,8 @@ Lưu ý: tệp `izz-immich.sh` ở gốc kho mã là mã nguồn, không cài đ
 
 Trang chỉ nghe trong chính máy chủ (`127.0.0.1:8686`), không mở ra mạng. Muốn vào từ máy tính khác, bạn đi qua SSH.
 
+Vì sao gõ `http://<IP-máy-chủ>:8686` không vào được: trình duyệt chỉ cấp khoá thiết bị cho địa chỉ `https` hoặc `localhost`, còn qua `http` thường thì mã PIN đi trên mạng mà không được che. Vì vậy có hai cách vào: đường hầm SSH hoặc Tailscale (xem bên dưới). Máy chủ có nhiều địa chỉ IP thì dùng đúng địa chỉ bạn vẫn `ssh` vào.
+
 **Cách dễ nhất:** dán khối lệnh kết nối (Windows: PowerShell, macOS: Terminal). Khối này tạo khoá SSH riêng, cài công cụ lên máy chủ nếu chưa có, giữ đường nối và mở trang. Xem [client/README.vi.md](client/README.vi.md).
 
 **Cách tự gõ:** trên máy tính của bạn, chạy rồi để yên cửa sổ đó, sau đó mở `http://127.0.0.1:8686`:
