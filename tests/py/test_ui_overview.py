@@ -184,7 +184,7 @@ class Overview(unittest.TestCase):
             with self.subTest(states): self.set_status(p, f"s.drives = {states}.map(state => ({{ label: 'x', state }}))"); self.assertEqual(self.lamps(p)[1:5], want)
         self.set_status(p, "s.drives = [{ label: 'NVMe A', size_gb: 480, health: 'ok', state: 'ok' }, { label: '<b>B</b>', size_gb: 4000, health: 'bad', state: 'bad' }, { label: 'C', health: null, state: 'ok' }]")
         p.evaluate("document.querySelector('#row-disk').click()"); p.wait_for_timeout(300); text = p.locator("#app").inner_text()
-        for x in ("Khay 1: NVMe A", "Khay 2: <b>B</b>", "sắp hỏng", "Khay 3: C", "chưa đo được"): self.assertIn(x, text)
+        for x in ("Ổ 1: NVMe A", "Ổ 2: <b>B</b>", "sắp hỏng", "Ổ 3: C", "chưa đo được"): self.assertIn(x, text)
 
     def test_no_measurement_yet_is_dark_and_not_an_error(self):
         p = self.open("ok")

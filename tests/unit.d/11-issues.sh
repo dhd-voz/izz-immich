@@ -101,7 +101,6 @@ case "$*" in
  {"name":"mmcblk1","path":"/dev/mmcblk1","size":64000000000,"fstype":null,"uuid":null,"label":null,"type":"disk","mountpoints":[null],"fsavail":null,"model":null,"tran":"mmc"}]}
 J
   ;;
-  *-dnro*) printf 'sda 515396075520 disk\nsdb 4000787030016 disk\nsdc 2000398934016 disk\n' | if [[ "$*" == *SIZE* ]]; then cat; else cut -d' ' -f1,3; fi ;;
   *-P*PATH*) printf 'PATH="/dev/sda2" SIZE="480G" FSTYPE="ext4" UUID="r-1" TYPE="part"\nPATH="/dev/sdb1" SIZE="4T" FSTYPE="ext4" UUID="u-1" TYPE="part"\nPATH="/dev/sdc" SIZE="2T" FSTYPE="xfs" UUID="f-1" TYPE="disk"\n' ;;
   *-nrso*) case "${!#}" in *sda*) echo "sda disk" ;; *sdb*) echo "sdb disk" ;; *) echo "sdc disk" ;; esac ;;
 esac
@@ -191,29 +190,40 @@ P
 ); then ok "healthy machine: valid Status, nothing invented"; else bad "healthy machine" "$o"; fi
 
 # The health of the disks. sda is the main disk, sdc another one, sdb the backup disk.
-ata()  { printf '%s\t%s\t{"smart_status":{"passed":%s},"ata_smart_attributes":{"table":[{"id":197,"name":"Current_Pending_Sector","raw":{"value":%s}}]}}\n' "$1" "$2" "$3" "$4"; }
-nvme() { printf '%s\t0\t{"smart_status":{"passed":%s},"nvme_smart_health_information_log":{"critical_warning":%s,"media_errors":%s,"percentage_used":%s}}\n' "$1" "$2" "$3" "$4" "$5"; }
-smart_is() { iss_box; cat > "$TT/state/smart.cache"; st 'iss_missing(){ [ "$1" = smartctl ] || ! type -P "$1" >/dev/null; };'; }
+# A line of the cache: name, time, which disk, JSON. AGE: seconds. WHO: another identity.
+said() { printf '%s\t%s\t%s\t%s\n' "$1" "$(( $(date +%s) - ${AGE:-0} ))" "${WHO:-$(cat /proc/sys/kernel/random/boot_id):7}" "$2"; }
+ata()  { said "$1" '{"serial_number":"S'"$1"'","smart_status":{"passed":'"$2"'},"ata_smart_attributes":{"table":[{"id":197,"name":"Current_Pending_Sector","raw":{"value":'"$3"'}},{"id":198,"name":"Offline_Uncorrectable","raw":{"value":'"${4:-0}"'}},{"id":5,"name":"Reallocated_Sector_Ct","when_failed":"'"${5:-}"'","flags":{"prefailure":true},"raw":{"value":0}}]}}'; }
+nvme() { said "$1" '{"serial_number":"S'"$1"'","smart_status":{"passed":'"$2"'},"nvme_smart_health_information_log":{"critical_warning":'"$3"',"media_errors":'"$4"',"percentage_used":'"$5"'}}'; }
+smart_box() { iss_box; mkdir -p "$TT"/sys/{sda,sdb,sdc,loop0}/device; echo 7 | tee "$TT"/sys/sd{a,b,c}/diskseq > /dev/null; echo running | tee "$TT"/sys/sd{a,b,c}/device/state > /dev/null; }
+no_ctl='ISS_SYS_BLOCK="$TT/sys"; iss_missing(){ [ "$1" = smartctl ] || ! type -P "$1" >/dev/null; };'
+smart_is() { smart_box; cat > "$TT/state/smart.cache"; st "$no_ctl"; }
 bays='([(d["health"], d["state"]) for d in s["drives"]], s["parts"]["disk"]["state"], s["parts"]["backup"]["state"], C)'
-smart_is < <(nvme sda true 0 0 3; ata sdc 0 true 0; ata sdb 0 true 0);    is "healthy disks" "$bays" "([('ok', 'ok'), ('ok', 'ok')], 'ok', 'ok', [])"
-smart_is < <(nvme sda true 0 0 3; ata sdc 8 false 0);    is "the part names the bay" 's["parts"]["disk"]["fact"]["en"]' "bay 2 is failing"; is "a failing second disk: its own bay, not the main one" "$bays" "([('ok', 'ok'), ('bad', 'bad')], 'bad', 'ok', ['DISK_FAILING'])"
-smart_is < <(nvme sda false 4 0 3; ata sdc 0 true 7);    is "failing main disk, weak sectors on the other" "$bays" "([('bad', 'bad'), ('warn', 'warn')], 'bad', 'ok', ['DISK_FAILING', 'DISK_WARNING'])"
-smart_is < <(nvme sda false 2 0 100);    is "too hot and worn is a warning, not a failure" "$bays" "([('warn', 'warn'), (None, 'ok')], 'warn', 'ok', ['DISK_WARNING'])"
-smart_is < <(ata sdc 16 true 0);    is "below the limit of the maker" "$bays" "([(None, 'ok'), ('warn', 'warn')], 'warn', 'ok', ['DISK_WARNING'])"
-smart_is < <(ata sdb 8 false 0);    is "a failing backup disk colours only the backup" "$bays" "([(None, 'ok'), (None, 'ok')], 'ok', 'bad', ['BACKUP_DISK_FAILING'])"
-smart_is < <(printf 'sda\t0\t{broken\nsdc\t0\t[]\n');    is "unreadable answers are not known" "$bays" "([(None, 'ok'), (None, 'ok')], 'ok', 'ok', [])"
-export S_FREE=1; smart_is < <(ata sdc 0 true 0); is "a full main disk leaves the other bay alone" '[d["state"] for d in s["drives"]]' "['bad', 'ok']"; unset S_FREE
-iss_box; ata sdc 8 false 0 > "$TT/state/smart.cache"; touch -d '-7 hours' "$TT/state/smart.cache"; st 'iss_missing(){ [ "$1" = smartctl ] || ! type -P "$1" >/dev/null; };'
-is "an old answer of the disks is not used" "$bays" "([(None, 'ok'), (None, 'ok')], 'ok', 'ok', [])"
-# Asked in the background; a sleeping disk keeps its last answer.
-iss_box; ata sdc 0 true 5 > "$TT/state/smart.cache"
+smart_is < <(nvme sda true 0 0 3; ata sdc true 0; ata sdb true 0);    is "healthy disks" "$bays" "([('ok', 'ok'), ('ok', 'ok')], 'ok', 'ok', [])"
+smart_is < <(nvme sda true 0 0 3; ata sdc false 0);    is "the part names the disk" 's["parts"]["disk"]["fact"]["en"]' "disk 2 is failing"; is "a failing second disk: its own bay, not the main one" "$bays" "([('ok', 'ok'), ('bad', 'bad')], 'bad', 'ok', ['DISK_FAILING'])"
+smart_is < <(nvme sda false 4 0 3; ata sdc true 7);    is "failing main disk, weak sectors on the other" "$bays" "([('bad', 'bad'), ('warn', 'warn')], 'bad', 'ok', ['DISK_FAILING', 'DISK_WARNING'])"
+smart_is < <(nvme sda false 2 0 3);    is "too hot is a warning, not a failure" "$bays" "([('warn', 'warn'), (None, 'ok')], 'warn', 'ok', ['DISK_WARNING'])"; is "and does not ask for a new disk" 'I["DISK_WARNING"]["title"]["en"]' "Disk NVMe X is too hot"
+smart_is < <(nvme sda true 0 0 100; ata sdc true 0 0 now);    is "worn out; below the limit of the maker" "$bays" "([('warn', 'warn'), ('warn', 'warn')], 'warn', 'ok', ['DISK_WARNING'])"
+smart_is < <(said sdc '{"smart_status":{"passed":false,"scsi":{"asc":11,"ascq":1}}}');    is "a SAS disk that is too hot is not failing" "$bays" "([(None, 'ok'), ('warn', 'warn')], 'warn', 'ok', ['DISK_WARNING'])"
+smart_is < <(ata sdb false 0);    is "a failing backup disk colours only the backup" "$bays" "([(None, 'ok'), (None, 'ok')], 'ok', 'bad', ['BACKUP_DISK_FAILING'])"
+smart_is < <(said sda '{broken'; said sdc '[]');    is "unreadable answers are not known" "$bays" "([(None, 'ok'), (None, 'ok')], 'ok', 'ok', [])"
+smart_is < <(WHO=before ata sdc true 0);    is "an answer from before the restart is not used" "$bays" "([(None, 'ok'), (None, 'ok')], 'ok', 'ok', [])"
+smart_is < <(WHO=before ata sdc false 0);    is "trouble from before the restart: not known, not repaired" "$bays" "([(None, 'ok'), (None, 'unknown')], 'ok', 'ok', ['DISK_FAILING_UNKNOWN'])"
+smart_is < <(AGE=25000 ata sda true 0; AGE=25000 ata sdc false 0);    is "an old good answer is worth nothing, an old bad one stays" "$bays" "([(None, 'ok'), ('bad', 'bad')], 'bad', 'ok', ['DISK_FAILING'])"
+smart_box; echo offline > "$TT/sys/sdc/device/state"; st "$no_ctl";    is "a disk that no longer answers" "$bays" "([(None, 'ok'), ('bad', 'bad')], 'bad', 'ok', ['DISK_FAILING'])"
+export S_FREE=1; smart_is < <(ata sdc true 0); is "a full main disk leaves the other bay alone" '[d["state"] for d in s["drives"]]' "['bad', 'ok']"; unset S_FREE
+# Counters that never go down are news for 30 days, and again when they grow.
+smart_is < <(nvme sda true 0 5 3); hit DISK_WARNING "5 media errors, first seen"
+sed -i -E 's/\[5, [0-9]+\]/[5, 1700000000]/' "$TT/state/smart.counts"; st "$no_ctl"; no DISK_WARNING "the same 5 a month later"
+nvme sda true 0 6 3 > "$TT/state/smart.cache"; st "$no_ctl"; hit DISK_WARNING "one more"
+# Asked in the background. sda answers, sdb sleeps, sdc hangs: the last two keep what they said.
+smart_box; { ata sda true 0; ata sdb true 9; ata sdc false 0; } > "$TT/state/smart.cache"
 cat > "$TT/stubs/smartctl" <<'X'
 #!/usr/bin/env bash
-case "$*" in *"-n standby"*/dev/sda) echo '{"smart_status":{"passed":false}}'; exit 8 ;; *"-n standby"*/dev/sdc) echo '{"smartctl":{"exit_status":2}}'; exit 2 ;; *) exit 1 ;; esac
+case "$*" in *"-n standby,3"*/dev/sda) echo '{"smart_status":{"passed":false}}'; exit 8 ;; *"-n standby,3"*/dev/sdb) echo '{"smartctl":{"exit_status":3}}'; exit 3 ;; *) exit 124 ;; esac
 X
 chmod 755 "$TT/stubs/smartctl"
-st; for _ in $(seq 50); do grep -q '^sda' "$TT/state/smart.cache" && break; sleep 0.1; done; st
-is "smartctl is asked in the background" "$bays" "([('bad', 'bad'), ('warn', 'warn')], 'bad', 'ok', ['DISK_FAILING', 'DISK_WARNING'])"; rm "$TT/stubs/smartctl"
+st 'ISS_SYS_BLOCK="$TT/sys";'; for _ in $(seq 50); do [ -s "$TT/run/smart.disks" ] && break; sleep 0.1; done; st 'ISS_SYS_BLOCK="$TT/sys";'
+is "smartctl is asked in the background; silence changes nothing" "$bays" "([('bad', 'bad'), ('bad', 'bad')], 'bad', 'warn', ['DISK_FAILING', 'BACKUP_DISK_WARNING'])"
 
 # Each block: broken state, then the state that cannot be measured.
 export S_DOCKER=down S_PING=no; iss_box; st; hit DOCKER_DOWN "Docker stopped"; hit IMMICH_DOWN "Docker stopped"

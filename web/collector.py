@@ -315,9 +315,9 @@ SENTENCES = {
     "DISK_FULL": ("Ổ đĩa gần đầy.", "Disk almost full."),
     "DISK_LOW": ("Ổ đĩa sắp hết chỗ.", "Disk space is low."),
     "DISK_FAILING": ("Có ổ đĩa sắp hỏng.", "A disk is failing."),
-    "DISK_WARNING": ("Có ổ đĩa xuống cấp.", "A disk shows wear."),
+    "DISK_WARNING": ("Có ổ đĩa nên kiểm tra.", "A disk needs a check."),
     "BACKUP_DISK_FAILING": ("Ổ sao lưu sắp hỏng.", "The backup disk is failing."),
-    "BACKUP_DISK_WARNING": ("Ổ sao lưu xuống cấp.", "The backup disk shows wear."),
+    "BACKUP_DISK_WARNING": ("Ổ sao lưu nên kiểm tra.", "The backup disk needs a check."),
     "DB_LOOKS_EMPTY": ("Database trông như trống. Đừng tạo tài khoản mới.", "Database looks empty. Do not create a new account."),
     "DB_MISSING": ("Không thấy database.", "Database is missing."),
     "DATA_MOUNT_MISSING": ("Ổ dữ liệu chưa được gắn.", "Data disk is not mounted."),
@@ -413,8 +413,9 @@ def compose(problems, recovered):
 # off, nobody looks at them, so their absence is not good news.
 ON_BACKUP_DISK = {"BACKUP_FAILED", "BACKUP_PARTIAL", "BACKUP_STALE", "BACKUP_DISK_LOW"}
 HIDDEN_BY = {"BACKUP_DISK_OFFLINE": ON_BACKUP_DISK | {"BACKUP_SUSPECT", "BACKUP_CORRUPT", "BACKUP_DISK_FAILING", "BACKUP_DISK_WARNING"},
-             "BACKUP_TIMER_OFF": ON_BACKUP_DISK | {"BACKUP_DISK_OFFLINE"},
-             "BACKUP_OFF": ON_BACKUP_DISK | {"BACKUP_DISK_OFFLINE", "BACKUP_SUSPECT", "BACKUP_CORRUPT"}}
+             "BACKUP_TIMER_OFF": ON_BACKUP_DISK | {"BACKUP_DISK_OFFLINE", "BACKUP_DISK_FAILING", "BACKUP_DISK_WARNING"},
+             "DISK_FAILING": {"DISK_WARNING"}, "BACKUP_DISK_FAILING": {"BACKUP_DISK_WARNING"},
+             "BACKUP_OFF": ON_BACKUP_DISK | {"BACKUP_DISK_OFFLINE", "BACKUP_SUSPECT", "BACKUP_CORRUPT", "BACKUP_DISK_FAILING", "BACKUP_DISK_WARNING"}}
 
 
 def not_measured(issues):

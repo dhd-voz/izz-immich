@@ -2,7 +2,7 @@
 
 **Idea.** A car app shows the car, and everything is done on the car. Here the rendered home server stands in that place: phone (left), server with four bays (middle), backup disk (right). What is wrong shows on the part itself: the light of that disk or of the server turns amber or red; the bays never move. Press a part or a line of the list: the camera moves in and the column shows the detail.
 
-**Mood.** Studio at night: neutral dark grey, brushed metal, white light. Quiet, precise, nothing decorative. Take the attitude of a car app, never the logos, names, icons or layouts of a maker. The server always has four bays; the number of lit bays is the number of disks in it (at most four are shown).
+**Mood.** Studio at night: neutral dark grey, brushed metal, white light. Quiet, precise, nothing decorative. Take the attitude of a car app, never the logos, names, icons or layouts of a maker. The server always has four bays; the number of lit bays is the number of disks in it (at most four are shown; the last one then shows the worst of the rest).
 
 **Colour has one meaning.** Ember `--ember #FF5A1F` (text: `--ember-soft #FF8A5C`) = "this needs your hand": critical problems and the one button that fixes them. `--amber #F2B24A` = warning. `--ok #3FCF7F` = the battery, good nights and a tick after something was verified. Everything else is white at three strengths. The lights on the machine follow the usual code of a NAS: green `#46EB78` works, amber `#FFC83C` needs a look, red `#FF323E` is broken, dark = no disk. Buttons that are not a critical fix are white or grey. Colour never stands alone: always with a word.
 

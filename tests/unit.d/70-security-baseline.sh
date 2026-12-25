@@ -7,9 +7,9 @@ o=$(sec_run 'sec_own_begin; echo new > "$SEC_ROOT/etc/systemd/system/izz-immich-
 has "own units: recorded" "rc=0" "$o"; hasnt "own units: no warning" "SIGNS_OF_INTRUSION" "$o"
 o=$(sec_run 'sec_own_begin; echo new > "$SEC_ROOT/etc/systemd/system/evil.service"; echo x > "$SEC_ROOT/etc/systemd/system/izz-immich-evil.service"; sec_own_end; sec_signs_json')
 has "a foreign unit made meanwhile still warns" "evil.service" "$o"; has "a name that only looks like ours still warns" "izz-immich-evil.service" "$o"
-sec_fresh; sec_base
-o=$(sec_run 'sec_own_begin; mkdir -p "$SEC_ROOT/etc/systemd/system/multi-user.target.wants"; ln -s /usr/lib/systemd/system/smartmontools.service "$SEC_ROOT/etc/systemd/system/smartd.service"; ln -s /usr/lib/systemd/system/smartmontools.service "$SEC_ROOT/etc/systemd/system/multi-user.target.wants/smartmontools.service"; sec_own_end; echo "rc=$?"; sec_signs_json')
-hasnt "smartmontools, installed with the page: no warning" "SIGNS_OF_INTRUSION" "$o"
+# smartmontools is installed for its program; its own service is switched off, so it leaves nothing to warn about.
+o=$(sec_run '. "'"$HERE"'/../lib/50-web.sh"; hash -r; command() { [ "$*" = "-v smartctl" ] && { [ -e "$TT/smart" ]; return; }; builtin command "$@"; }; apt_get() { :; }; apt_install() { echo "apt $*"; touch "$TT/smart"; }; systemctl() { echo "systemctl $*" > "$TT/smart"; }; web_want_smart; echo "rc=$?"; web_want_smart; apt_install() { return 1; }; rm "$TT/smart"; web_want_smart; echo "last=$?"')
+has "smartmontools: installed" "apt --no-install-recommends smartmontools" "$o"; has "smartmontools: installed once" "rc=0" "$o"; has "no package: the installation goes on, with advice" "web install" "$o"
 sec_unit izz-immich-backup.service "ExecStart=/tmp/evil"
 o=$(sec_run 'sec_own_begin; sec_own_end; sec_signs_json'); has "our unit changed by somebody else keeps its warning" "izz-immich-backup.service" "$o"
 [ "$(stat -c %a "$TT/state/security-baseline")" = 600 ] && ok "the baseline stays private" || bad "baseline rights"

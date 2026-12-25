@@ -268,8 +268,13 @@ web_need_python() {
 web_want_smart() {
     command -v smartctl >/dev/null 2>&1 && return 0
     say_info "$(t 'Cài smartmontools để đọc sức khoẻ ổ đĩa' 'Installing smartmontools to read the health of the disks')"
-    { apt_get update -qq >>"$LOG_FILE" 2>&1; apt_install --no-install-recommends smartmontools; } && command -v smartctl >/dev/null 2>&1 && return 0
-    say_warn "$(t 'Chưa cài được smartmontools. Trang vẫn chạy nhưng không biết ổ nào sắp hỏng. Cài sau: sudo apt install smartmontools' 'Could not install smartmontools. The page works, but cannot tell when a disk is failing. Install it later: sudo apt install smartmontools')"
+    { apt_get update -qq >>"$LOG_FILE" 2>&1; apt_install --no-install-recommends smartmontools; }
+    if command -v smartctl >/dev/null 2>&1; then
+        # The collector asks the disks. A second program doing the same all the time is not needed.
+        systemctl disable --now smartmontools.service >>"$LOG_FILE" 2>&1 || log "smartmontools.service could not be switched off"
+        return 0
+    fi
+    say_warn "$(t 'Chưa cài được smartmontools. Trang vẫn chạy nhưng không biết ổ nào sắp hỏng. Thử lại: sudo izz-immich web install' 'Could not install smartmontools. The page works, but cannot tell when a disk is failing. Try again: sudo izz-immich web install')"
 }
 
 # Not the usual highest free number, which is 999 on a new Ubuntu: inside the

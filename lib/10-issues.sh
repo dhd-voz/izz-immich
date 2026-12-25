@@ -262,7 +262,7 @@ iss_probe_net() {
 iss_probe_disks() {
     local out p i
     out=$(lsblk -J -b -o NAME,PATH,SIZE,FSTYPE,UUID,LABEL,TYPE,MOUNTPOINTS,FSAVAIL,MODEL,TRAN) || return 0
-    iss_put disks "$out"
+    iss_put disks "$out"; iss_put smart_disks "$(iss_smart_disks)"; iss_put sys_block "$ISS_SYS_BLOCK"
     iss_put disks_system "$(system_disks)"; iss_put disks_data "$(data_disks)"
     iss_put disks_data_uuid "$(data_paths | while IFS= read -r p; do findmnt -no UUID -T "$p"; done)"
     backup_candidates
@@ -315,22 +315,33 @@ iss_refresh_local() {
     } > "$WORK_DIR/packages"
     mv -f "$WORK_DIR/packages" "$ISS_RUN_DIR/packages"
 }
-# What the disks say about their own health. A sleeping disk is not woken: its last
-# answer stays. One line for each disk: name, exit code, JSON.
+# What the disks say about their own health. A sleeping disk is not woken. A disk
+# that gives no answer keeps its last one: silence is no good news. One line for
+# each disk: name, time, which disk that was (it changes with every start of the
+# machine and every time a disk is plugged in), JSON.
 ISS_SMART_TTL=3600
-iss_smart_sig() { printf '%s %s\n' "$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)" "$(timeout 2 lsblk -dnro NAME,SIZE,TYPE 2>/dev/null | awk '$3 == "disk" {printf "%s:%s ", $1, $2}')"; }
+ISS_SYS_BLOCK=/sys/block
+iss_smart_disks() {   # name and identity of every disk that can be asked
+    local d n boot; boot=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)
+    for d in "$ISS_SYS_BLOCK"/*; do
+        n="${d##*/}"; [[ "$n" =~ ^(sd[a-z]+|nvme[0-9]+n[0-9]+)$ ]] || continue
+        printf '%s\t%s:%s\n' "$n" "$boot" "$(cat "$d/diskseq" 2>/dev/null)"
+    done
+}
 iss_refresh_smart() {
-    local n out rc old="$STATE_DIR/smart.cache"
+    local n id out rc line now old="$STATE_DIR/smart.cache"
     {
-        while read -r n; do
-            [[ "$n" =~ ^(sd[a-z]+|nvme[0-9]+n[0-9]+)$ ]] || continue
-            out=$(timeout -k 2 20 smartctl --json=c -n standby -H -A "/dev/$n" 2>/dev/null); rc=$?
-            if [[ "$out" == *'"smart_status"'* ]] || [[ "$out" == *'"nvme_smart_health_information_log"'* ]]; then printf '%s\t%s\t%s\n' "$n" "$rc" "${out//[$'\t\r\n']/ }"
-            elif [ $((rc & 2)) -ne 0 ]; then grep -m1 "^$n"$'\t' "$old" 2>/dev/null; fi
-        done < <(lsblk -dnro NAME,TYPE 2>/dev/null | awk '$2 == "disk" {print $1}')
+        while IFS=$'\t' read -r n id; do
+            out=$(timeout -k 2 20 smartctl --json=c -n standby,3 -i -H -A "/dev/$n" 2>/dev/null); rc=$?; now="$EPOCHSECONDS"
+            if [ "$rc" -ne 3 ] && { [[ "$out" == *'"smart_status":'* ]] || [[ "$out" == *'"nvme_smart_health_information_log":'* ]]; }; then
+                printf '%s\t%s\t%s\t%s\n' "$n" "$now" "$id" "${out//[$'\t\r\n']/ }"; continue
+            fi
+            line=$(grep -m1 "^$n"$'\t' "$old" 2>/dev/null) || continue
+            # Asleep and still the same disk: its answer is as good as new.
+            if [ "$rc" = 3 ] && [ "$(cut -f3 <<< "$line")" = "$id" ]; then printf '%s\t%s\t%s\n' "$n" "$now" "$(cut -f3- <<< "$line")"; else printf '%s\n' "$line"; fi
+        done < <(iss_smart_disks)
     } > "$WORK_DIR/smart"
-    # The names may stand for other disks after a restart, so the list is kept with it.
-    cp "$WORK_DIR/smart" "$old.new" && chmod 600 "$old.new" && mv -f "$old.new" "$old" && iss_smart_sig > "$ISS_RUN_DIR/smart.sig"
+    cp "$WORK_DIR/smart" "$old.new" && chmod 600 "$old.new" && mv -f "$old.new" "$old" && iss_smart_disks > "$ISS_RUN_DIR/smart.disks"
 }
 iss_refresh_updates() {
     local m v latest found=false
@@ -357,7 +368,7 @@ iss_refresh() {
     local v cache="$STATE_DIR/updates.cache"
     iss_older "$ISS_RUN_DIR/packages" "$ISS_LOCAL_TTL" && iss_background iss_refresh_local
     if ! iss_missing smartctl; then
-        if iss_older "$STATE_DIR/smart.cache" "$ISS_SMART_TTL" || [ "$(iss_smart_sig)" != "$(cat "$ISS_RUN_DIR/smart.sig" 2>/dev/null)" ]; then iss_background iss_refresh_smart; fi
+        if iss_older "$STATE_DIR/smart.cache" "$ISS_SMART_TTL" || [ "$(iss_smart_disks)" != "$(cat "$ISS_RUN_DIR/smart.disks" 2>/dev/null)" ]; then iss_background iss_refresh_smart; fi
     fi
     v=$(cat "$ISS_DIR/f/version" 2>/dev/null); ISS_MAJOR=$(immich_major "$v"); ISS_MAJOR="${ISS_MAJOR:-$IMMICH_MAX_MAJOR}"
     iss_older "$STATE_DIR/updates.fail" "$ISS_UPDATES_RETRY" || return 0
@@ -921,49 +932,80 @@ def inside(r):
 
 
 # What the disks say about themselves (iss_refresh_smart). None: not known, which is never called healthy in words.
-smart = {x[0]: x[1:] for x in (r.split("\t", 2) for r in (read(f"{STATE}/smart.cache") or "").split("\n")) if len(x) == 3}
-try:
-    if NOW - os.stat(f"{STATE}/smart.cache").st_mtime > 6 * 3600:      # nobody asks the disks any more
-        smart = {}
-except OSError:
-    pass
+smart = {x[0]: x[1:] for x in (r.split("\t", 3) for r in (read(f"{STATE}/smart.cache") or "").split("\n")) if len(x) == 4}
+smart_id = dict(x.split("\t", 1) for x in lines("smart_disks") if "\t" in x)
+HOT = T("ổ quá nóng", "the disk is too hot")
+MONTH = 30 * 86400
+counts = load(f"{STATE}/smart.counts", {})
+counts = counts if isinstance(counts, dict) else {}
+
+
+def fresh_errors(key, n):
+    """These counters never go down. Only what was added in the last 30 days, or was there when the disk was first seen, is news."""
+    old = counts.get(key)
+    if not (isinstance(old, list) and len(old) == 2 and all(type(v) is int for v in old)) or n != old[0]:
+        grown = n > 0 and not (isinstance(old, list) and len(old) == 2 and type(old[0]) is int and n < old[0])
+        counts[key] = old = [n, NOW if grown else 0]
+        save(f"{STATE}/smart.counts", counts)
+    return n > 0 and NOW - old[1] < MONTH
+
+
+def judge(d, name):
+    """("ok" | "warn" | "bad" | None, [what was found]) of one answer of smartctl"""
+    found, serial = [], str(d.get("serial_number") or name)
+    status, nv = d.get("smart_status") or {}, d.get("nvme_smart_health_information_log")
+    if nv is not None:
+        flags, media, worn = int(nv.get("critical_warning") or 0), int(nv.get("media_errors") or 0), int(nv.get("percentage_used") or 0)
+        if flags & ~0x12:                     # all but "too warm" and "cache battery"
+            return "bad", [T("ổ tự báo sắp hỏng", "the disk reports that it is failing")]
+        if flags & 2:
+            found.append(HOT)
+        if fresh_errors(serial + "/media", media):
+            found.append(T(f"{media} lỗi đọc ghi", f"{media} media errors"))
+        if worn >= 100:
+            found.append(T(f"đã dùng {worn}% tuổi thọ", f"{worn}% of its rated life used"))
+        return ("warn" if found else "ok"), found
+    if status.get("passed") is None:
+        return None, []
+    if status["passed"] is False:
+        scsi = status.get("scsi") or {}
+        if scsi.get("asc") == 11:             # a SAS disk that warns, for example about heat
+            return "warn", [HOT if scsi.get("ascq") == 1 else T("ổ tự đưa ra cảnh báo", "the disk gives a warning")]
+        return "bad", [T("ổ tự báo sắp hỏng", "the disk reports that it is failing")]
+    for row in (d.get("ata_smart_attributes") or {}).get("table") or []:
+        n, called = int((row.get("raw") or {}).get("value") or 0), row.get("name")
+        if called == "Current_Pending_Sector" and n > 0:
+            found.append(T(f"{n} vùng khó đọc", f"{n} sectors that are hard to read"))
+        elif called == "Offline_Uncorrectable" and fresh_errors(serial + "/uncorrectable", n):
+            found.append(T(f"{n} vùng không đọc được", f"{n} unreadable sectors"))
+        elif row.get("when_failed") == "now" and (row.get("flags") or {}).get("prefailure"):
+            found.append(T(f"{called} đã xuống dưới ngưỡng của hãng", f"{called} is below the maker's limit"))
+    return ("warn" if found else "ok"), found
+
+
+verdicts, silent = {}, set()
 
 
 def health(dev):
-    """("ok" | "warn" | "bad" | None, [what was found])"""
-    name, found = str(dev.get("name")), []
-    if (read(f"/sys/block/{name}/device/state") or "").strip() in ("offline", "transport-offline", "dead"):
-        return "bad", [T("ổ không còn trả lời", "the disk no longer answers")]
-    rc, doc = smart.get(name, ("", ""))
-    try:
-        d = json.loads(doc)
-        nv, passed = d.get("nvme_smart_health_information_log"), (d.get("smart_status") or {}).get("passed")
-        if nv is not None:
-            flags, media, worn = int(nv.get("critical_warning") or 0), int(nv.get("media_errors") or 0), int(nv.get("percentage_used") or 0)
-            if flags & ~0x12:                     # all but "too warm" and "cache battery"
-                return "bad", [T("ổ tự báo sắp hỏng", "the disk reports that it is failing")]
-            if flags & 2:
-                found.append(T("ổ quá nóng", "the disk is too hot"))
-            if media:
-                found.append(T(f"{media} lỗi đọc ghi", f"{media} media errors"))
-            if worn >= 100:
-                found.append(T(f"đã dùng {worn}% tuổi thọ", f"{worn}% of its rated life used"))
-            return ("warn" if found else "ok"), found
-        if passed is None:
-            return None, []
-        if passed is False:
-            return "bad", [T("ổ tự báo sắp hỏng", "the disk reports that it is failing")]
-        for row in (d.get("ata_smart_attributes") or {}).get("table") or []:
-            n = int((row.get("raw") or {}).get("value") or 0)
-            if n > 0 and row.get("name") == "Current_Pending_Sector":
-                found.append(T(f"{n} vùng khó đọc", f"{n} sectors that are hard to read"))
-            elif n > 0 and row.get("name") == "Offline_Uncorrectable":
-                found.append(T(f"{n} vùng không đọc được", f"{n} unreadable sectors"))
-        if (num(rc) or 0) & 16:
-            found.append(T("một chỉ số đã xuống dưới ngưỡng của hãng", "a value is below the maker's limit"))
-        return ("warn" if found else "ok"), found
-    except (ValueError, TypeError, AttributeError):
-        return None, []
+    name = str(dev.get("name"))
+    if name not in verdicts:
+        got = None, []
+        when, id_, doc = smart.get(name, ("", "", ""))
+        if (read(f"{fact('sys_block')}/{name}/device/state") or "").strip() in ("offline", "transport-offline", "dead"):
+            got = "bad", [T("ổ không còn trả lời", "the disk no longer answers")]
+        elif doc:
+            try:
+                got = judge(json.loads(doc), name)
+            except (ValueError, TypeError, AttributeError):
+                pass
+            if id_ != smart_id.get(name):             # an answer from before the restart, perhaps of another disk
+                if got[0] in ("warn", "bad"):
+                    silent.add(name)                  # not asked again yet: that is not the same as repaired
+                got = None, []
+            elif got[0] == "ok" and NOW - (num(when) or 0) > 6 * 3600:
+                got = None, []
+        verdicts[name] = got
+    return verdicts[name]
 
 
 def at_root(dev):
@@ -977,26 +1019,34 @@ if disk_rows and sysd and bk_uuid is not None:
               for r in sorted(filter(inside, disk_rows), key=lambda r: not at_root(r))]
 
 
+def called(r):
+    return (r.get("model") or r["name"]).strip()
+
+
 def ill(part_, prefix, rows):
     """One issue for the failing disks and one for those with a warning."""
+    back = part_ == "backup"
     for word, code, sev in (("bad", "FAILING", "critical"), ("warn", "WARNING", "warning")):
         them = [(r, health(r)[1]) for r in rows if health(r)[0] == word]
         if not them:
             continue
-        name, back = (them[0][0].get("model") or them[0][0]["name"]).strip(), part_ == "backup"
-        issue(f"{prefix}_{code}", sev, part_,
-              (T(f"Ổ sao lưu {name} sắp hỏng", f"Backup disk {name} is failing") if back else T(f"Ổ {name} sắp hỏng", f"Disk {name} is failing")) if word == "bad"
-              else (T(f"Ổ sao lưu {name} có dấu hiệu xuống cấp", f"Backup disk {name} shows wear") if back else T(f"Ổ {name} có dấu hiệu xuống cấp", f"Disk {name} shows wear")),
-              (T("Nên thay ổ này càng sớm càng tốt.", "Replace this disk as soon as you can.") if word == "bad" else T("Ổ vẫn chạy, nhưng nên theo dõi và chuẩn bị ổ thay.", "It still works. Keep an eye on it and have a replacement ready.")),
-              (T("Nếu ổ này hỏng, bạn mất bản sao thứ hai của ảnh.", "If it fails, the second copy of your photos is gone.") if back else T("Nếu ổ này hỏng, dữ liệu trên nó sẽ mất.", "If it fails, what is on it is lost.")),
-              [ev((r.get("model") or r["name"]).strip(), (r.get("model") or r["name"]).strip(), "; ".join(V(f["vi"], f["en"]) for f in found)) for r, found in them],
-              guide_=guide("Chuẩn bị một ổ mới, rồi mở công cụ và chọn Sao lưu để đăng ký ổ đó.", "Get a new disk, then open the tool and choose Backup to register it.") if back
-              else guide("Sao lưu ngay, rồi mới thay ổ. Muốn xem số đo đầy đủ, chạy lệnh dưới đây.", "Back up now, then replace the disk. The command below shows all its values.", f"sudo smartctl -a /dev/{them[0][0]['name']}"))
+        name, hot = called(them[0][0]), all(f == [HOT] for _, f in them)
+        vi, en = f"Ổ sao lưu {name}" if back else f"Ổ {name}", f"Backup disk {name}" if back else f"Disk {name}"
+        fix = guide("Chuẩn bị một ổ mới, rồi mở công cụ và chọn Sao lưu để đăng ký ổ đó.", "Get a new disk, then open the tool and choose Backup to register it.") if back \
+            else guide("Sao lưu ngay, rồi mới thay ổ. Muốn xem số đo đầy đủ, chạy lệnh dưới đây.", "Back up now, then replace the disk. The command below shows all its values.", f"sudo smartctl -a /dev/{them[0][0]['name']}")
+        title, todo = (T(vi + " sắp hỏng", en + " is failing"), T("Nên thay ổ này càng sớm càng tốt.", "Replace this disk as soon as you can.")) if word == "bad" \
+            else (T(vi + " có dấu hiệu xuống cấp", en + " shows wear"), T("Ổ vẫn chạy, nhưng nên theo dõi và chuẩn bị ổ thay.", "It still works. Keep an eye on it and have a replacement ready."))
+        why = T("Nếu ổ này hỏng, bạn mất bản sao thứ hai của ảnh.", "If it fails, the second copy of your photos is gone.") if back else T("Nếu ổ này hỏng, dữ liệu trên nó sẽ mất.", "If it fails, what is on it is lost.")
+        if hot:
+            title, todo = T(vi + " quá nóng", en + " is too hot"), T("Ổ vẫn chạy.", "It still works.")
+            why, fix = T("Nóng lâu ngày làm ổ chậm và mau hỏng.", "Heat slows a disk down and shortens its life."), guide("Kiểm tra quạt và bụi trong máy, và để máy ở chỗ thoáng.", "Check the fans and the dust in the machine, and give it some air.", "")
+        issue(f"{prefix}_{code}", sev, part_, title, todo, why, [ev(called(r), called(r), "; ".join(V(f["vi"], f["en"]) for f in found)) for r, found in them], guide_=fix)
+    if not has(f"{prefix}_FAILING", f"{prefix}_WARNING") and any(r["name"] in silent for r in rows):
+        unknown(f"{prefix}_FAILING", part_, "ổ từng báo lỗi nay ra sao", "how the disk that had trouble is doing", "Ổ chưa trả lời từ lần khởi động gần nhất.", "The disk has not answered since the last restart.")
 
 
 if installed:
-    if drives is not None:
-        ill("disk", "DISK", list(filter(inside, disk_rows)))
+    ill("disk", "DISK", list(filter(inside, disk_rows)))
     if bk_uuid:
         ill("backup", "BACKUP_DISK", [r for r in disk_rows if r.get("type") == "disk" and holds(r, bk_uuid) and not inside(r)])
 bk_present = any(holds(r, bk_uuid) for r in disk_rows) if disk_rows and bk_uuid else None
@@ -1227,7 +1277,7 @@ issues.sort(key=place)
 
 # ---- Parts ------------------------------------------------------------------------------------
 # Not tested lately is worth a notice, but the last backup itself did succeed.
-MILD = ("BACKUP_CORRUPT_UNKNOWN", "BACKUP_OFFLINE_OLD_UNKNOWN")
+MILD = ("BACKUP_CORRUPT_UNKNOWN", "BACKUP_OFFLINE_OLD_UNKNOWN", "DISK_FAILING_UNKNOWN", "BACKUP_DISK_FAILING_UNKNOWN")
 
 
 def look(part, but=()):
@@ -1254,7 +1304,7 @@ else:
         p_immich["fact"] = T("chưa có tài khoản", "no account yet")
     bw = {"BACKUP_FAILED": ("lần cuối hỏng", "last run failed"), "BACKUP_DISK_OFFLINE": ("không thấy ổ", "disk missing"), "BACKUP_TIMER_OFF": ("lịch đang tắt", "schedule off"),
           "BACKUP_PARTIAL": ("chưa đầy đủ", "incomplete"), "BACKUP_STALE": ("đã cũ", "out of date"), "BACKUP_DISK_LOW": ("ổ sắp đầy", "disk nearly full"),
-          "BACKUP_DISK_FAILING": ("ổ sắp hỏng", "disk failing"), "BACKUP_DISK_WARNING": ("ổ xuống cấp", "disk shows wear"),
+          "BACKUP_DISK_FAILING": ("ổ sắp hỏng", "disk failing"), "BACKUP_DISK_WARNING": ("nên xem ổ", "check the disk"),
           "BACKUP_CORRUPT": ("có tệp hỏng", "damaged files"), "BACKUP_SUSPECT": ("bất thường", "looks unusual")}
     lb = look("backup")
     hit_ = next((bw[i["code"]] for i in issues if i["code"] in bw and i["severity"] != "info"), None)
@@ -1282,13 +1332,13 @@ else:
 ld = look("disk")
 sick_bay = [next((n + 1 for n, d in enumerate(drives or []) if d["health"] == x), 0) for x in ("bad", "warn")]
 p_disk = part(ld, *(("chưa gắn ổ dữ liệu", "data disk missing") if has("DATA_MOUNT_MISSING") else ("thiếu database", "database missing") if has("DB_MISSING")
-                    else (f"khay {sick_bay[0]} sắp hỏng", f"bay {sick_bay[0]} is failing") if has("DISK_FAILING") and sick_bay[0]
-                    else (f"khay {sick_bay[1]} xuống cấp", f"bay {sick_bay[1]} shows wear") if has("DISK_WARNING") and sick_bay[1] and ld == "warn"
+                    else (f"ổ {sick_bay[0]} sắp hỏng", f"disk {sick_bay[0]} is failing") if has("DISK_FAILING") and sick_bay[0]
+                    else (f"ổ {sick_bay[1]} nên xem", f"check disk {sick_bay[1]}") if has("DISK_WARNING") and sick_bay[1] and ld == "warn"
                     else (f"còn {free} GB", f"{free} GB free") if free is not None else NOT_KNOWN))
 
 # The colour of each bay. The main disk also answers for space, mounts and the database; the others only for themselves.
 for n, d in enumerate(drives or []):
-    d["state"] = d["health"] or "ok"          # there, and nothing bad reported; "health" says whether it was measured
+    d["state"] = "unknown" if d["name"] in silent else d["health"] or "ok"          # there, and nothing bad reported; "health" says whether it was measured
     if n == 0:
         rest = look("disk", ("DISK_FAILING", "DISK_WARNING"))
         d["state"] = next((x for x in ("bad", "warn", "unknown") if x in (rest, d["state"])), "ok")
