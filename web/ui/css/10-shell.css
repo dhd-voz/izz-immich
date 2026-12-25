@@ -1,6 +1,6 @@
-/* Shell. From 1100px up: one column of 430px on the left, the machine on the right. Below that: one column, the machine under the name. */
+/* Shell. From 1100px up: the machine with its name and round controls on the left (about a third), everything to read and press on the right, the dock below.
+   Below that: one column, the machine under the name, the dock at the bottom edge. */
 #app b{font-weight:500}
-#rail,#strip{display:none}
 .st-bad{color:var(--ember-soft)!important}.st-warn{color:var(--amber)!important}
 
 /* ---------- name, state, battery ---------- */
@@ -56,25 +56,38 @@
 .nights [data-s=partial]::after{height:16px;background:var(--amber)}.nights [data-s=failed]::after{height:8px;background:var(--ember)}.nights [data-s=none]::after{height:2px;background:var(--ink-3)}
 .nights .on::after{height:42px;opacity:1}
 
+/* ---------- dock: the pages, and what the machine is doing right now ---------- */
+#dock{display:flex;align-items:center;gap:4px}#dock:empty{display:none!important}
+#dock ul{display:flex;gap:4px}
+.dk{position:relative;display:flex;align-items:center;gap:10px;min-height:48px;padding:0 18px;border:0;border-radius:var(--r);background:none;color:var(--ink-3);font-size:15px;font-weight:500;white-space:nowrap;cursor:pointer;transition:background .15s,color .15s}
+.dk:hover{color:var(--ink)}.dk[aria-current]{background:#ffffff1a;color:var(--ink)}
+.dk .mk{position:absolute;left:33px;top:9px;margin:0;box-shadow:0 0 0 3px var(--bg)}
+.vit{display:flex;gap:22px;margin-left:auto;padding-right:10px;color:var(--ink-3);font-size:14px}.vit b{color:var(--ink);font-size:15px;margin-left:6px}
+
 /* ---------- one screen ---------- */
 @media(min-width:1100px){
 body{height:100dvh;min-height:560px;display:grid;grid-template-rows:auto minmax(0,1fr)}#demo{grid-row:1}
-#app{grid-row:2;display:grid;grid-template-columns:430px minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr);min-height:0}
+#app{grid-row:2;display:grid;grid-template-columns:minmax(340px,31%) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto auto;min-height:0}
+#app::before{content:"";grid-area:1/1/4/2;background:var(--ground)}
 #stage{display:contents}
-#head{grid-area:1/1;padding:40px 34px 0}#controls{grid-area:2/1;padding:0 22px}#controls:not(:empty){padding-top:32px}
-#scene{grid-area:1/2/4/3;background:var(--ground)}
-#page{grid-area:3/1;margin-top:18px;padding:8px 34px 40px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#ffffff2e transparent}
-[data-deep="1"] #head{padding-top:28px}}
-@media(min-width:1100px) and (max-height:760px){#head{padding-top:26px}#controls:not(:empty){padding-top:22px}.mrow{min-height:66px;padding:9px 0}}
+#head{grid-area:1/1;padding:32px 30px 0}#scene{grid-area:2/1}#controls{grid-area:3/1;padding:0 20px 28px}
+#page{grid-area:1/2/4/3;padding:32px 36px 28px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#ffffff2e transparent}
+#dock{grid-area:4/1/5/3;padding:9px 20px;border-top:1px solid var(--line);background:var(--bg)}
+/* A page or a detail: its name stands above it, the machine keeps the left side for itself. */
+[data-deep="1"] #head{grid-area:1/2;padding:26px 36px 0;width:100%;max-width:832px}[data-deep="1"] #scene{grid-area:1/1/4/2}
+[data-deep="1"] #page{grid-area:2/2/4/3;padding-top:20px}[data-deep="1"] #page>*,:is([data-guest=setup],[data-guest=pair]) #page>*{max-width:760px}}
+@media(min-width:1100px) and (max-height:760px){#head{padding-top:22px}#page{padding-top:22px}.qc i{width:52px;height:52px}#controls{padding-bottom:18px}}
 
 /* ---------- one column ---------- */
 @media(max-width:1099.98px){
 body::before{content:"";position:fixed;inset:0;z-index:-1;background:var(--ground)}
 html{background:var(--bg)}body{background:none}
-#app{max-width:640px;margin:auto;padding-bottom:calc(40px + env(safe-area-inset-bottom))}
-#head{padding:32px 24px 0}#controls{padding:0 8px}.qc{font-size:13.5px;letter-spacing:-.01em}#page{padding:0 24px;margin-top:20px}
-#scene{height:clamp(230px,76vw,310px);margin:0 min(0px,max(calc((640px - 100vw)/2),-160px))}
-[data-deep="1"] #head{padding-top:22px}[data-deep="1"] #scene{height:200px}
+#app{max-width:760px;margin:auto;padding-bottom:calc(96px + env(safe-area-inset-bottom))}
+#head{padding:28px 20px 0}#controls{padding:0 8px}.qc{font-size:13.5px;letter-spacing:-.01em}#page{padding:0 20px;margin-top:24px}
+#scene{height:clamp(220px,64vw,400px)}
+[data-deep="1"] #head{padding-top:22px}[data-deep="1"] #scene{height:190px}
 h1{font-size:28px}.bat{order:-1;font-size:15.5px;margin-top:6px}.bat .bar{width:70px}.st{font-size:15.5px;margin-top:3px}[data-deep="1"] #head h1{font-size:26px}
-:is([data-view=settings],[data-view=log],[data-guest=pair]) #scene{display:none}}
-@media(min-width:700px) and (max-width:1099.98px){#scene{height:440px}[data-deep="1"] #scene{height:300px}#head{padding-top:44px}h1{font-size:34px}.st,.bat{font-size:17px}}
+:is([data-view=settings],[data-view=log],[data-view=update],[data-guest=pair]) #scene{display:none}
+#dock{position:fixed;z-index:10;left:0;right:0;bottom:0;justify-content:center;padding:6px 6px calc(6px + env(safe-area-inset-bottom));border-top:1px solid var(--line-2);background:#17181bf7}
+#dock ul{flex:1;max-width:560px;justify-content:space-between}#dock li{flex:1 1 0;min-width:0}
+.dk{flex-direction:column;justify-content:center;gap:3px;width:100%;min-height:52px;padding:4px 2px;font-size:12.5px}.dk .mk{left:calc(50% + 7px);top:5px}.dk[aria-current]{background:none}.vit{display:none}}

@@ -29,12 +29,13 @@ function reset(name) {
 function history() {
   const n = 30, disk = [], nights = [], cpu = [];
   for (let i = 0; i < n; i++) {
-    const day = n - 1 - i, v = sc === 'bad' ? 62 - i * 1.55 - (i > 20 ? (i - 20) * 1.72 : 0) : 240 - i * 0.9 + (i % 5) * 0.5;
-    disk.push([at(day, 12), +(i === n - 1 ? W.free : Math.max(1.2, v)).toFixed(1)]);
+    const day = n - 1 - i;
     const d = new Date(at(day, 12) * 1000), iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     nights.push({ date: iso, state: ['bad', 'warn'].includes(sc) && day < 2 && !(W.backup && day === 0) ? 'failed' : day === 17 ? 'partial' : 'ok' });
-    cpu.push([at(day, 12), 6 + (i * 7) % 11]);
   }
+  for (let q = 120; q >= 0; q--) { const i = (120 - q) / 4, v = sc === 'bad' ? 62 - i * 1.55 - (i > 20 ? (i - 20) * 1.52 : 0) : 243 - i * .97 + (i > 11 ? 9 : 0) - (i > 19 ? 9 * Math.min(1, (i - 19) / 8) : 0); disk.push([now() - q * 6 * H, +(q ? Math.max(1.2, v) : W.free).toFixed(1)]); }
+  /* CPU every hour, busy while the nightly backup runs; disk every six hours, stepping down with new photos. */
+  for (let h = 30 * 24; h >= 0; h--) { const e = now() - h * H, k = new Date(e * 1000).getHours(); cpu.push([e, +(k === 3 ? 34 + h % 9 : 5 + (h * 7) % 6 + (k > 18 ? 6 : 0)).toFixed(1)]); }
   return sc === 'setup' ? { disk: [], nights: [], cpu: [] } : { disk, nights, cpu };
 }
 const sets = () => !W.backupOn ? [] : (W.backup ? [0, 1, 2, 3] : [2, 3, 4]).map(d => { const e = at(d, 3, 17), x = new Date(e * 1000); return { id: `${x.getFullYear()}${String(x.getMonth() + 1).padStart(2, '0')}${String(x.getDate()).padStart(2, '0')}-031700`, at: e, version: d > 1 ? 'v3.3.5' : W.ver, assets: 48212 - d * 42, state: 'ok' }; });

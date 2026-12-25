@@ -12,8 +12,9 @@ try:
 except ImportError:
     sync_playwright = None
 
-PARTS = ["phone", "immich", "disk", "backup"]        # the pills on the picture
-ROWS = ["immich", "disk", "backup", "net", "system", "settings", "log"]
+PARTS = ["phone", "immich", "disk", "backup"]        # the parts that can be pressed on the picture
+ROWS = ["system", "backup", "immich", "disk", "net"]  # the instruments of the overview, in order
+PAGES = ["home", "backup", "update", "log", "settings"]
 SIZES = [(1440, 900), (1100, 800), (820, 1100), (390, 844), (320, 640)]
 
 
@@ -56,8 +57,9 @@ class Overview(unittest.TestCase):
                     self.assertLessEqual(p.evaluate("document.documentElement.scrollHeight"), h)
                     self.assertEqual(p.evaluate("getComputedStyle(document.querySelector('#page')).overflowY"), "auto")
                     box = lambda q: p.locator(q).bounding_box()
-                    self.assertEqual(round(box("#page")["width"]), 430); self.assertEqual(round(box("#scene")["x"]), 430)
-                    self.assertEqual(round(box("#scene")["x"] + box("#scene")["width"]), size[0])
+                    # what can be read and pressed gets about two thirds, the picture one third
+                    self.assertGreater(box("#page")["width"], size[0] * .65); self.assertLess(box("#scene")["width"], size[0] * .35)
+                    self.assertEqual(round(box("#scene")["x"]), 0); self.assertEqual(round(box("#page")["x"] + box("#page")["width"]), size[0])
                     self.assertLessEqual(round(box("#page")["y"] + box("#page")["height"]), h); self.assertGreater(box("#page")["height"], 250)
                     self.assertEqual(self.errors, [])
 
@@ -71,15 +73,64 @@ class Overview(unittest.TestCase):
     def test_every_section_is_one_press_away_and_leads_back(self):
         for size in ((1440, 900), (820, 1180), (390, 844)):
             p = self.open("ok", size)
-            self.assertEqual([x[4:] for x in p.eval_on_selector_all(".menu .mrow", "e => e.map(x => x.id)")], ROWS)
+            self.assertEqual([x[4:] for x in p.eval_on_selector_all(".dash [id^=row-]", "e => e.map(x => x.id)")], ROWS)
             for r in ROWS:
                 with self.subTest(size=size, row=r):
                     b = p.locator(f"#row-{r}"); self.assertGreaterEqual(b.bounding_box()["height"], 44)
-                    name = b.locator("b").inner_text(); b.click(); p.wait_for_function("document.documentElement.dataset.deep === '1'")
+                    b.click(); p.wait_for_function("document.documentElement.dataset.deep === '1'")
                     back = p.locator("#head .back"); self.assertEqual(back.count(), 1); self.assertGreaterEqual(back.bounding_box()["height"], 44)
-                    self.assertEqual(p.locator("#head h1").inner_text(), "Immich" if r == "immich" else name)
+                    self.assertTrue(p.locator("#head h1").inner_text())
                     self.assertEqual(p.evaluate("[scrollY, document.querySelector('#page').scrollTop]"), [0, 0])
-                    back.click(); p.wait_for_selector(".menu"); p.wait_for_timeout(60); self.assertEqual(p.evaluate("document.activeElement.id"), f"row-{r}")
+                    back.click(); p.wait_for_selector(".dash"); p.wait_for_timeout(60); self.assertEqual(p.evaluate("document.activeElement.id"), f"row-{r}")
+
+    def test_dock_reaches_every_page(self):
+        for size in ((1440, 900), (390, 844), (320, 640)):
+            p = self.open("ok", size)
+            self.assertEqual([x[4:] for x in p.eval_on_selector_all("#dock .dk", "e => e.map(x => x.id)")], PAGES)
+            for v in PAGES[::-1]:
+                with self.subTest(size=size, page=v):
+                    b = p.locator(f"#nav-{v}"); box = b.bounding_box(); self.assertGreaterEqual(min(box["width"], box["height"]), 44)
+                    self.assertLessEqual(box["y"] + box["height"], size[1]); b.click(); p.wait_for_function("v => App.s.view === v", arg=v)
+                    self.assertEqual(p.eval_on_selector_all("#dock [aria-current=page]", "e => e.map(x => x.id)"), [f"nav-{v}"])
+            # pressed again it closes what was opened inside
+            p.evaluate("App.select('disk')"); p.wait_for_timeout(60); p.click("#nav-home"); p.wait_for_timeout(60); self.assertIsNone(p.evaluate("App.s.sel"))
+        for sc in ("setup", "pair"): self.assertEqual(self.open(sc).locator("#dock .dk").count(), 0)      # nothing to go to yet
+        self.assertIn("bảo mật", self.open("patch").locator("#nav-update").inner_text())
+
+    # ---------- instruments
+    def test_overview_shows_the_numbers_at_once(self):
+        p = self.open("ok"); h = 900
+        for q, text in ((".tr-big", "214 GB"), ("#dial-cpu", "7%"), ("#dial-ram", "16%"), ("#dial-temp", "48"), ("#row-backup", "03:17"), ("#row-immich", "48.212")):
+            with self.subTest(q): self.assertIn(text, p.locator(q).inner_text().replace("\n", "")); self.assertLess(p.locator(q).bounding_box()["y"], h - 70)
+        self.assertIn("tháng nữa", p.locator(".tr-note").inner_text())
+
+    def test_curve_is_read_by_pointer_and_keyboard(self):
+        p = self.open("ok"); big = lambda: p.locator(".tr-big").inner_text().replace("\n", " ")
+        now = big(); b = p.locator("#trend").bounding_box()
+        p.mouse.move(b["x"] + 5, b["y"] + 60); p.wait_for_timeout(60); self.assertIn("243 GB", big()); self.assertNotEqual(now, big())
+        p.mouse.move(5, 300); p.wait_for_timeout(60); self.assertEqual(big(), now)
+        t = p.locator("#trend"); self.assertEqual(t.get_attribute("role"), "slider"); t.focus(); p.keyboard.press("Home"); p.wait_for_timeout(60)
+        first = t.get_attribute("aria-valuetext"); self.assertIn("243 GB", first); p.keyboard.press("End"); p.wait_for_timeout(60); self.assertIn("214 GB", t.get_attribute("aria-valuetext"))
+        # a new measurement does not throw the reader out
+        p.keyboard.press("Home"); self.set_status(p, "s.metrics.cpu_pct = 55"); self.assertEqual(p.evaluate("document.activeElement.id"), "trend"); self.assertEqual(t.get_attribute("aria-valuetext"), first)
+
+    def test_curve_changes_measure_and_range(self):
+        p = self.open("ok"); p.click("#dial-cpu"); p.wait_for_timeout(60)
+        self.assertEqual(p.locator(".tr").get_attribute("data-m"), "cpu"); self.assertIn("7%", p.locator(".tr-big").inner_text()); self.assertIn("cao nhất", p.locator(".tr-note").inner_text())
+        n = p.locator("#trend").get_attribute("aria-valuemax"); p.click("#tr-r-1"); p.wait_for_timeout(60)
+        self.assertEqual(p.locator("#tr-r-1").get_attribute("aria-pressed"), "true"); self.assertNotEqual(n, p.locator("#trend").get_attribute("aria-valuemax"))
+        p.click("#tr-m-disk"); p.wait_for_timeout(60); self.assertEqual(p.locator(".tr").get_attribute("data-m"), "disk")
+
+    def test_thousands_of_measurements_and_none(self):
+        p = self.open("ok")
+        self.set_status(p, "const n = s.measured_at; S.history.disk = Array.from({length: 2880}, (_, i) => [n - (2880 - i) * 900, 300])")
+        self.assertLessEqual(int(p.locator("#trend").get_attribute("aria-valuemax")), 182); self.assertIn("Không giảm", p.locator(".tr-note").inner_text())
+        for js in ("S.history = null", "S.history = {disk: [], nights: [], cpu: []}", "S.history = {disk: [[1, 5]], nights: [], cpu: []}"):
+            with self.subTest(js): self.set_status(p, js); self.assertEqual(p.locator("#trend").count(), 0); self.assertIn("Chưa đủ số đo", p.locator(".tr").inner_text()); self.assertEqual(self.errors, [])
+
+    def test_no_forecast_from_a_few_days(self):
+        p = self.open("ok"); self.set_status(p, "const n = s.measured_at; S.history.disk = Array.from({length: 40}, (_, i) => [n - (40 - i) * 7200, 300 - i])")
+        self.assertEqual(p.locator(".tr-note").inner_text(), ""); self.assertEqual(p.locator(".tr-next").count(), 0)
 
     def test_round_controls(self):
         for size in ((1440, 900), (390, 844)):
@@ -113,8 +164,6 @@ class Overview(unittest.TestCase):
                 with self.subTest(size=size, part=part):
                     b = p.locator(f"#scene button.hs[data-part={part}]")
                     self.assertEqual(b.count(), 1); self.assertTrue(b.get_attribute("aria-label"))
-                    # on a phone the list below the picture names the parts instead
-                    if size[0] < 700: self.assertFalse(b.is_visible()); continue
                     box = b.bounding_box()
                     self.assertGreaterEqual(round(box["width"]), 44); self.assertGreaterEqual(round(box["height"]), 44)
             # state is said in words, not by colour alone
@@ -128,15 +177,14 @@ class Overview(unittest.TestCase):
         for part in PARTS:
             with self.subTest(part):
                 p.evaluate("x => App.select(x)", part); p.wait_for_timeout(150)
-                self.assertGreater(cam(), far * 1.15)
-                # the chosen part sits near the middle of the scene and its neighbours are faded out
-                d = p.evaluate("x => {const m=document.querySelector(`.zone[data-part=${x}]`).getBoundingClientRect(),s=document.querySelector('#scene').getBoundingClientRect();return [(m.x+m.width/2-s.x)/s.width,(m.y+m.height/2-s.y)/s.height]}", part)
+                self.assertGreater(cam(), far * 1.1)
+                # the chosen part sits near the middle of the scene
+                d = p.evaluate("x => {const m=document.querySelector(`.hs[data-part=${x}]`).getBoundingClientRect(),s=document.querySelector('#scene').getBoundingClientRect();return [(m.x+m.width/2-s.x)/s.width,(m.y+m.height/2-s.y)/s.height]}", part)
                 self.assertTrue(.3 < d[0] < .7 and .3 < d[1] < .75, d)
-                self.assertFalse(p.locator(".hs[data-part=disk]").is_visible())
         p.keyboard.press("Escape"); p.wait_for_timeout(300)
         self.assertAlmostEqual(cam(), far, places=2)
-        p.locator(".hs[data-part=immich]").click(); p.wait_for_timeout(300)
-        self.assertGreater(cam(), far * 1.15); self.assertEqual(p.evaluate("App.s.sel"), "immich")
+        p.locator(".hs[data-part=immich]").click(position={"x": 8, "y": 60}); p.wait_for_timeout(300)
+        self.assertGreater(cam(), far * 1.1); self.assertEqual(p.evaluate("App.s.sel"), "immich")
         self.assertEqual(p.evaluate("document.activeElement.id"), "back")
 
     def test_pills_stay_apart_and_inside(self):
@@ -144,10 +192,11 @@ class Overview(unittest.TestCase):
             for sc, loc in (("ok", "vi"), ("ok", "en"), ("bad", "vi"), ("bad", "en"), ("patch", "en"), ("warn", "vi"), ("offline", "en"), ("update", "en")):
                 with self.subTest(size=size, sc=sc, loc=loc):
                     p = self.open(sc, size, locale=loc); p.evaluate("document.fonts.ready"); p.wait_for_timeout(300)
-                    r = p.evaluate("[...document.querySelectorAll('.hs')].map(e => e.getBoundingClientRect()).map(r => [r.left, r.top, r.right, r.bottom])")
+                    r = p.evaluate("[...document.querySelectorAll('.tag')].filter(e => getComputedStyle(e).opacity !== '0').map(e => e.getBoundingClientRect()).map(r => [r.left, r.top, r.right, r.bottom])")
                     s = p.evaluate("(r => [r.left, r.top, r.right, r.bottom])(document.querySelector('#scene').getBoundingClientRect())")
-                    self.assertEqual(len(r), 4)
-                    self.assertLessEqual(max(x[3] - x[1] for x in r), 60)          # one line each for the name and the state
+                    # quiet while all is well; a part that needs a look or is being worked on is named by itself
+                    self.assertEqual(len(r), {"ok": 0, "offline": 0, "bad": 3, "warn": 1, "patch": 1, "update": 1}[sc])
+                    if r: self.assertLessEqual(max(x[3] - x[1] for x in r), 62)
                     for i, a in enumerate(r):
                         self.assertTrue(a[0] >= s[0] and a[1] >= s[1] and a[2] <= s[2] and a[3] <= s[3], (a, s))
                         for b in r[i + 1:]: self.assertTrue(a[2] <= b[0] or b[2] <= a[0] or a[3] <= b[1] or b[3] <= a[1], (a, b))
@@ -214,7 +263,7 @@ class Overview(unittest.TestCase):
         self.assertEqual(p.locator("#scene .hs.on").count(), 0)
         p.evaluate("App.data.plan('backup.run').then(x => App.data.run(x.plan_id))"); p.wait_for_timeout(700)
         self.assertEqual(p.locator("#scene .hs.on").get_attribute("data-part"), "backup")
-        self.assertRegex(p.locator("#scene .hs.on").inner_text(), r"Đang làm, \d+%")
+        self.assertRegex(p.locator("#scene .tag.on").inner_text(), r"Đang làm, \d+%")
         self.assertEqual(p.locator("#scene").get_attribute("data-busy"), "1")
 
     def test_lost_connection_is_never_called_fine(self):
@@ -238,7 +287,7 @@ class Overview(unittest.TestCase):
         p = self.open("ok"); self.assertEqual(p.locator(".hs[data-part=phone]").get_attribute("data-state"), "ok")
         self.set_status(p, "s.parts.net = {state:'bad', fact:{vi:'mất nối', en:'down'}}")
         self.assertEqual(p.locator(".hs[data-part=phone]").get_attribute("data-state"), "bad")
-        self.assertIn("mất nối", p.locator(".hs[data-part=phone]").inner_text()); self.assertIn("mất nối", p.locator("#row-net").inner_text())
+        self.assertIn("mất nối", p.locator(".tag[data-for=phone]").inner_text()); self.assertIn("mất nối", p.locator("#row-net").inner_text())
 
     # ---------- overview
     def test_status_sentence(self):
@@ -320,13 +369,13 @@ class Overview(unittest.TestCase):
     def test_english(self):
         p = self.open("bad", more="&lang=en")
         self.assertIn("3 things", p.locator("#head").inner_text())
-        self.assertIn("Remote access", p.locator(".menu").inner_text())
+        self.assertIn("Remote access", p.locator(".dash").inner_text()); self.assertIn("Settings", p.locator("#dock").inner_text())
 
     def test_phone_detail_and_back(self):
         p = self.open("bad", (390, 844))
         p.locator("#row-net").scroll_into_view_if_needed(); y = p.evaluate("scrollY"); self.assertGreater(y, 0)
         p.locator("#row-net").click(); p.wait_for_timeout(100)
-        self.assertEqual(p.evaluate("scrollY"), 0); self.assertTrue(p.locator("#scene").is_visible()); self.assertEqual(p.locator(".menu").count(), 0)
+        self.assertEqual(p.evaluate("scrollY"), 0); self.assertTrue(p.locator("#scene").is_visible()); self.assertEqual(p.locator(".dash").count(), 0)
         p.locator("#back").click(); p.wait_for_timeout(100)
         self.assertEqual(p.evaluate("[App.s.sel, document.activeElement.id]"), [None, "row-net"]); self.assertAlmostEqual(p.evaluate("scrollY"), y, delta=2)
 
@@ -338,7 +387,7 @@ class Overview(unittest.TestCase):
             with self.subTest(loc): self.assertEqual(lang(self.open("ok", locale=loc)), [want, want])
         self.assertEqual(lang(self.open("ok", more="&lang=vi", locale="en-US")), ["vi", "vi"])
         self.assertEqual(lang(self.open("ok", more="&lang=xx", locale="vi-VN")), ["vi", "vi"])
-        p = self.open("ok", locale="en-US"); p.click("#row-settings"); p.click("#set-l-vi"); p.wait_for_timeout(60)
+        p = self.open("ok", locale="en-US"); p.click("#nav-settings"); p.click("#set-l-vi"); p.wait_for_timeout(60)
         p.reload(); p.wait_for_selector("#scene .hs", state="attached"); self.assertEqual(lang(p), ["vi", "vi"])
 
     def test_language_can_be_changed_before_settings_exist(self):
@@ -379,14 +428,16 @@ class Overview(unittest.TestCase):
                 p.click("#iss-DISK_FULL"); p.click("#fix-DISK_FULL"); p.click("#plan-go"); p.wait_for_selector("#job"); p.wait_for_timeout(200); self.assertEqual(p.locator("#job").count(), 1)
                 self.assertEqual(self.errors, [])
 
-    def test_line_of_the_main_disk_ends_on_the_upper_left_bay(self):
-        for sc, bay in (("ok", (.278, .409, .49, .605)), ("bad", (.278, .409, .49, .605))):      # the bay, in the picture; it never moves
-            for size in ((1440, 900), (1100, 800), (820, 1180)):
-                with self.subTest(sc=sc, size=size):
-                    p = self.open(sc, size); p.wait_for_timeout(200)
-                    x, y = p.evaluate("""() => { const b = document.querySelector('#hs-disk').getBoundingClientRect(), c = document.querySelector('.cam').getBoundingClientRect(), l = parseFloat(document.querySelector('#hs-disk').style.getPropertyValue('--l'));
-                        return [(b.x + b.width / 2 - c.x) / c.width, (b.y - l - c.y) / c.height]; }""")
-                    self.assertTrue(bay[0] < x < bay[1] and bay[2] < y < bay[3], (x, y))
+    def test_buttons_lie_on_their_parts(self):
+        """The lights are drawn into the picture; the button of a part must contain the lights of that part."""
+        for size in ((1440, 900), (1100, 800), (820, 1180), (390, 844)):
+            with self.subTest(size=size):
+                p = self.open("ok", size); p.wait_for_timeout(200)
+                out = p.evaluate("""() => { const box = e => e.getBoundingClientRect(), bad = [];
+                    for (const [part, lamps] of [['disk', ['bay1', 'bay2', 'bay3', 'bay4']], ['backup', ['box', 'copy']], ['immich', ['nas']]]) { const b = box(document.querySelector('#hs-' + part));
+                        for (const k of lamps) { const l = box(document.querySelector(`[data-lamp=${k}] polygon:last-child`)); if (l.left < b.left || l.right > b.right || l.top < b.top || l.bottom > b.bottom) bad.push(k); } }
+                    return bad; }""")
+                self.assertEqual(out, [])
 
 
 if __name__ == "__main__":

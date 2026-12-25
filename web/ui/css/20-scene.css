@@ -1,42 +1,29 @@
-/* Scene: the picture in two halves (server, backup disk), the lights drawn on top of it, and the pills that name the parts.
-   The halves fade into each other over the same strip; "plus-lighter" makes their sum exact. */
+/* Scene: one picture (phone, server, backup disk on its lid), the lights drawn on top of it, a button over each part and its name.
+   The names are quiet: they show on hover and focus, and by themselves when a part needs a look or is being worked on. */
 #scene{position:relative;z-index:0;overflow:hidden;min-width:0}
-.cam{position:absolute;left:0;top:0;width:1000px;height:562.222px;transform-origin:0 0;transition:transform .65s var(--ease)}
-.ly{position:absolute;inset:0;isolation:isolate;transition:filter .3s,opacity .3s}
-.im{position:absolute;top:0;height:100%;background-size:100% 100%;background-repeat:no-repeat;mix-blend-mode:plus-lighter}
-.im.nas{left:0;width:71.5%}.im.copy{left:70%;width:30%}
-.nas{background-image:url("@@img/nas.webp@@")}.copy{background-image:url("@@img/copy.webp@@")}
+.cam{position:absolute;left:0;top:0;width:1000px;height:687.603px;transform-origin:0 0;transition:transform .65s var(--ease)}
+.ly{position:absolute;inset:0;transition:filter .3s,opacity .3s}
+.im{position:absolute;inset:0;background:url("@@img/server.webp@@") 0 0/100% 100% no-repeat;mask:linear-gradient(#000 86%,#0000 99%),linear-gradient(90deg,var(--l,#000) 21.500%,#000 24.500%,var(--rr,#000) 27%,var(--rr,#000) 95%,#0000);mask-composite:intersect}
+/* Close up, the neighbour that would be cut off at the border of the scene is left out. */
+#scene:is([data-cam=immich],[data-cam=disk],[data-cam=backup]) .im{--l:#0000}#scene[data-cam=phone] .im{--rr:#0000}
 /* Lights: green works, amber needs a look, red is broken, dark means that there is no disk (or nothing is known). */
 .lamps{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 [data-lamp]{fill:#fff0;transition:fill .3s}[data-lamp][data-on=ok]{fill:var(--lamp-ok)}[data-lamp][data-on=warn]{fill:var(--lamp-warn)}[data-lamp][data-on=bad]{fill:var(--lamp-bad)}
 .gl{opacity:.9}
 #scene[data-tone=lost] .ly{opacity:.55;filter:grayscale(1)}
-
-/* Close up, everything but the chosen part fades out, so no neighbour is cut off at the border of the scene. */
-@property --dim{syntax:"<number>";inherits:false;initial-value:1}
-.ly{--dim:1;transition:filter .3s,opacity .3s,--dim .45s;-webkit-mask:linear-gradient(90deg,rgb(0 0 0/var(--dim)) calc(var(--x0,0%) - .9%),#000 var(--x0,0%),#000 var(--x1,100%),rgb(0 0 0/var(--dim)) calc(var(--x1,100%) + 4%));mask:linear-gradient(90deg,rgb(0 0 0/var(--dim)) calc(var(--x0,0%) - .9%),#000 var(--x0,0%),#000 var(--x1,100%),rgb(0 0 0/var(--dim)) calc(var(--x1,100%) + 4%))}
-#scene[data-near="1"] .ly{--dim:.05}
 /* A soft light on the part that is being worked on. */
 .halo{position:absolute;opacity:0;transition:opacity .4s;pointer-events:none;background:radial-gradient(closest-side,#ffffff2e,#fff0);mix-blend-mode:screen}
 #scene[data-busy="1"] .halo{opacity:1;animation:breathe 2.6s ease-in-out infinite}
 @keyframes breathe{50%{opacity:.35}}
-.zone{position:absolute;cursor:pointer;-webkit-tap-highlight-color:transparent}
 
-/* ---------- pills ---------- */
-.hs{position:absolute;z-index:2;display:flex;align-items:center;gap:12px;min-height:58px;padding:9px 13px 10px 16px;border:1px solid #ffffff1f;border-radius:var(--r);background:#2a2c31;color:var(--ink);text-align:left;line-height:1.25;white-space:nowrap;cursor:pointer;transform:translate(-50%,-100%);transition:opacity .25s,background .15s,border-color .15s,visibility .25s}
-.hs:hover{background:#34363c;border-color:#ffffff38}
-#app .hs b{display:block;font-size:16px;font-weight:500}.hs span span{display:block;max-width:170px;overflow:hidden;text-overflow:ellipsis;font-size:14px;color:var(--ink-3)}
-#app #scene .hs :is(b,span){text-wrap:nowrap}.hs>.ic{color:var(--ink-3)}
-.hs::after{content:"";position:absolute;left:50%;top:100%;width:1px;height:var(--l,26px);margin-top:1px;background:#ffffff66;pointer-events:none}
-.hs.dn{transform:translate(-50%,0)}.hs.dn::after{top:auto;bottom:100%;margin:0 0 1px}
-/* This line crosses the lower bay, so a dot says where it ends. */
-.hs.dn::before{content:"";position:absolute;left:50%;bottom:calc(100% + var(--l,26px) - 3px);width:7px;height:7px;margin-left:-3px;border-radius:50%;background:#fff;pointer-events:none}.hs.dn[data-state=bad]::before{background:var(--ember)}.hs.dn[data-state=warn]::before{background:var(--amber)}
-.hs[data-state=bad]{border-color:#ff5a1f99}.hs[data-state=bad] span span{color:var(--ember-soft)}.hs[data-state=bad]::after{background:var(--ember)}
-.hs[data-state=warn]{border-color:#f2b24a80}.hs[data-state=warn] span span{color:var(--amber)}.hs[data-state=warn]::after{background:var(--amber)}
-.hs:is([data-state=off],[data-state=unknown]){background:#222428}.hs:is([data-state=off],[data-state=unknown]) b{color:var(--ink-2)}
-.hs .run{position:absolute;left:14px;right:14px;bottom:4px;height:2px;border-radius:2px;overflow:hidden;background:#ffffff26;opacity:0}.hs .run u{display:block;width:0;height:100%;background:#fff;transition:width .4s linear}
-.hs.on .run{opacity:1}
-#scene[data-near="1"] .hs{opacity:0;visibility:hidden}
-#scene[data-tone=dark] .hs{pointer-events:none}#scene[data-tone=dark] .hs>.ic{display:none}#scene[data-tone=dark] .zone{cursor:default}
-/* One column: the picture runs out softly to the right, where the cable goes, and below, where its shadow ends. */
-@media(max-width:699.98px){.hs{display:none}.ly{--dim:0!important}#scene{-webkit-mask:linear-gradient(90deg,#000 88%,#0000),linear-gradient(#000 84%,#0000);-webkit-mask-composite:source-in;mask:linear-gradient(90deg,#000 88%,#0000),linear-gradient(#000 84%,#0000);mask-composite:intersect}}
+.hs{position:absolute;z-index:1;min-width:44px;min-height:44px;padding:0;border:0;border-radius:10px;background:none;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.hs:disabled{cursor:default}
+.tag{position:absolute;z-index:2;max-width:190px;padding:6px 11px 7px;border-radius:10px;background:#2a2c31f2;font-size:13.5px;line-height:1.3;white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .16s}
+#app .tag b{display:block;font-size:14px;font-weight:500}.tag span{display:block;overflow:hidden;text-overflow:ellipsis;color:var(--ink-2)}
+.tag[data-state=bad]{box-shadow:inset 0 0 0 1px #ff5a1f99}.tag[data-state=bad] span{color:var(--ember-soft)}
+.tag[data-state=warn]{box-shadow:inset 0 0 0 1px #f2b24a80}.tag[data-state=warn] span{color:var(--amber)}
+.tag:is([data-state=bad],[data-state=warn],.on),
+.spots:has(#hs-immich:is(:hover,:focus-visible)) [data-for=immich],.spots:has(#hs-disk:is(:hover,:focus-visible)) [data-for=disk],
+.spots:has(#hs-backup:is(:hover,:focus-visible)) [data-for=backup],.spots:has(#hs-phone:is(:hover,:focus-visible)) [data-for=phone]{opacity:1}
+.tag .run{display:none;height:3px;margin-top:5px;border-radius:2px;overflow:hidden;background:#ffffff26}.tag.on .run{display:block}.run u{display:block;width:0;height:100%;background:#fff;transition:width .4s linear}
+#scene:is([data-near="1"],[data-tone=dark]) .tag{opacity:0}

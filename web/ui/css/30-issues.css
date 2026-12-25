@@ -45,10 +45,10 @@ em{font-style:normal}em.crit{color:var(--ember-soft)}em.warn{color:var(--amber)}
 .steps svg{margin-top:2px}.steps .is-ok b,.steps .is-run b,.steps .is-fail b,.steps .is-cut b{color:var(--ink)}.steps .is-run b{font-weight:500}.steps .is-ok svg{color:var(--ok)}.steps .is-run svg{color:var(--ink)}.steps :is(.is-fail,.is-cut) svg{color:var(--ember-soft)}
 .amt{flex:none;color:var(--ink);font-size:15px}
 #page .steps .nr{display:block;margin:8px 0;padding:10px 0 10px 34px;border-top:1px solid var(--amber);color:var(--amber);font-size:15px}
-#jobdock button{position:fixed;z-index:12;left:28px;bottom:20px;width:374px;display:flex;align-items:center;gap:14px;min-height:64px;padding:10px 16px;border:1px solid var(--line-2);border-radius:var(--r);background:#2a2c31;color:var(--ink);text-align:left;cursor:pointer}
+#jobdock button{position:fixed;z-index:12;left:20px;bottom:86px;width:min(374px,29vw);display:flex;align-items:center;gap:14px;min-height:64px;padding:10px 16px;border:1px solid var(--line-2);border-radius:var(--r);background:#2a2c31;color:var(--ink);text-align:left;cursor:pointer}
 #jobdock button>span{flex:1;min-width:0;display:grid}#jobdock b{font-weight:500;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#jobdock span span{font-size:14px;color:var(--ink-2)}
 #jobdock :is([data-state=failed],[data-state=verify_failed],[data-state=interrupted])>svg:first-child{color:var(--ember-soft)}#jobdock [data-state=succeeded]>svg:first-child{color:var(--ok)}
 :root:has(#jobdock button) #page::after{content:"";display:block;height:88px}
 @media(max-width:1099.98px){
-#jobdock button{left:12px;right:12px;width:auto;max-width:620px;margin:auto;bottom:calc(16px + env(safe-area-inset-bottom))}
+#jobdock button{left:12px;right:12px;width:auto;max-width:620px;margin:auto;bottom:calc(76px + env(safe-area-inset-bottom))}
 .job-now{padding-top:10px;background:var(--ground) fixed}}

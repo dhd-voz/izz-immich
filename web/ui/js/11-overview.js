@@ -77,6 +77,8 @@ ${btn('up', 'update', t('Cập nhật', 'Updates'), 'go:update', dot)}${btn('net
 });
 /* The actions start: and fix: belong to 20-issues.js and 21-jobs.js. */
 
+App.o = { has, n0, link, installed };             // facts that 12-dash.js shares
+
 /* ---------- instruments ---------- */
 const none = () => t('chưa đo được', 'unknown');
 /* A straight scale from 0 to max. The needle is left out when there is no value: a needle at zero would be a lie. */
@@ -147,13 +149,6 @@ const notes = part => { const n = open('info').filter(i => !part || i.part === p
 
 const kv = (rows, cls = '') => `<dl class="kv${cls}">${rows.filter(Boolean).map(([k, v]) => `<div><dt>${k}</dt><dd>${v === '' || v == null ? none() : esc(v)}</dd></div>`).join('')}</dl>`;
 const when = e => e ? `${App.clock(e)}, ${App.date(e)}` : '';
-/* Free space over the last days, with the 20 GB line. Plain numbers follow in words for those who cannot see it. */
-function diskChart() {
-  const d = ((S.history && S.history.disk) || []).filter(p => has(p[1])); if (d.length < 2) return '';
-  const max = Math.max(40, ...d.map(p => +p[1])) * 1.1, t0 = d[0][0], span = d[d.length - 1][0] - t0 || 1, X = p => ((p[0] - t0) / span * 336).toFixed(1), Y = v => (120 - v / max * 120).toFixed(1), last = d[d.length - 1];
-  return `<figure class="dchart"><figcaption>${t(`Dung lượng trống, ${d.length} ngày`, `Free space, ${d.length} days`)}</figcaption><svg viewBox="0 0 336 121" role="img" aria-label="${esc(t(`Từ ${App.gb(+d[0][1])} đến ${App.gb(+last[1])}. Thấp nhất ${App.gb(Math.min(...d.map(p => +p[1])))}.`, `From ${App.gb(+d[0][1])} to ${App.gb(+last[1])}. Lowest ${App.gb(Math.min(...d.map(p => +p[1])))}.`))}"><path class="lim" d="M0 ${Y(20)}H336"/><path class="cur" d="M${d.map(p => X(p) + ' ' + Y(+p[1])).join('L')}"/><circle cx="336" cy="${Y(+last[1])}" r="3.5"/></svg>
-<p class="ends"><span>${esc(App.date(d[0][0]))}: ${esc(App.gb(+d[0][1]))}</span><span>${t('Vạch vàng: 20 GB', 'Dashed: 20 GB')}</span><span>${esc(App.gb(+last[1]))}</span></p></figure>`;
-}
 /* The health of every disk, in the order of the bays. "Not known" is said, because its light is green as long as nothing bad is reported. */
 const HEALTH = { ok: ['ổn', 'good'], warn: ['nên xem', 'needs a look'], bad: ['sắp hỏng', 'failing'] };
 const drives = s => { const d = Array.isArray(s.drives) ? s.drives : []; return d.length ? `<h3>${t('Sức khoẻ từng ổ', 'Health of each disk')}</h3>` + kv(d.map((x, i) => [esc(t(`Ổ ${i + 1}: `, `Disk ${i + 1}: `) + x.label + (has(x.size_gb) ? ', ' + App.gb(x.size_gb) : '')), HEALTH[x.health] ? t(...HEALTH[x.health]) : t('chưa đo được', 'not known')]), ' dl') : ''; };
@@ -161,11 +156,11 @@ const PART = {
   phone: s => `<p class="dim">${t('Ứng dụng Immich trên điện thoại gửi ảnh mới về máy này.', 'The Immich app on your phone sends new photos to this server.')}</p>${kv([[t('Điện thoại', 'Phones'), T(App.part('phone').fact)], [t('Địa chỉ Immich', 'Immich address'), link('immich') || '']])}<div class="acts"><button type="button" class="btn line" data-a="go:settings">${t('Thêm điện thoại', 'Add a phone')}</button></div>`,
   net: s => `<p class="dim">${t('Tailscale là đường riêng giữa điện thoại và máy. Không mở cổng nào ra Internet.', 'Tailscale is a private connection between your phone and the server. Nothing is open to the internet.')}</p>${kv([[t('Điện thoại', 'Phones'), T(App.part('phone').fact)], [t('Địa chỉ Immich', 'Immich address'), link('immich') || '']])}<div class="acts"><button type="button" class="btn line" data-a="go:settings">${t('Thiết lập truy cập từ xa', 'Remote access settings')}</button></div>`,
   immich: s => { const i = s.immich || {}; return kv([[t('Phiên bản', 'Version'), i.version], [t('Ảnh và video', 'Photos and videos'), has(i.assets) ? n0(i.assets) : ''], [t('Dịch vụ đang chạy', 'Services running'), has(i.running) && has(i.required) ? t(`${i.running} trên ${i.required}`, `${i.running} of ${i.required}`) : ''], S.tech && [t('Cổng', 'Port'), i.port]]) + (link('immich') ? `<div class="acts"><a class="btn" href="${esc(link('immich'))}" target="_blank" rel="noopener noreferrer">${t('Mở Immich', 'Open Immich')}${ic('open', 18)}</a><button type="button" class="btn line" data-a="go:update">${t('Xem bản cập nhật', 'View updates')}</button></div>` : ''); },
-  disk: s => { const m = s.metrics || {}, free = m.disk_free_gb, total = m.disk_total_gb, low = !has(free) ? '' : free < 5 ? 'st-bad' : free < 20 ? 'st-warn' : ''; return `<div class="i-disk ${low}">${scale(has(free) ? free : null, has(total) ? total : 0, has(total) && total > 20 ? `<i class="need" data-x="${pct(20, total)}"></i>` : '')}<p class="ends"><span>${t('Vạch vàng: cần ít nhất 20 GB', 'Amber mark: 20 GB minimum')}</span></p></div>` + diskChart() + kv([[t('Đang dùng', 'Used'), has(free) && has(total) ? App.gb(total - free) : ''], [t('Tổng dung lượng', 'Total size'), has(total) ? App.gb(+total) : '']]) + drives(s); },
+  disk: s => { const m = s.metrics || {}, free = m.disk_free_gb, total = m.disk_total_gb, low = !has(free) ? '' : free < 5 ? 'st-bad' : free < 20 ? 'st-warn' : ''; return `<div class="i-disk ${low}">${scale(has(free) ? free : null, has(total) ? total : 0, has(total) && total > 20 ? `<i class="need" data-x="${pct(20, total)}"></i>` : '')}<p class="ends"><span>${t('Vạch vàng: cần ít nhất 20 GB', 'Amber mark: 20 GB minimum')}</span></p></div>` + App.trend('disk') + kv([[t('Đang dùng', 'Used'), has(free) && has(total) ? App.gb(total - free) : ''], [t('Tổng dung lượng', 'Total size'), has(total) ? App.gb(+total) : '']]) + drives(s); },
   backup: s => { const b = s.backup || {}, m = s.metrics || {}; return kv([[t('Ổ sao lưu', 'Backup disk'), b.disk_label || (b.enabled ? '' : t('chưa chọn', 'not chosen'))], [t('Lần tốt gần nhất', 'Last good backup'), b.last_ok_at ? when(b.last_ok_at) : t('chưa có', 'none yet')], b.enabled && [t('Lần tới', 'Next'), when(b.next_at)], b.enabled && [t('Còn trống', 'Free'), has(m.backup_free_gb) ? App.gb(+m.backup_free_gb) : '']]) + `<div class="acts"><button type="button" class="btn line" data-a="go:backup">${t('Mở trang Sao lưu', 'Go to Backup')}</button></div>`; },
   system: s => { const m = s.metrics || {}, h = s.host || {}, d = has(h.uptime_s) ? Math.floor(h.uptime_s / 86400) : null;
     return `<ul class="gauges">${gauge('i-temp', t('Nhiệt độ', 'Temperature'), has(m.temp_c) ? n0(m.temp_c) : null, '°C', m.temp_c, 100)}${gauge('i-cpu', 'CPU', has(m.cpu_pct) ? n0(m.cpu_pct) : null, '%', m.cpu_pct, 100)}${gauge('i-ram', 'RAM', has(m.ram_used_gb) ? App.num(m.ram_used_gb, 1) + (has(m.ram_total_gb) ? ' / ' + n0(m.ram_total_gb) : '') : null, 'GB', m.ram_used_gb, m.ram_total_gb)}</ul>`
-      + kv([[t('Chạy liên tục', 'Uptime'), d == null ? '' : d ? t(`${d} ngày`, `${d} days`) : t('chưa tới 1 ngày', 'less than a day')], [t('Tên trên mạng', 'Network name'), h.name], [t('Hệ điều hành', 'Operating system'), h.os]]) + shortcuts(); },
+      + App.trend('cpu') + kv([[t('Chạy liên tục', 'Uptime'), d == null ? '' : d ? t(`${d} ngày`, `${d} days`) : t('chưa tới 1 ngày', 'less than a day')], [t('Tên trên mạng', 'Network name'), h.name], [t('Hệ điều hành', 'Operating system'), h.os]]) + shortcuts(); },
 };
 function partPanel(p) {
   const st = Scene.state(p);
@@ -176,21 +171,17 @@ function security() {
   const p = patches(); if (App.busy() || !p.length || App.issues().some(x => x.security)) return '';
   return `<ul class="menu"><li><button type="button" id="sec" class="mrow" data-a="go:update">${ic('shield', 26, 'l-warn')}<span><b>${t('Cài bản vá bảo mật', 'Install the security update')}</b><span>${esc(p.map(u => `${UP[u.id] || u.id} ${u.available}`).join(', '))}</span></span>${ic('right', 20)}</button></li></ul>`;
 }
-/* The list under the controls: every part and every page, one line each. */
-function listing() {
-  const s = S.status || {}, lost = App.unknown() || !S.status, im = s.immich || {}, m = s.metrics || {}, bk = s.backup || {}, h = s.host || {}, q = lost ? t('chưa đo được', 'unknown') : null, up = s => s ? s.charAt(0).toUpperCase() + s.slice(1) : '';
-  const col = p => { const st = lost ? '' : Scene.state(p); return st === 'bad' ? 'st-bad' : st === 'warn' ? 'st-warn' : ''; };
-  const days = has(h.uptime_s) ? Math.floor(h.uptime_s / 86400) : null, net = App.part('net').state, ph = T(App.part('phone').fact);
-  const rows = [
-    ['immich', 'immich', t('Ảnh và video', 'Photos and videos'), q || (Scene.state('immich') === 'bad' ? 'Immich ' + T(App.part('immich').fact) : [has(im.assets) && n0(im.assets), im.version && 'Immich ' + im.version].filter(Boolean).join(', ')), 'part:immich', col('immich')],
-    ['disk', 'disk', t('Ổ đĩa', 'Disks'), q || (has(m.disk_free_gb) ? t(`Còn ${App.gb(+m.disk_free_gb)}`, `${App.gb(+m.disk_free_gb)} free`) + (has(m.disk_total_gb) ? t(` trên ${App.gb(+m.disk_total_gb)}`, ` of ${App.gb(+m.disk_total_gb)}`) : '') : none()), 'part:disk', col('disk')],
-    ['backup', 'backup', t('Sao lưu', 'Backup'), q || (!bk.enabled ? t('Chưa bật', 'Off') : App.issueOfPart('backup') ? T(App.part('backup').fact) : bk.last_ok_at ? t(`Xong lúc ${App.clock(bk.last_ok_at)} ${App.date(bk.last_ok_at)}`, `Done at ${App.clock(bk.last_ok_at)} ${App.date(bk.last_ok_at)}`) : t('Chưa có bản nào', 'None yet')), 'go:backup', col('backup')],
-    ['net', 'net', t('Truy cập từ xa', 'Remote access'), q || (net === 'off' ? t('Chưa bật', 'Off') : 'Tailscale ' + T(App.part('net').fact) + (ph && net === 'ok' ? ', ' + ph.replace(/^(\d+) máy nối$/, '$1 điện thoại').replace(/^(\d+) (linked|connected)$/, (_, n) => n + (n === '1' ? ' phone' : ' phones')) : '')), 'part:net', col('net')],
-    ['system', 'system', t('Máy chủ', 'Server'), q || [has(m.temp_c) && n0(m.temp_c) + ' °C', days != null && t(`chạy ${days} ngày`, `up ${days} days`)].filter(Boolean).join(', '), 'part:system', col('system')],
-    ['settings', 'settings', t('Thiết lập', 'Settings'), t('Thiết bị, mã PIN, ngôn ngữ', 'Devices, PIN, language'), 'go:settings', ''],
-    ['log', 'log', t('Nhật ký', 'Activity'), t('Việc đã làm trên máy', 'What was done on the server'), 'go:log', '']];
-  return `<nav class="menu" aria-label="${t('Các mục', 'Sections')}"><ul>${rows.map(([id, i, name, sub, a, c]) => `<li><button type="button" class="mrow" id="row-${id}" data-a="${a}">${ic(i, 26)}<span><b>${name}</b>${sub ? `<span class="${c}">${esc(up(sub))}</span>` : ''}</span>${ic('right', 20)}</button></li>`).join('')}</ul></nav>`;
-}
+/* The pages, always within reach, and three live values of the machine beside them. */
+const PAGES = [['home', 'gauge', ['Tổng quan', 'Overview']], ['backup', 'backup', ['Sao lưu', 'Backup']], ['update', 'update', ['Cập nhật', 'Updates']], ['log', 'log', ['Nhật ký', 'Activity']], ['settings', 'settings', ['Thiết lập', 'Settings']]];
+App.region('dock', () => {
+  if (!paired() || !S.status || !installed()) return '';
+  const m = App.unknown() ? {} : S.status.metrics || {}, sec = patches().length ? `<u class="mk"></u><span class="sr">, ${t('có bản vá bảo mật', 'security update available')}</span>` : '';
+  const v = (name, x) => x == null ? '' : `<span>${name}<b>${x}</b></span>`;
+  return `<ul>${PAGES.map(([id, i, n]) => `<li><button type="button" class="dk" id="nav-${id}" data-a="nav:${id}" ${S.view === id ? 'aria-current="page"' : ''}>${ic(i, 22)}<span>${t(...n)}</span>${id === 'update' ? sec : ''}</button></li>`).join('')}</ul>
+${S.view === 'home' && !S.sel && !S.open ? '' : `<div class="vit" aria-hidden="true">${v('CPU', has(m.cpu_pct) ? n0(m.cpu_pct) + '%' : null)}${v('RAM', has(m.ram_used_gb) && has(m.ram_total_gb) ? n0(m.ram_used_gb / m.ram_total_gb * 100) + '%' : null)}${v(t('Nhiệt độ', 'Temp'), has(m.temp_c) ? n0(m.temp_c) + ' °C' : null)}</div>`}`;
+});
+/* Pressing the page that is open closes whatever was opened inside it. */
+App.on('nav', v => { if (S.view === v && v === 'home') { S.open = null; App.select(null); } else App.go(v); });
 
 App.view('home', {
   title: () => t('Máy ở nhà', 'Home server'),
@@ -200,13 +191,13 @@ App.view('home', {
     const g = guestView(); if (g) return g.render();
     if (!S.status) return `<section><h2>${S.offline ? t('Chưa kết nối được', 'No connection') : t('Đang đo', 'Checking')}</h2><p class="dim">${S.offline ? t('Kiểm tra máy chủ đang bật và đường kết nối còn mở. Trang tự thử lại.', 'Make sure the server is on and you\'re connected. This page keeps trying.') : t('Mất vài giây.', 'This takes a few seconds.')}</p></section>`;
     /* Work goes on at the server while this page is cut off, so its progress stays on screen. */
-    if (App.unknown() && App.busy() && App.panelIssues) return App.panelIssues() + (App.offlineHTML ? App.offlineHTML() : '') + listing();
+    if (App.unknown() && App.busy() && App.panelIssues) return App.panelIssues() + (App.offlineHTML ? App.offlineHTML() : '') + App.dash();
     const problems = App.issues().filter(i => i.severity !== 'info'), p = PART[S.sel] ? S.sel : null;
-    if (App.unknown() && App.panelOffline) return App.panelOffline() + (p || S.open ? '' : listing());
+    if (App.unknown() && App.panelOffline) return App.panelOffline() + (p || S.open ? '' : App.dash());
     if (App.unknown() && !problems.length) return `<section><h2>${t('Chưa có số đo mới', 'No recent check')}</h2><p class="dim">${t('Immich có thể vẫn chạy bình thường. Trang này chỉ không đo được, nên không kết luận.', 'Immich may be running fine. This page just can\'t tell right now.')}</p></section>${notes()}${shortcuts()}`;
     if (App.issueDetail && App.issueDetail()) return App.issueDetail() + (S.sel === 'disk' ? drives(S.status) : '');
     if (p) return (problems.some(i => i.part === p) ? App.issueRows(problems.filter(i => i.part === p)) : '') + partPanel(p);
-    return (App.panelIssues && (problems.length || S.job) ? App.panelIssues() : '') + security() + notes() + listing();
+    return (App.panelIssues && (problems.length || S.job) ? App.panelIssues() : '') + security() + App.dash() + notes();
   },
   mounted(el) { const g = guestView(); if (g && g.mounted) g.mounted(el); },
 });

@@ -50,6 +50,7 @@ const P = {
   disk: '<rect x="3" y="5" width="18" height="14" rx="2.400"/><path d="M3 14h18M7 16.600h.1M10 16.600h.1"/>',
   backup: '<rect x="6" y="3" width="12" height="18" rx="2.400"/><path d="M9.500 7h5M12 11v6M9.500 14.500 12 17l2.500-2.500"/>',
   system: '<rect x="4" y="4" width="16" height="16" rx="2.400"/><rect x="9" y="9" width="6" height="6" rx="1"/>',
+  gauge: '<path d="M4.500 17a8.500 8.500 0 1 1 15 0M12 13l3.500-4"/>',
   home: '<path d="M4 11l8-7 8 7v8.500a1 1 0 0 1-1 1h-4.500v-6h-5v6H5a1 1 0 0 1-1-1z"/>',
   update: '<path d="M12 19V5M6 11l6-6 6 6"/>', settings: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
   log: '<path d="M5 6h14M5 12h14M5 18h8"/>', right: '<path d="M9 5l7 7-7 7"/>', left: '<path d="M15 5l-7 7 7 7"/>', down: '<path d="M5 9l7 7 7-7"/>',
@@ -159,9 +160,8 @@ App.closeDialog = () => { const d = $('#dlg'); if (d.open) d.close(); };
 App.boot = async () => {
   document.body.insertAdjacentHTML('afterbegin', `
 <a class="sr" href="#page-focus" data-a="skip">${App.t('Tới nội dung', 'Skip to content')}</a><div id="demo"></div>
-<div id="app"><nav id="rail" aria-label="izz-immich"></nav>
-<main id="stage"><div id="head"></div><div id="scene"></div><div id="controls"></div><div id="strip"></div></main>
-<section id="page" tabindex="-1"></section></div>
+<div id="app"><main id="stage"><div id="head"></div><div id="scene"></div><div id="controls"></div></main>
+<section id="page" tabindex="-1"></section><nav id="dock" aria-label="izz-immich"></nav></div>
 <dialog id="dlg" aria-labelledby="dlg-title"></dialog><div id="toast"></div><div id="say" class="sr" role="status" aria-live="polite"></div>`);
   App.on('skip', () => $('#page').focus());
   await App.data.init(); route();

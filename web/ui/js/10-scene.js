@@ -5,26 +5,25 @@
 'use strict';
 const App = window.App, S = App.s, t = App.t;
 
-/* Geometry in percent of the 1800x1012 picture (docs/DESIGN.md).
-   at: where the line of the pill ends. line: its length in px, dn: the pill hangs below the part.
-   box: the part itself, for the camera and for a press on the picture. */
-const W = 1000, H = 562.222;
+/* Geometry in percent of the 1210x832 picture (docs/DESIGN.md; web/ui/img/server.py renders it and prints these numbers).
+   box: the part itself, for the camera and for a press on the picture. tag: where its name appears, in percent too; up: the name stands above that point. */
+const W = 1000, H = 687.603;
 const GEO = {
-  phone:  { at: [11.6, 33.4], box: [5.5, 31, 20, 77] },
-  immich: { at: [46.2, 37], box: [24, 33, 70, 79] },
-  disk:   { at: [33.6, 56], dn: 1, box: [26, 47, 57, 74] },
-  backup: { at: [85.4, 51.8], box: [73, 49, 97, 75] },
+  immich: { box: [24, 18, 95.2, 93], tag: [84, 21], up: 1 },
+  disk:   { box: [26.5, 44, 77, 89], tag: [52, 94] },
+  backup: { box: [35.3, 7.3, 83.2, 43], tag: [46, 6], up: 1 },
+  phone:  { box: [4.5, 34.9, 24.9, 80.8], tag: [14.5, 84] },
 };
 /* These have no object of their own: the picture shows where they are at work. */
 const AT = { phone: 'phone', net: 'phone', immich: 'immich', system: 'immich', disk: 'disk', backup: 'backup' };
 const PILLS = Object.keys(GEO), PARTS = ['phone', 'net', 'immich', 'disk', 'backup', 'system'];
-const HOME = [0, 20, 100, 96], CLOSE = [23.6, 27, 71.4, 82];     // whole scene, the server alone
+const HOME = [2, 2, 98, 98];
 /* The lights, in pixels of the picture: the strip of the server, one light for each bay, the strip and the light of the backup disk. */
 const LAMPS = {
-  nas: '485.8,484.8 1034.3,535.9 1033.7,542.4 485.2,491.4',
-  bay1: '712.1,544.7 718.8,545.1 716.2,589.3 709.5,588.9', bay2: '980.2,570.7 987,571.1 984,618.3 977.2,617.8',
-  bay3: '707.1,630.8 713.8,631.2 711.2,675.4 704.5,675', bay4: '974.3,661.6 981.1,662.1 978.1,708.4 971.3,708',
-  box: '1360.1,593.9 1666.5,623.6 1665.9,629.7 1359.5,600', copy: '1619.4,648.5 1625.6,649.1 1622.1,692.4 1615.9,691.9',
+  nas: '326.7,345.7 919.5,430.7 919.2,439.8 326.9,354.2',
+  bay1: '575.8,430.4 583.5,431.6 583.8,506.0 576.2,504.8', bay2: '884.4,476.6 892.6,477.8 890.4,554.7 882.3,553.4',
+  bay3: '576.4,563.4 583.9,564.7 584.2,637.1 576.8,635.8', bay4: '880.6,613.9 888.7,615.3 886.7,690.1 878.6,688.6',
+  box: '453.6,191.1 816.1,235.2 816.0,242.8 453.8,198.3', copy: '782.7,264.4 790.9,265.4 790.1,312.5 782.0,311.5',
 };
 const NAME = { phone: ['Điện thoại', 'Phone'], net: ['Truy cập từ xa', 'Remote access'], immich: ['Immich', 'Immich'], disk: ['Ổ đĩa', 'Disks'], backup: ['Ổ sao lưu', 'Backup disk'], system: ['Máy chủ', 'Server'] };
 const WORD = { ok: ['đang ổn', 'all good'], warn: ['nên xem', 'needs attention'], bad: ['cần sửa', 'fix now'], off: ['chưa dùng', 'not in use'], unknown: ['không rõ', 'unknown'] };
@@ -103,16 +102,15 @@ const Scene = App.scene = {
 let el = null, cam, bits = {};
 function build(host) {
   el = host;
-  /* A press on the picture is a shortcut for the mouse; the pills and the list carry the names and the keyboard. */
-  el.innerHTML = `<div class="cam" aria-hidden="true"><div class="ly"><div class="im nas"></div><div class="im copy"></div>
-<svg class="lamps" viewBox="0 0 1800 1012"><defs><filter id="glow" x="0" y="0" width="1800" height="1012" filterUnits="userSpaceOnUse"><feGaussianBlur stdDeviation="9"/></filter></defs>${Object.entries(LAMPS).map(([k, p]) => `<g data-lamp="${k}"><polygon class="gl" points="${p}" filter="url(#glow)"/><polygon points="${p}"/></g>`).join('')}</svg></div><div class="halo"></div>
-${PILLS.map(p => `<div class="zone" data-part="${p}" data-a="part:${p}"></div>`).join('')}</div>
-<div class="spots" role="group">${PILLS.map(p => `<button type="button" class="hs ${GEO[p].dn ? 'dn' : ''}" id="hs-${p}" data-part="${p}" data-a="part:${p}"><span><b></b><span></span></span>${App.ic('right', 18)}<i class="run"><u></u></i></button>`).join('')}</div>`;
+  /* Every part of the picture is a button of its own. Its name is hidden while all is well and stays on screen when it needs a look. */
+  el.innerHTML = `<div class="cam" aria-hidden="true"><div class="ly"><div class="im"></div>
+<svg class="lamps" viewBox="0 0 1210 832"><defs><filter id="glow" x="0" y="0" width="1210" height="832" filterUnits="userSpaceOnUse"><feGaussianBlur stdDeviation="8"/></filter></defs>${Object.entries(LAMPS).map(([k, p]) => `<g data-lamp="${k}"><polygon class="gl" points="${p}" filter="url(#glow)"/><polygon points="${p}"/></g>`).join('')}</svg></div><div class="halo"></div></div>
+<div class="spots" role="group">${PILLS.map(p => `<button type="button" class="hs" id="hs-${p}" data-part="${p}" data-a="part:${p}"></button>`).join('')}${PILLS.map(p => `<div class="tag" data-for="${p}" aria-hidden="true"><b></b><span></span><i class="run"><u></u></i></div>`).join('')}</div>`;
   cam = el.querySelector('.cam');
   /* Positions go through the CSSOM, not through style="...": the page may be served with a policy that blocks inline styles. */
   for (const p of PILLS) {
-    const hs = el.querySelector(`.hs[data-part=${p}]`), b = GEO[p].box; place(el.querySelector(`.zone[data-part=${p}]`), b);
-    bits[p] = { hs, name: hs.querySelector('b'), fact: hs.querySelector('span span'), run: hs.querySelector('u') };
+    const tag = el.querySelector(`.tag[data-for=${p}]`);
+    bits[p] = { hs: el.querySelector(`.hs[data-part=${p}]`), tag, name: tag.querySelector('b'), fact: tag.querySelector('span'), run: tag.querySelector('u') };
   }
   new ResizeObserver(() => aim(true)).observe(el);
   /* Pressing beside the machine steps back again. */
@@ -121,35 +119,35 @@ ${PILLS.map(p => `<div class="zone" data-part="${p}" data-a="part:${p}"></div>`)
 const place = (e, b) => { css(e, 'left', b[0] + '%'); css(e, 'top', b[1] + '%'); css(e, 'width', b[2] - b[0] + '%'); css(e, 'height', b[3] - b[1] + '%'); };
 
 /* ---------- camera ---------- */
-const slim = matchMedia('(max-width:699.98px)');
 let was = '';
-/* Fits a box of the picture into the place that the scene has now. On a phone the server fills the width by itself. */
+/* Fits a box of the picture into the place that the scene has now. */
 function aim(resized) {
   if (!el) return;
   const w = el.clientWidth, h = el.clientHeight; if (!w || !h) return;
-  const doing = App.busy() && Scene.tone() !== 'lost' ? AT[Scene.partOf(S.job.job.action)] : null, first = App.issues().find(i => i.severity !== 'info' && AT[i.part]);
-  let part = AT[S.sel] || null;
-  if (!part && slim.matches) { const p = doing || (Scene.tone() === 'on' && first ? AT[first.part] : null); if (p === 'backup' || p === 'phone') part = p; }
-  if (slim.matches && (part === 'immich' || part === 'disk')) part = null;
-  const box = part ? GEO[part].box : !slim.matches ? HOME : CLOSE;
-  const home = Math.min(w * .985 / W, h * .9 / ((HOME[3] - HOME[1]) / 100 * H));
-  const bw = (box[2] - box[0]) / 100 * W, bh = (box[3] - box[1]) / 100 * H;
-  let s = part ? Math.min(w * .72 / bw, h * .78 / bh) : slim.matches ? Math.min(w / bw, h * 1.02 / bh) : home;
-  if (part && !slim.matches) s = Math.min(s, home * 1.7);
-  const cx = (box[0] + box[2]) / 200 * W, cy = (box[1] + box[3]) / 200 * H, x = w / 2 - cx * s, y = h / 2 - cy * s, key = [x, y, s].map(v => v.toFixed(3)).join();
-  attr(el, 'data-near', part ? '1' : '');
-  if (part || slim.matches) { const l = el.querySelector('.ly'), m = part && !['immich', 'disk'].includes(part) ? GEO[part].box : CLOSE; css(l, '--x0', m[0] - .3 + '%'); css(l, '--x1', m[2] - .4 + '%'); }
+  const doing = App.busy() && Scene.tone() !== 'lost' ? AT[Scene.partOf(S.job.job.action)] : null;
+  const part = AT[S.sel] || null, box = part ? GEO[part].box : HOME;
+  const fit = (b, kw, kh) => Math.min(w * kw / ((b[2] - b[0]) / 100 * W), h * kh / ((b[3] - b[1]) / 100 * H)), home = fit(HOME, 1, .86);
+  const s = part ? Math.min(fit(box, .94, .8), home * 1.8) : home;
+  const x = w / 2 - (box[0] + box[2]) / 200 * W * s, y = h / 2 - (box[1] + box[3]) / 200 * H * s, key = [x, y, s, w].map(v => v.toFixed(3)).join();
+  attr(el, 'data-near', part ? '1' : ''); attr(el, 'data-cam', part || '');
   attr(el, 'data-busy', doing ? '1' : ''); if (doing) { const b = GEO[doing].box, mx = (b[2] - b[0]) * .25, my = (b[3] - b[1]) * .25; place(el.querySelector('.halo'), [b[0] - mx, b[1] - my, b[2] + mx, b[3] + my]); }
-  if (key === was) return;
-  was = key;
-  if (resized) { css(cam, 'transition', 'none'); }
-  css(cam, 'transform', `translate(${x.toFixed(2)}px,${y.toFixed(2)}px) scale(${s.toFixed(4)})`);
-  if (resized) { void cam.offsetWidth; css(cam, 'transition', ''); }
-  if (part || slim.matches) return;
+  if (key !== was) {
+    was = key;
+    if (resized) { css(cam, 'transition', 'none'); }
+    css(cam, 'transform', `translate(${x.toFixed(2)}px,${y.toFixed(2)}px) scale(${s.toFixed(4)})`);
+    if (resized) { void cam.offsetWidth; css(cam, 'transition', ''); }
+    const px = (e, k, v) => css(e, k, v.toFixed(1) + 'px');
+    for (const p of PILLS) {
+      const b = GEO[p].box, e = bits[p].hs;
+      px(e, 'left', x + b[0] / 100 * W * s); px(e, 'top', y + b[1] / 100 * H * s); px(e, 'width', (b[2] - b[0]) / 100 * W * s); px(e, 'height', (b[3] - b[1]) / 100 * H * s);
+    }
+  }
+  if (part) return;
+  /* The names keep inside the scene, also when their text changed. */
   for (const p of PILLS) {
-    const g = GEO[p], b = bits[p].hs, at = g.at, l = g.dn ? Math.round(s * H * (.88 - at[1] / 100)) : 26, half = b.offsetWidth / 2 + 8;
-    const px = x + at[0] / 100 * W * s, py = y + at[1] / 100 * H * s + (g.dn ? l : -l);
-    css(b, 'left', Math.max(half, Math.min(w - half, px)).toFixed(1) + 'px'); css(b, 'top', py.toFixed(1) + 'px'); css(b, '--l', l + 'px');
+    const g = GEO[p], e = bits[p].tag, tw = e.offsetWidth, th = e.offsetHeight;
+    css(e, 'left', Math.round(Math.max(6, Math.min(w - tw - 6, x + g.tag[0] / 100 * W * s - tw / 2))) + 'px');
+    css(e, 'top', Math.round(Math.max(4, Math.min(h - th - 4, y + g.tag[1] / 100 * H * s - (g.up ? th : 0)))) + 'px');
   }
 }
 
@@ -172,10 +170,10 @@ function update() {
     if (p === 'phone' && tone === 'on') { const n = Scene.state('net'); if (['bad', 'warn'].includes(n) && rank.indexOf(n) < rank.indexOf(st)) { st = n; fact = 'Tailscale: ' + (Scene.fact('net') || Scene.word(n)); } }
     if (p === 'immich' && st === 'ok' && fact) fact = t('Đang chạy, ', 'Running, ') + fact;
     const now = on === p ? t('Đang làm, ', 'Working, ') + Math.round(done * 100) + '%' : '', show = now || fact || (tone === 'dark' ? '' : Scene.word(st));
-    attr(b.hs, 'data-state', now ? 'ok' : tone === 'dark' ? 'off' : st); b.hs.disabled = tone === 'dark';
+    const mark = now ? 'ok' : tone === 'dark' ? 'off' : st; attr(b.hs, 'data-state', mark); attr(b.tag, 'data-state', mark); b.hs.disabled = tone === 'dark';
     attr(b.hs, 'aria-label', [Scene.name(p), fact, now || Scene.word(tone === 'dark' ? 'off' : st)].filter(Boolean).join(', '));
     text(b.name, Scene.name(p)); text(b.fact, /^v\d/.test(show) ? show : show.charAt(0).toUpperCase() + show.slice(1));
-    if (b.hs.classList.contains('on') !== (on === p)) b.hs.classList.toggle('on', on === p);
+    for (const e of [b.hs, b.tag]) if (e.classList.contains('on') !== (on === p)) e.classList.toggle('on', on === p);
     if (on === p) css(b.run, 'width', Math.max(3, done * 100).toFixed(1) + '%');
   }
   aim(false);
