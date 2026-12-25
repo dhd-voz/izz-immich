@@ -105,7 +105,7 @@ function render(template, rel, preview, folder) {
     site: SITE_URL, repo: REPO_URL, folder,
     robots: preview ? '<meta name="robots" content="noindex">' : '',
     preview: preview ? `<p class="preview">${both({ vi: `Bản xem trước. Phiên bản ${rel.version} chưa được phát hành.`, en: `Preview. Version ${rel.version} has not been released.` })}</p>` : '',
-    whats_new: rel.whats_new.groups.map((g) => `<div class="news"><h3>${both(g.title)}</h3><ul>${g.items.map((i) => `<li>${both(i)}</li>`).join('')}</ul></div>`).join('\n'),
+    news: both(rel.whats_new.text),
   };
   return template.replace(/\{\{(\w+)\}\}/g, (_, key) => {
     if (!Object.hasOwn(values, key)) throw new Error(`index.html: unknown placeholder ${key}`);

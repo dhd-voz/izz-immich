@@ -6,59 +6,9 @@
   "sha256": "ece400ecbc1b9572f7d481fcb9b80e8dc073967f6c3af6bfaf813416d4f26b52",
   "whats_new": {
     "version": "4.0.1",
-    "groups": [
-      {
-        "title": {
-          "vi": "Đèn trên máy",
-          "en": "Lights on the server"
-        },
-        "items": [
-          {
-            "vi": "Xanh lá là ổn hoặc chưa thấy lỗi, vàng là nên xem, đỏ là lỗi, tắt là không có ổ hoặc trang không đo được máy.",
-            "en": "Green is fine or nothing bad reported, amber needs a look, red is broken, dark means no disk or that the page could not check the server."
-          },
-          {
-            "vi": "Mỗi ổ trong máy có một đèn, nhiều nhất bốn. Đèn đổi màu theo sức khoẻ của chính ổ đó, đọc từ SMART mỗi giờ.",
-            "en": "Every disk inside the server has its own light, four at most. It follows the health of that disk, read from SMART once an hour."
-          },
-          {
-            "vi": "Ổ sao lưu có đèn riêng. Có cảnh báo khi một ổ sắp hỏng.",
-            "en": "The backup disk has its own lights. You get a warning when a disk is failing."
-          }
-        ]
-      },
-      {
-        "title": {
-          "vi": "Hình ảnh",
-          "en": "Picture"
-        },
-        "items": [
-          {
-            "vi": "Khay ổ không còn bị kéo ra khi có lỗi, và không còn sợi dây nối ổ sao lưu.",
-            "en": "A bay no longer slides out when something is wrong, and the cable to the backup disk is gone."
-          }
-        ]
-      },
-      {
-        "title": {
-          "vi": "Từ bản 4.0",
-          "en": "From 4.0"
-        },
-        "items": [
-          {
-            "vi": "Trang điều khiển trên trình duyệt: xem tình trạng, bấm nút để sửa lỗi, cập nhật và sao lưu.",
-            "en": "A control panel in the browser: see the status, and fix, update and back up with buttons."
-          },
-          {
-            "vi": "Bot Telegram báo sự cố và trả lời câu hỏi về tình trạng, sao lưu, ổ đĩa. Chỉ xem.",
-            "en": "A Telegram bot that reports problems and answers questions about status, backups and disks. It can only look."
-          },
-          {
-            "vi": "Khối lệnh để kết nối và chép ảnh từ Windows và macOS.",
-            "en": "Ready-made commands to connect and copy photos from Windows and macOS."
-          }
-        ]
-      }
-    ]
+    "text": {
+      "vi": "Mới trong 4.0.1: đèn trên trang báo sức khoẻ từng ổ, và có cảnh báo khi một ổ sắp hỏng.",
+      "en": "New in 4.0.1: the lights show the health of each disk, and you get a warning when one is failing."
+    }
   }
 }

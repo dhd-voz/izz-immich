@@ -39,156 +39,96 @@
 <header class="top wrap">
   <a class="name" href="#dau-trang">izz-immich</a>
   <nav>
-    <a class="wide" href="#cong-dung"><span lang="vi">Công dụng</span><span lang="en">What it does</span></a>
-    <a class="wide" href="#may-can-gi"><span lang="vi">Máy cần gì</span><span lang="en">Requirements</span></a>
-    <a class="mid" href="#cai-dat"><span lang="vi">Cài đặt</span><span lang="en">Install</span></a>
-    <a class="wide" href="#co-gi-moi"><span lang="vi">Có gì mới</span><span lang="en">What's new</span></a>
+    <a href="{{repo}}">GitHub</a>
     <!--vi--><a class="lang" href="/en" lang="en" hreflang="en">English</a><!--en--><a class="lang" href="/vi" lang="vi" hreflang="vi">Tiếng Việt</a><!--/-->
   </nav>
 </header>
 
 <main id="dau-trang">
 <section class="hero">
-  <div class="wrap hero-text">
-    <h1><span lang="vi">Dựng và chăm sóc máy chủ ảnh Immich tại nhà</span><span lang="en">Run your own Immich photo server at home</span></h1>
+  <div class="wrap hero-in">
     <div>
-      <p><span lang="vi">izz-immich là công cụ miễn phí cho Ubuntu, có tiếng Việt và tiếng Anh. Bạn xem và sửa máy chủ trên trình duyệt, hoặc chọn việc trong menu Terminal. Công cụ dành cho người muốn giữ ảnh gia đình trên máy của mình mà không rành Linux.</span><span lang="en">izz-immich is a free tool for Ubuntu, in English and Vietnamese. Check and fix your server from the browser, or use simple menus in the terminal, so you can keep your family photos on your own machine without being a Linux expert.</span></p>
-      <p class="actions">
-        <a class="btn" href="#cai-dat"><span lang="vi">Xem cách cài đặt</span><span lang="en">How to install</span></a>
-        <a class="btn line" href="{{repo}}"><span lang="vi">Mã nguồn trên GitHub</span><span lang="en">View on GitHub</span></a>
-      </p>
+      <h1><span lang="vi">Máy chủ ảnh Immich tại nhà, dễ cài và dễ chăm</span><span lang="en">Your own Immich photo server, easy to set up and look after</span></h1>
+      <p><span lang="vi">Công cụ miễn phí cho Ubuntu 24.04: cài Immich, sao lưu mỗi đêm, báo khi có lỗi và sửa bằng một nút bấm trên trình duyệt.</span><span lang="en">A free tool for Ubuntu 24.04. It installs Immich, backs it up every night, tells you when something breaks and fixes it with one button in your browser.</span></p>
     </div>
-  </div>
-  <div class="scene"><img src="/img/ok.webp" width="1800" height="1012" alt="" fetchpriority="high"></div>
-  <dl class="strip wrap">
-    <div><dt><span lang="vi">Phiên bản</span><span lang="en">Version</span></dt><dd>{{version}} <span lang="vi">(thử nghiệm)</span><span lang="en">(experimental)</span></dd></div>
-    <div><dt><span lang="vi">Ngày phát hành</span><span lang="en">Released</span></dt><dd><time datetime="{{date}}"><span lang="vi">{{date_vi}}</span><span lang="en">{{date_en}}</span></time></dd></div>
-    <div><dt><span lang="vi">Chạy trên</span><span lang="en">Runs on</span></dt><dd>Ubuntu 24.04 LTS</dd></div>
-    <div><dt><span lang="vi">Cách dùng</span><span lang="en">Interface</span></dt><dd><span lang="vi">Trình duyệt và menu Terminal</span><span lang="en">Browser and terminal menus</span></dd></div>
-    <div><dt><span lang="vi">Quản lý</span><span lang="en">Manages</span></dt><dd>Immich v3</dd></div>
-  </dl>
-</section>
-
-<section class="wrap" id="cong-dung">
-  <div class="head">
-    <h2><span lang="vi">Công cụ làm được gì</span><span lang="en">What the tool does</span></h2>
-    <p><span lang="vi">Bạn chọn việc trên trang hoặc trong menu. Công cụ kiểm tra trước, làm, rồi đo lại kết quả thật.</span><span lang="en">Pick a task on the page or in the menu. The tool checks your system first, does the work, then confirms that it actually worked.</span></p>
-  </div>
-  <dl class="jobs">
-    <div><dt><span lang="vi">Trang điều khiển</span><span lang="en">Control panel</span></dt><dd><span lang="vi">Thấy ngay máy đang ổn hay hỏng ở đâu, bấm một nút để sửa. Trang chỉ mở qua SSH hoặc Tailscale, không mở ra Internet.</span><span lang="en">See at a glance what is healthy or broken, and fix it with one button. The page is reached over SSH or Tailscale, never from the open internet.</span></dd></div>
-    <div><dt><span lang="vi">Báo qua Telegram</span><span lang="en">Telegram alerts</span></dt><dd><span lang="vi">Bot của riêng bạn nhắn khi có sự cố và trả lời khi bạn hỏi tình trạng. Bot chỉ xem, không điều khiển máy.</span><span lang="en">Your own bot messages you when something breaks and answers when you ask for the status. It can only look, never change anything.</span></dd></div>
-    <div><dt><span lang="vi">Cài đặt lần đầu</span><span lang="en">First-time setup</span></dt><dd><span lang="vi">Cài Docker và Immich, tạo mật khẩu database, rồi kiểm tra Immich có trả lời hay không.</span><span lang="en">Installs Docker and Immich, generates a database password, then checks that Immich responds.</span></dd></div>
-    <div><dt><span lang="vi">Đưa ảnh và video vào Immich</span><span lang="en">Import photos and videos</span></dt><dd><span lang="vi">Đọc ổ cứng ngoài của Mac, Windows và ổ tháo từ NAS Synology. Ổ nguồn chỉ được đọc, không bị ghi.</span><span lang="en">Reads external drives from Mac or Windows, and drives pulled from a Synology NAS. The source drive is mounted read-only.</span></dd></div>
-    <div><dt><span lang="vi">Sao lưu</span><span lang="en">Backups</span></dt><dd><span lang="vi">Mỗi đêm lúc 03:17, chép database, ảnh và cấu hình sang một ổ riêng. Xoá ảnh trên Immich không xoá ảnh ở ổ đó.</span><span lang="en">Every night at 03:17, copies the database, photos and settings to a separate drive. Deleting a photo in Immich does not delete it from the backup.</span></dd></div>
-    <div><dt><span lang="vi">Khôi phục</span><span lang="en">Restore</span></dt><dd><span lang="vi">Đưa dữ liệu về từ bản sao lưu. Database đang có được giữ lại để quay về nếu khôi phục hỏng.</span><span lang="en">Brings your data back from a backup. The current database is kept, so you can go back to it if the restore fails.</span></dd></div>
-    <div><dt><span lang="vi">Cập nhật Immich</span><span lang="en">Update Immich</span></dt><dd><span lang="vi">Luôn tạo bản sao lưu đầy đủ trước khi nâng cấp. Sao lưu không đạt thì không nâng cấp.</span><span lang="en">Always takes a full backup before upgrading. If the backup is incomplete, the upgrade does not start.</span></dd></div>
-    <div><dt><span lang="vi">Sửa lỗi</span><span lang="en">Repair</span></dt><dd><span lang="vi">Kiểm tra Docker, các container và cấu hình, giữ nguyên phiên bản Immich đang dùng.</span><span lang="en">Checks Docker, the containers and the configuration, and stays on the Immich version you already run.</span></dd></div>
-    <div><dt><span lang="vi">Truy cập từ xa</span><span lang="en">Remote access</span></dt><dd><span lang="vi">Xem ảnh khi ra khỏi nhà qua mạng riêng Tailscale, không cần mở cổng ra Internet.</span><span lang="en">Reach your photos away from home over a private Tailscale network, without opening a port to the internet.</span></dd></div>
-    <div><dt><span lang="vi">Chuyển sang máy khác</span><span lang="en">Move to another machine</span></dt><dd><span lang="vi">Ghi lại cấu hình máy cũ, rồi kiểm tra từng phần trên máy mới.</span><span lang="en">Records how the old machine is set up, then checks each part on the new one.</span></dd></div>
-  </dl>
-</section>
-
-<section class="wrap split" id="may-can-gi">
-  <div class="head">
-    <h2><span lang="vi">Máy cần có gì</span><span lang="en">What you need</span></h2>
-    <h3><span lang="vi">Chưa phù hợp nếu</span><span lang="en">Not for you yet if</span></h3>
-    <ul class="not">
-      <li><span lang="vi">Bạn đang dùng Immich v4. Phần hỗ trợ v4 còn thử nghiệm và mặc định tắt.</span><span lang="en">You run Immich v4. Support for it is a trial and is off by default.</span></li>
-      <li><span lang="vi">Máy chạy Windows, macOS hoặc hệ điều hành riêng của NAS.</span><span lang="en">Your server runs Windows, macOS or a NAS vendor's own system.</span></li>
-      <li><span lang="vi">Bạn cần bản đã dùng lâu trên nhiều máy. Bản {{version}} còn thử nghiệm; hãy dùng <a href="https://github.com/dhd-voz/izz-immich/tree/404fd3f575fcba7daf89e8e6de704c76e433f3f9">v3.4.1</a>, chỉ có menu trong Terminal.</span><span lang="en">You need something proven on many machines. {{version}} is experimental; use <a href="https://github.com/dhd-voz/izz-immich/tree/404fd3f575fcba7daf89e8e6de704c76e433f3f9">v3.4.1</a> instead, which has terminal menus only.</span></li>
-    </ul>
-  </div>
-  <dl class="needs">
-    <div><dt><span lang="vi">Hệ điều hành</span><span lang="en">Operating system</span></dt><dd><span lang="vi">Ubuntu 24.04 LTS. Hệ khác có apt chỉ chạy ở chế độ an toàn, không cài được gói hệ thống.</span><span lang="en">Ubuntu 24.04 LTS. Other apt-based systems run in a safe mode that cannot install system packages.</span></dd></div>
-    <div><dt><span lang="vi">Bộ nhớ và CPU</span><span lang="en">Memory and CPU</span></dt><dd><span lang="vi">Ít nhất 6 GB RAM và 2 nhân, nên có 8 GB và 4 nhân, theo <a href="https://docs.immich.app/install/requirements/">yêu cầu của Immich</a>.</span><span lang="en">At least 6 GB of RAM and 2 cores; 8 GB and 4 cores recommended, per the <a href="https://docs.immich.app/install/requirements/">Immich requirements</a>.</span></dd></div>
-    <div><dt><span lang="vi">Chỗ trống</span><span lang="en">Free space</span></dt><dd><span lang="vi">Đủ cho toàn bộ ảnh, cộng thêm 10 đến 20% cho ảnh thu nhỏ và video chuyển đổi.</span><span lang="en">Enough for your whole library, plus 10 to 20% for thumbnails and converted video.</span></dd></div>
-    <div><dt><span lang="vi">Ổ sao lưu</span><span lang="en">Backup drive</span></dt><dd><span lang="vi">Một ổ riêng, khác ổ đang chứa ảnh.</span><span lang="en">A separate drive, not the one that holds your photos.</span></dd></div>
-    <div><dt><span lang="vi">Quyền và mạng</span><span lang="en">Access and network</span></dt><dd><span lang="vi">Tài khoản dùng được sudo, có Internet để tải Docker và Immich.</span><span lang="en">An account with sudo, and an internet connection to download Docker and Immich.</span></dd></div>
-    <div><dt><span lang="vi">Card đồ hoạ</span><span lang="en">Graphics card</span></dt><dd><span lang="vi">Không bắt buộc. Có NVIDIA, Intel hoặc AMD thì công cụ cấu hình để xử lý nhanh hơn.</span><span lang="en">Optional. If you have an NVIDIA, Intel or AMD GPU, the tool sets up hardware acceleration.</span></dd></div>
-  </dl>
-</section>
-
-<section class="wrap split install" id="cai-dat">
-  <div class="head">
-    <h2><span lang="vi">Cài đặt trong năm bước</span><span lang="en">Install in five steps</span></h2>
-    <p><span lang="vi">Làm đúng thứ tự. Bước 1 là bước duy nhất không ai làm thay bạn được.</span><span lang="en">Follow the steps in order. Step 1 is the one nobody else can do for you.</span></p>
-    <div class="crop"><img src="/img/backup.webp" width="1800" height="1012" alt=""></div>
-  </div>
-  <ol class="steps">
-    <li id="sao-luu" class="first">
-      <h3><span lang="vi">Sao lưu ảnh trước</span><span lang="en">Back up your photos first</span></h3>
-      <p><span lang="vi">Chép ảnh quan trọng sang một ổ khác, mở thử vài tấm, rồi rút ổ đó ra. Công cụ chạy với quyền root, chọn nhầm có thể mất dữ liệu.</span><span lang="en">Copy your important photos to another drive, open a few to make sure they work, then unplug it. The tool runs as root, and a wrong choice can cost you data.</span></p>
-      <p><span lang="vi">Đã có Immich thì sao lưu cả database, không chỉ thư mục ảnh.</span><span lang="en">Already running Immich? Back up its database too, not just the photo folder.</span></p>
-    </li>
-    <li id="tmux">
-      <h3><span lang="vi">Làm qua SSH thì mở tmux</span><span lang="en">Connecting over SSH? Use tmux</span></h3>
-      <p><span lang="vi">Ngồi ngay tại máy thì bỏ qua bước này. tmux giữ công cụ chạy tiếp khi rớt mạng. Mục Khôi phục từ chối chạy trong phiên SSH thường.</span><span lang="en">Skip this if you are sitting at the machine. tmux keeps the tool running if your connection drops. Restore won't run in a plain SSH session.</span></p>
-      <div class="cmd"><pre><code id="cmd-tmux">sudo apt install -y tmux &amp;&amp; tmux new -s izz</code></pre><button type="button" class="copy" data-copy="cmd-tmux" hidden><span lang="vi">Chép</span><span lang="en">Copy</span></button></div>
-      <p><span lang="vi">Rớt mạng thì SSH lại và gõ</span><span lang="en">If you get disconnected, log back in and run</span> <code>tmux attach -t izz</code></p>
-    </li>
-    <li id="tai-ve">
-      <h3><span lang="vi">Tải công cụ về</span><span lang="en">Download the tool</span></h3>
-      <p><span lang="vi">Mở Terminal bằng Ctrl + Alt + T, dán lệnh bằng Ctrl + Shift + V, rồi nhấn Enter.</span><span lang="en">Open the terminal with Ctrl + Alt + T, paste the command with Ctrl + Shift + V, then press Enter.</span></p>
-      <div class="cmd"><pre><code id="cmd-get">curl -fsSLo izz-immich.sh {{site}}/izz-immich.sh</code></pre><button type="button" class="copy" data-copy="cmd-get" hidden><span lang="vi">Chép</span><span lang="en">Copy</span></button></div>
-      <p><span lang="vi">Máy báo chưa có curl thì gõ</span><span lang="en">If curl is not installed, run</span> <code>sudo apt install curl</code> <span lang="vi">rồi làm lại. Muốn đọc mã trước, mở <a href="/izz-immich.sh">izz-immich.sh</a>.</span><span lang="en">and try again. Want to read the code first? Open <a href="/izz-immich.sh">izz-immich.sh</a>.</span></p>
-    </li>
-    <li id="doi-chieu">
-      <h3><span lang="vi">Đối chiếu mã băm, khớp mới chạy</span><span lang="en">Verify the file, then run it</span></h3>
-      <div class="cmd"><pre><code id="cmd-run">echo &quot;{{sha256}}  izz-immich.sh&quot; | sha256sum -c - &amp;&amp; sudo bash izz-immich.sh</code></pre><button type="button" class="copy" data-copy="cmd-run" hidden><span lang="vi">Chép</span><span lang="en">Copy</span></button></div>
-      <p><span lang="vi">Phải thấy</span><span lang="en">You should see</span> <code>izz-immich.sh: OK</code><span lang="vi">, sau đó máy hỏi mật khẩu. Mật khẩu không hiện khi gõ, cứ gõ rồi nhấn Enter. Không khớp thì công cụ không chạy: hãy tải lại ở bước 3.</span><span lang="en">, then a prompt for your password. Nothing shows while you type it; just type and press Enter. If the checksum does not match, the tool will not run: go back to step 3 and download it again.</span></p>
-      <p><span lang="vi">Công cụ hiện lời miễn trừ và chờ bạn gõ <code>dongy</code>. Trước đó chưa có gói nào được cài, mạng và dữ liệu Immich chưa bị đổi.</span><span lang="en">Choose your language, read the disclaimer, then type <code>accept</code> to continue. Until you do, no packages are installed and your network and Immich data stay untouched.</span></p>
-    </li>
-    <li id="bat-trang">
-      <h3><span lang="vi">Bật trang điều khiển</span><span lang="en">Turn on the control panel</span></h3>
-      <div class="cmd"><pre><code id="cmd-web">sudo bash izz-immich.sh web install</code></pre><button type="button" class="copy" data-copy="cmd-web" hidden><span lang="vi">Chép</span><span lang="en">Copy</span></button></div>
-      <p><span lang="vi">Bạn đặt mã PIN 6 số, rồi nhận mã ghép thiết bị và dòng lệnh để mở trang từ máy khác. Từ đây gõ <code>sudo izz-immich</code> để mở menu.</span><span lang="en">You set a 6-digit PIN, then get a pairing code and the command that opens the page from another computer. From now on, <code>sudo izz-immich</code> opens the menu.</span></p>
-    </li>
-  </ol>
-  <div class="hash">
-    <h3><span lang="vi">Mã băm SHA-256 của bản {{version}}</span><span lang="en">SHA-256 checksum for {{version}}</span></h3>
-    <p class="mono">{{sha256}}</p>
-    <p><span lang="vi">So với nguồn thứ hai: <a href="{{repo}}/blob/{{commit}}/{{folder}}SHA256SUMS">SHA256SUMS trên GitHub</a>, <a href="{{repo}}/commit/{{commit}}">commit {{commit_short}}</a>. Mã băm phát hiện tệp hỏng hoặc bị đổi trên đường tải. Bản này chưa có chữ ký số.</span><span lang="en">Compare it with a second source: <a href="{{repo}}/blob/{{commit}}/{{folder}}SHA256SUMS">SHA256SUMS on GitHub</a> at <a href="{{repo}}/commit/{{commit}}">commit {{commit_short}}</a>. A checksum catches a file that was corrupted or altered in transit. This release is not signed yet.</span></p>
+    <img src="/img/ok.webp" width="1800" height="1012" alt="" fetchpriority="high">
   </div>
 </section>
 
-<section class="wrap" id="co-gi-moi">
-  <div class="head">
-    <h2><span lang="vi">Có gì mới trong {{version}}</span><span lang="en">What's new in {{version}}</span></h2>
-    <p><span lang="vi">Đang dùng bản cũ? Làm lại bước 3 và bước 4, rồi mở công cụ một lần để tác vụ sao lưu mới có hiệu lực. Đã cài trang điều khiển thì chạy thêm <code>sudo bash izz-immich.sh web install</code> để trang được cập nhật. Thiết lập cũ được giữ. <a href="{{repo}}/blob/{{commit}}/CHANGELOG.md">Xem mọi thay đổi</a></span><span lang="en">Upgrading? Repeat steps 3 and 4, and open the tool once so the fixed backup job takes effect. If you use the control panel, also run <code>sudo bash izz-immich.sh web install</code> to update it. Your settings are kept. <a href="{{repo}}/blob/{{commit}}/CHANGELOG.md">See the full changelog</a></span></p>
-  </div>
-  <div class="news-grid">
-{{whats_new}}
-  </div>
-</section>
+<div class="wrap">
+  <h2 id="viec" class="sr"><span lang="vi">Bạn cần làm gì?</span><span lang="en">What do you need?</span></h2>
+  <nav class="tabs" aria-labelledby="viec">
+    <a id="chon-cai-moi" href="#cai-moi" class="on"><b><span lang="vi">Cài mới</span><span lang="en">Install</span></b><span><span lang="vi">Máy chưa có izz-immich</span><span lang="en">First time on this server</span></span></a>
+    <a id="chon-mo-trang" href="#mo-trang"><b><span lang="vi">Mở trang điều khiển</span><span lang="en">Open the control panel</span></b><span><span lang="vi">Đã cài, muốn xem máy</span><span lang="en">Already installed</span></span></a>
+    <a id="chon-cap-nhat" href="#cap-nhat"><b><span lang="vi">Cập nhật</span><span lang="en">Update</span></b><span><span lang="vi">Đang dùng bản cũ</span><span lang="en">You have an older version</span></span></a>
+    <a id="chon-truc-trac" href="#truc-trac"><b><span lang="vi">Gặp trục trặc</span><span lang="en">Fix a problem</span></b><span><span lang="vi">Không mở được, quên PIN</span><span lang="en">Won't open, forgot the PIN</span></span></a>
+  </nav>
 
-<section class="wrap split next" id="trang-dieu-khien">
-  <div class="head">
-    <h2><span lang="vi">Trang điều khiển trên trình duyệt</span><span lang="en">The control panel in your browser</span></h2>
-    <p><span lang="vi">Mở trình duyệt và thấy ngay máy đang ổn hay hỏng ở đâu. Bấm vào chỗ hỏng để xem lý do, rồi bấm một nút để sửa.</span><span lang="en">Open your browser and see at a glance whether everything is healthy or what is broken. Click the problem to see why, then fix it with one button.</span></p>
-    <p><span lang="vi">Hình dùng số liệu mẫu. Trang này còn mới: đã qua các bài thử tự động với Immich thật, nhưng chưa thử khởi động lại máy tại nhà, Telegram thật, Tailscale và điện thoại thật.</span><span lang="en">The pictures show sample data. The page is new: it passed automated tests with a real Immich server, but has not yet been tried with a reboot of a home server, a real Telegram bot, Tailscale or real phones.</span></p>
-    <p class="actions"><a class="btn line" href="{{repo}}/issues"><span lang="vi">Báo lỗi trên GitHub</span><span lang="en">Report a problem on GitHub</span></a></p>
-  </div>
-  <div class="shots">
-    <!--vi--><img src="/img/ui-desk-vi.webp" width="1800" height="1075" loading="lazy" alt="Trang điều khiển trên máy tính, với số liệu mẫu"><img class="phone" src="/img/ui-phone-vi.webp" width="585" height="1200" loading="lazy" alt="Trang điều khiển trên điện thoại"><!--en--><img src="/img/ui-desk-en.webp" width="1800" height="1075" loading="lazy" alt="The control panel on a computer, with sample data"><img class="phone" src="/img/ui-phone-en.webp" width="585" height="1200" loading="lazy" alt="The control panel on a phone"><!--/-->
-  </div>
-</section>
+  <section class="task on" id="cai-moi" aria-labelledby="chon-cai-moi">
+    <p class="warn" id="sao-luu"><b><span lang="vi">Trước tiên, chép ảnh quan trọng sang một ổ khác rồi rút ổ đó ra.</span><span lang="en">First, copy your important photos to another drive and unplug it.</span></b> <span lang="vi">Công cụ chạy với quyền root. Đã có Immich thì sao lưu cả database.</span><span lang="en">The tool runs as root. Already running Immich? Back up its database too.</span></p>
+    <ol class="steps">
+      <li><h3><span lang="vi">Mở Terminal trên máy Ubuntu, dán dòng này</span><span lang="en">Open a terminal on the Ubuntu machine and paste this line</span></h3>
+        <div class="cmd"><pre><code id="cmd-install">wget -nv -O izz-immich.sh {{site}}/izz-immich.sh &amp;&amp; echo &quot;{{sha256}}  izz-immich.sh&quot; | sha256sum -c - &amp;&amp; sudo bash izz-immich.sh web install</code></pre><button type="button" class="copy" data-copy="cmd-install" hidden><span lang="vi">Chép</span><span lang="en">Copy</span></button></div>
+        <p><span lang="vi">Dòng này tải công cụ, kiểm tệp, rồi mới chạy. Dán bằng Ctrl + Shift + V. Mật khẩu không hiện khi gõ.</span><span lang="en">It downloads the tool, checks the file, and only then runs it. Paste with Ctrl + Shift + V. Your password stays hidden as you type.</span></p></li>
+      <li><h3><span lang="vi">Làm theo màn hình</span><span lang="en">Follow the screen</span></h3>
+        <p><span lang="vi">Gõ <code>dongy</code> để đồng ý điều khoản, gõ <code>cai</code> nếu được hỏi, rồi đặt mã PIN 6 số.</span><span lang="en">Type <code>accept</code> to agree to the terms, type <code>install</code> if asked, then choose a 6-digit PIN.</span></p></li>
+      <li><h3><span lang="vi">Mở trang và bấm cài Immich</span><span lang="en">Open the page and install Immich there</span></h3>
+        <p><span lang="vi">Cuối cùng máy in ra địa chỉ trang và mã ghép. Dùng máy khác để mở thì xem <a href="#mo-trang">Mở trang điều khiển</a>.</span><span lang="en">At the end it prints the address of the page and a pairing code. On another computer? See <a href="#mo-trang">Open the control panel</a>.</span></p></li>
+    </ol>
+    <p class="fit"><span lang="vi"><b>Cần có:</b> Ubuntu 24.04, từ 6 GB RAM, 2 nhân CPU, một ổ riêng để sao lưu. Dùng cho Immich v3, chưa dùng cho v4.</span><span lang="en"><b>You need:</b> Ubuntu 24.04, 6 GB of RAM or more, 2 CPU cores, a separate drive for backups. For Immich v3, not v4 yet.</span></p>
+    <p class="fit"><span lang="vi">Bản {{version}} còn <b>thử nghiệm</b>. Cần bản dùng lâu hơn, chỉ có menu Terminal: <a href="https://github.com/dhd-voz/izz-immich/tree/404fd3f575fcba7daf89e8e6de704c76e433f3f9">v3.4.1</a>.</span><span lang="en">Version {{version}} is still <b>experimental</b>. For an older, more settled one with terminal menus only: <a href="https://github.com/dhd-voz/izz-immich/tree/404fd3f575fcba7daf89e8e6de704c76e433f3f9">v3.4.1</a>.</span></p>
+  </section>
+
+  <section class="task two" id="mo-trang" aria-labelledby="chon-mo-trang">
+    <div>
+      <h3><span lang="vi">Ngồi ngay tại máy chủ</span><span lang="en">At the server itself</span></h3>
+      <p><span lang="vi">Mở <a href="http://127.0.0.1:8686">http://127.0.0.1:8686</a>.</span><span lang="en">Open <a href="http://127.0.0.1:8686">http://127.0.0.1:8686</a>.</span></p>
+      <h3><span lang="vi">Từ máy tính khác trong nhà</span><span lang="en">From another computer at home</span></h3>
+      <p><span lang="vi">Mở PowerShell (Windows) hoặc Terminal (macOS), thay tên và IP của bạn, rồi để yên cửa sổ đó:</span><span lang="en">Open PowerShell (Windows) or Terminal (macOS), put in your own name and IP, and leave that window open:</span></p>
+      <div class="cmd"><pre><code id="cmd-ssh">ssh -N -L 127.0.0.1:8686:127.0.0.1:8686 <span lang="vi">ten-dang-nhap@IP-may-chu</span><span lang="en">username@server-ip</span></code></pre><button type="button" class="copy" data-copy="cmd-ssh" hidden><span lang="vi">Chép</span><span lang="en">Copy</span></button></div>
+      <p><span lang="vi">Sau đó mở <a href="http://127.0.0.1:8686">http://127.0.0.1:8686</a>. Muốn khỏi gõ IP mỗi lần, dùng khối lệnh có sẵn cho <a href="{{repo}}/blob/{{commit}}/{{folder}}client/connect.ps1">Windows</a> hoặc <a href="{{repo}}/blob/{{commit}}/{{folder}}client/connect.sh">macOS</a>.</span><span lang="en">Then open <a href="http://127.0.0.1:8686">http://127.0.0.1:8686</a>. To skip typing the IP each time, use the ready-made script for <a href="{{repo}}/blob/{{commit}}/{{folder}}client/connect.ps1">Windows</a> or <a href="{{repo}}/blob/{{commit}}/{{folder}}client/connect.sh">macOS</a>.</span></p>
+      <h3><span lang="vi">Từ điện thoại, hoặc khi ra ngoài</span><span lang="en">From a phone, or away from home</span></h3>
+      <p><span lang="vi">Cần có Tailscale. Chạy một lần trên máy chủ, rồi mở địa chỉ mà máy in ra:</span><span lang="en">This uses Tailscale. Run it once on the server, then open the address it prints:</span></p>
+      <div class="cmd"><pre><code id="cmd-ts">sudo izz-immich web tailscale</code></pre><button type="button" class="copy" data-copy="cmd-ts" hidden><span lang="vi">Chép</span><span lang="en">Copy</span></button></div>
+      <h3><span lang="vi">Trang hỏi mã ghép thiết bị</span><span lang="en">The page asks for a pairing code</span></h3>
+      <p><span lang="vi">Mỗi thiết bị nhập mã một lần. Lấy mã trên máy chủ:</span><span lang="en">Each device needs a code once. Get one on the server:</span></p>
+      <div class="cmd"><pre><code id="cmd-pair">sudo izz-immich web pair</code></pre><button type="button" class="copy" data-copy="cmd-pair" hidden><span lang="vi">Chép</span><span lang="en">Copy</span></button></div>
+    </div>
+    <figure>
+      <!--vi--><img src="/img/ui-desk-vi.webp" width="1800" height="1075" loading="lazy" alt="Trang điều khiển trên máy tính, với số liệu mẫu"><img class="phone" src="/img/ui-phone-vi.webp" width="585" height="1200" loading="lazy" alt="Trang điều khiển trên điện thoại"><!--en--><img src="/img/ui-desk-en.webp" width="1800" height="1075" loading="lazy" alt="The control panel on a computer, with sample data"><img class="phone" src="/img/ui-phone-en.webp" width="585" height="1200" loading="lazy" alt="The control panel on a phone"><!--/-->
+      <figcaption><span lang="vi">Chỗ nào hỏng thì đèn chỗ đó đổi màu. Số liệu mẫu.</span><span lang="en">The light changes colour where something is wrong. Sample data.</span></figcaption>
+    </figure>
+  </section>
+
+  <section class="task" id="cap-nhat" aria-labelledby="chon-cap-nhat">
+    <h3><span lang="vi">Dán dòng này trên máy chủ</span><span lang="en">Paste this line on the server</span></h3>
+    <div class="cmd"><pre><code id="cmd-update">wget -nv -O izz-immich.sh {{site}}/izz-immich.sh &amp;&amp; echo &quot;{{sha256}}  izz-immich.sh&quot; | sha256sum -c - &amp;&amp; sudo bash izz-immich.sh web install</code></pre><button type="button" class="copy" data-copy="cmd-update" hidden><span lang="vi">Chép</span><span lang="en">Copy</span></button></div>
+    <p><span lang="vi">Ảnh, mã PIN và thiết lập được giữ nguyên. Thiết bị đã ghép không phải ghép lại; mã ghép in ra cuối cùng có thể bỏ qua.</span><span lang="en">Your photos, PIN and settings stay as they are. Paired devices stay paired, so you can ignore the code it prints at the end.</span></p>
+    <p><span lang="vi"><b>Từ bản 3.x:</b> cập nhật xong, gõ <code>sudo izz-immich</code> một lần để lịch sao lưu mới có hiệu lực.</span><span lang="en"><b>From 3.x:</b> afterwards, run <code>sudo izz-immich</code> once so that the new backup job takes over.</span></p>
+    <p><span lang="vi"><b>Cập nhật Immich</b> là việc khác: mở trang điều khiển, chọn Cập nhật.</span><span lang="en"><b>Updating Immich itself</b> is separate: open the control panel and choose Updates.</span></p>
+    <p class="fit">{{news}} <a href="{{repo}}/blob/{{commit}}/CHANGELOG.md"><span lang="vi">Xem mọi thay đổi</span><span lang="en">See all changes</span></a></p>
+  </section>
+
+  <section class="task" id="truc-trac" aria-labelledby="chon-truc-trac">
+    <p><span lang="vi">Gõ các lệnh này trên máy chủ.</span><span lang="en">Run these on the server.</span></p>
+    <dl class="help">
+      <div><dt><span lang="vi">Trang không mở được</span><span lang="en">The page won't open</span></dt><dd><code>sudo izz-immich web status</code> <span lang="vi">cho biết phần nào hỏng và cách sửa.</span><span lang="en">shows what is wrong and how to fix it.</span></dd></div>
+      <div><dt><span lang="vi">Trang hỏi mã ghép</span><span lang="en">It asks for a pairing code</span></dt><dd><code>sudo izz-immich web pair</code></dd></div>
+      <div><dt><span lang="vi">Quên mã PIN</span><span lang="en">Forgot the PIN</span></dt><dd><code>sudo izz-immich web pin-reset</code></dd></div>
+      <div><dt><span lang="vi">Immich không chạy</span><span lang="en">Immich is down</span></dt><dd><span lang="vi">Bấm nút sửa trên trang, hoặc</span><span lang="en">Use the fix button on the page, or run</span> <code>sudo izz-immich</code> <span lang="vi">rồi chọn Sửa lỗi.</span><span lang="en">and choose Repair.</span></dd></div>
+      <div><dt><span lang="vi">Mất ảnh, hỏng ổ, đổi máy</span><span lang="en">Lost photos, dead disk, new machine</span></dt><dd><span lang="vi">Đừng cài lại vội. Đọc <a href="{{repo}}/blob/{{commit}}/README.vi.md#khôi-phục">cách khôi phục</a> trước.</span><span lang="en">Do not reinstall yet. Read <a href="{{repo}}/blob/{{commit}}/README.md#restore">how to restore</a> first.</span></dd></div>
+      <div><dt><span lang="vi">Gỡ trang điều khiển</span><span lang="en">Remove the control panel</span></dt><dd><code>sudo izz-immich web remove</code> <span lang="vi">giữ nguyên ảnh và bản sao lưu.</span><span lang="en">keeps your photos and backups.</span></dd></div>
+      <div><dt><span lang="vi">Việc khác</span><span lang="en">Something else</span></dt><dd><a href="{{repo}}/issues"><span lang="vi">Báo lỗi trên GitHub</span><span lang="en">Report it on GitHub</span></a></dd></div>
+    </dl>
+  </section>
+</div>
 </main>
 
 <footer>
   <div class="wrap foot">
-    <div class="terms">
-      <h2><span lang="vi">Miễn trừ trách nhiệm</span><span lang="en">Disclaimer</span></h2>
-      <p><span lang="vi">izz-immich miễn phí và không có bảo hành, theo giấy phép MIT. Công cụ chạy với quyền root và có thể đổi tường lửa, gỡ gói, nâng cấp hoặc khôi phục database. Hãy tự sao lưu dữ liệu quan trọng. Tác giả không chịu trách nhiệm về mất dữ liệu hay hỏng hệ thống.</span><span lang="en">izz-immich is free software under the MIT license and comes with no warranty. It runs as root and can change firewall rules, remove packages, and upgrade or restore your database. Back up anything important yourself. The author is not liable for data loss or system damage.</span></p>
-      <p><span lang="vi">Dự án cộng đồng độc lập, không phải sản phẩm của nhóm phát triển Immich.</span><span lang="en">This is an independent community project and is not affiliated with the Immich team.</span></p>
-    </div>
-    <ul class="links">
-      <li><a href="{{repo}}"><span lang="vi">Mã nguồn trên GitHub</span><span lang="en">View on GitHub</span></a></li>
-      <li><span lang="vi"><a href="{{repo}}/blob/{{commit}}/README.vi.md">Hướng dẫn sử dụng</a></span><span lang="en"><a href="{{repo}}/blob/{{commit}}/README.md">User guide</a></span></li>
-      <li><span lang="vi"><a href="{{repo}}/blob/{{commit}}/TECHNICAL-SPECIFICATION.vi.md">Đặc tả kỹ thuật</a></span><span lang="en"><a href="{{repo}}/blob/{{commit}}/TECHNICAL-SPECIFICATION.md">Technical specification</a></span></li>
-      <li><a href="{{repo}}/issues"><span lang="vi">Báo lỗi</span><span lang="en">Report a bug</span></a></li>
-      <li><a href="/SHA256SUMS"><span lang="vi">Mã băm mọi tệp</span><span lang="en">Checksums</span></a></li>
-    </ul>
-    <p class="small"><span lang="vi">Tác giả: DHD@VOZ. Trang này không đặt cookie và không có mã theo dõi. Phông chữ Be Vietnam Pro, <a href="/fonts/LICENSE.txt">giấy phép OFL</a>.</span><span lang="en">By DHD@VOZ. This site sets no cookies and has no tracking. Typeface: Be Vietnam Pro, <a href="/fonts/LICENSE.txt">OFL</a>.</span></p>
+    <p><span lang="vi">Phiên bản {{version}}, {{date_vi}}. Miễn phí, giấy phép MIT, không bảo hành. Tác giả không chịu trách nhiệm nếu mất dữ liệu. Không phải sản phẩm của nhóm Immich.</span><span lang="en">Version {{version}}, {{date_en}}. Free, MIT license, no warranty. The author is not liable for data loss. Not affiliated with the Immich team.</span></p>
+    <p><span lang="vi"><a href="{{repo}}/blob/{{commit}}/README.vi.md">Hướng dẫn đầy đủ</a></span><span lang="en"><a href="{{repo}}/blob/{{commit}}/README.md">Full guide</a></span> <a href="/izz-immich.sh"><span lang="vi">Đọc mã công cụ</span><span lang="en">Read the script</span></a> <a href="{{repo}}/blob/{{commit}}/{{folder}}SHA256SUMS"><span lang="vi">Mã băm trên GitHub</span><span lang="en">Checksums on GitHub</span></a> <a href="/fonts/LICENSE.txt"><span lang="vi">Giấy phép phông chữ</span><span lang="en">Font license</span></a></p>
+    <p><span lang="vi">DHD@VOZ. Trang này không đặt cookie, không theo dõi.</span><span lang="en">By DHD@VOZ. No cookies, no tracking.</span></p>
   </div>
 </footer>
 <p id="said" class="sr" role="status"></p>

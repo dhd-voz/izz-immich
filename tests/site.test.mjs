@@ -254,9 +254,7 @@ test('version, date, hash and commit on the page come from release.json', () => 
 
 test('the backup advice comes before the first command', () => {
   assert.ok(page.indexOf('id="sao-luu"') > 0);
-  assert.ok(page.indexOf('id="sao-luu"') < page.indexOf('id="cmd-get"'));
-  assert.ok(page.indexOf('id="cmd-get"') < page.indexOf('id="cmd-run"'));
-  assert.ok(page.indexOf('tmux') < page.indexOf('id="cmd-get"'));
+  assert.ok(page.indexOf('id="sao-luu"') < page.indexOf('id="cmd-install"'));
 });
 
 test('the page is self-contained and fits the policy', () => {
@@ -283,6 +281,17 @@ test('every text exists in both languages, and each page holds only its own', ()
   assert.doesNotMatch(text, /[à-ỹđ]/i);
   for (const h of [page, en]) assert.doesNotMatch(h, /<!--|<span lang/);
   assert.match(page, /href="\/en"/); assert.match(en, /href="\/vi"/);
+});
+
+test('one card for each task, and without scripts nothing is hidden', () => {
+  for (const h of [page, en]) {
+    const cards = [...h.matchAll(/<a id="chon-([^"]+)" href="#([^"]+)"/g)].map((m) => { assert.equal(m[1], m[2]); return m[2]; });
+    assert.deepEqual(cards, ['cai-moi', 'mo-trang', 'cap-nhat', 'truc-trac']);
+    assert.deepEqual([...h.matchAll(/<section class="task[^"]*" id="([^"]+)"/g)].map((m) => m[1]), cards);
+    assert.equal(h.match(/class="task[^"]* on"/g).length, 1);
+  }
+  const css = readFileSync(join(SITE, 'public/style.css'), 'utf8');
+  assert.match(css, /@media \(scripting:enabled\)\{\.task:not\(\.on\)\{display:none\}\}/);
 });
 
 test('/ follows the language of the browser', async () => {
@@ -333,12 +342,13 @@ test('the commands on the page work, and a changed file is not run', async () =>
     p.on('close', (code) => done({ code, out }));
   });
   try {
-    assert.ok(cmd('cmd-get').includes(`${ORIGIN}/izz-immich.sh`));
-    assert.equal((await run(cmd('cmd-get'))).code, 0);
-    const ok = await run(cmd('cmd-run'));
-    assert.equal(ok.code, 0); assert.match(ok.out, /izz-immich\.sh: OK\nran 9\.8\.7/);
-    writeFileSync(join(home, 'izz-immich.sh'), good.script + 'echo evil\n');
-    const bad = await run(cmd('cmd-run'));
-    assert.notEqual(bad.code, 0); assert.match(bad.out, /FAILED/); assert.doesNotMatch(bad.out, /ran|evil/);
+    // The same line installs and updates.
+    assert.equal(cmd('cmd-install'), cmd('cmd-update')); assert.ok(cmd('cmd-install').includes(`${ORIGIN}/izz-immich.sh`));
+    const ok = await run(cmd('cmd-install'));
+    assert.equal(ok.code, 0, ok.out); assert.match(ok.out, /izz-immich\.sh: OK\nran 9\.8\.7/);
+    const bad = await run(cmd('cmd-install').replace(' && echo', ' && echo "echo evil" >> izz-immich.sh && echo'));
+    assert.notEqual(bad.code, 0); assert.match(bad.out, /FAILED/); assert.doesNotMatch(bad.out, /ran |^evil/m);
+    const gone = await run(cmd('cmd-install').replace('/izz-immich.sh &&', '/nope.sh &&'));
+    assert.notEqual(gone.code, 0); assert.match(gone.out, /404/); assert.doesNotMatch(gone.out, /ran /);
   } finally { server.close(); }
 });
