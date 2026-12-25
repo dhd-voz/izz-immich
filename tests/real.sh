@@ -86,10 +86,9 @@ is_num "photos on the backup disk" "$(find /mnt/immich-backup/library/upload /mn
 shows "old version raises the security warning" "THIẾU bản vá"
 gate "backup"; end
 
-sec "typed v4 is refused"
-V4=$(q 'immich_latest_in_major 4'); echo "newest v4: $V4"
-drive "" "0|2\n0|${V4:-v4.0.0}\n" 'module_update; echo RC=$?'; grep -q RC=1 "$W/out" && said "Chưa hỗ trợ lên" && ok "v4 refused for being v4" || bad "v4 not refused"; is_ver "still on" "$(ver)" "$OLD"
-gate "v4 refusal"; end
+sec "a typed major that was never tested is refused"
+drive "" "0|2\n0|v5.0.0\n" 'module_update; echo RC=$?'; grep -q RC=1 "$W/out" && said "Chưa hỗ trợ lên" && ok "v5 refused for being v5" || bad "v5 not refused"; is_ver "still on" "$(ver)" "$OLD"
+gate "refusal of v5"; end
 sec "update $OLD -> $NEW"
 drive "$NEW\n" '0|1\n0|\n0|\n' 'module_update; echo RC=$?'; grep -q RC=0 "$W/out" && said "CẬP NHẬT IMMICH THÀNH CÔNG" && ok "update verified" || bad "update"
 is_ver "running version" "$(ver)" "$NEW"; is_num "photos after the update" "$(count)" 12
