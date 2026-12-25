@@ -1,10 +1,10 @@
 # Design: the machine is the interface
 
-**Idea.** A car app shows the car, and everything is done on the car. Here the rendered home server stands in that place: phone (left), server with four bays (middle), backup disk (right). What is wrong shows on the part itself: the bay slides out, a light turns orange. Press a part or a line of the list: the camera moves in and the column shows the detail.
+**Idea.** A car app shows the car, and everything is done on the car. Here the rendered home server stands in that place: phone (left), server with four bays (middle), backup disk (right). What is wrong shows on the part itself: the light of that disk or of the server turns amber or red; the bays never move. Press a part or a line of the list: the camera moves in and the column shows the detail.
 
-**Mood.** Studio at night: neutral dark grey, brushed metal, white light. Quiet, precise, nothing decorative. Take the attitude of a car app, never the logos, names, icons or layouts of a maker. The number of bays is an illustration; no disk count is written on the picture.
+**Mood.** Studio at night: neutral dark grey, brushed metal, white light. Quiet, precise, nothing decorative. Take the attitude of a car app, never the logos, names, icons or layouts of a maker. The server always has four bays; the number of lit bays is the number of disks in it (at most four are shown).
 
-**Colour has one meaning.** Ember `--ember #FF5A1F` (text: `--ember-soft #FF8A5C`) = "this needs your hand": critical problems and the one button that fixes them. `--amber #F2B24A` = warning. `--ok #3FCF7F` = the battery, good nights and a tick after something was verified. Everything else is white at three strengths. Buttons that are not a critical fix are white or grey. Colour never stands alone: always with a word.
+**Colour has one meaning.** Ember `--ember #FF5A1F` (text: `--ember-soft #FF8A5C`) = "this needs your hand": critical problems and the one button that fixes them. `--amber #F2B24A` = warning. `--ok #3FCF7F` = the battery, good nights and a tick after something was verified. Everything else is white at three strengths. The lights on the machine follow the usual code of a NAS: green `#46EB78` works, amber `#FFC83C` needs a look, red `#FF323E` is broken, dark = no disk. Buttons that are not a critical fix are white or grey. Colour never stands alone: always with a word.
 
 | Token | Value |
 |---|---|
@@ -25,4 +25,4 @@
 
 **States every view must have:** normal, loading, empty, measurement old or connection lost ("Không rõ tình trạng", grey scene, time of the last measurement), job running, job failed, not paired, not installed.
 
-**Scene pictures** (one 1800x1012 frame, in percent): pills phone 11.6/33.4, Immich 46.2/37, disk 33.6/56 (28.2/57 while the bay is out), backup 85.4/51.8. The frame is cut into two halves that fade into each other between 70% and 71.5%: `nas-{ok,disk,bar,off}.webp` (left) and `copy-{ok,warn,off}.webp` (right), drawn with `mix-blend-mode:plus-lighter` so that their sum is exact. disk: a bay is out; bar: only the light strip is orange (Immich stopped); off: no light (unknown, not installed). Together under 600 KB.
+**Scene pictures** (one 1800x1012 frame, in percent): pills phone 11.6/33.4, Immich 46.2/37, disk 33.6/56, backup 85.4/51.8. The frame is cut into two halves that fade into each other between 70% and 71.5%: `nas.webp` (left) and `copy.webp` (right), both without any light, drawn with `mix-blend-mode:plus-lighter` so that their sum is exact. No cable joins them. The lights are drawn on top as an SVG (`LAMPS` in `10-scene.js`): the strip of the server shows the worst state of disk, Immich and system; the first bay is the main disk; the backup disk has its own strip and light, and its problems never colour the server. Backup off: both dark. Backup disk not found: strip amber, light dark. Nothing known: all dark.

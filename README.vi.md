@@ -1,6 +1,6 @@
 ﻿# izz-immich
 
-**Công cụ quản lý máy chủ ảnh Immich tại nhà, v4.0.0**
+**Công cụ quản lý máy chủ ảnh Immich tại nhà, v4.0.1**
 
 [English](README.md) | [Tiếng Việt](README.vi.md)  
 [Lịch sử thay đổi](CHANGELOG.md) | [Technical Specification](TECHNICAL-SPECIFICATION.md) | [Đặc tả kỹ thuật](TECHNICAL-SPECIFICATION.vi.md)
@@ -12,7 +12,7 @@
 
 Công cụ chạy bằng quyền root và có thể làm mất dữ liệu nếu dùng sai. Hãy có bản sao lưu trước khi làm việc lớn.
 
-> **v4.0.0 là bản thử nghiệm.** Đã qua các bài thử tự động, gồm cả Immich thật trên máy của GitHub. Chưa thử: khởi động lại cả máy chủ tại nhà, bot Telegram thật, mở trang qua Tailscale, điện thoại thật. Nên thử trên máy phụ trước, hoặc dùng [v3.4.1](https://github.com/dhd-voz/izz-immich/tree/404fd3f575fcba7daf89e8e6de704c76e433f3f9) chỉ có menu trong terminal.
+> **v4.0.1 là bản thử nghiệm.** Đã qua các bài thử tự động, gồm cả Immich thật trên máy của GitHub. Chưa thử: khởi động lại cả máy chủ tại nhà, bot Telegram thật, mở trang qua Tailscale, điện thoại thật. Nên thử trên máy phụ trước, hoặc dùng [v3.4.1](https://github.com/dhd-voz/izz-immich/tree/404fd3f575fcba7daf89e8e6de704c76e433f3f9) chỉ có menu trong terminal.
 
 ## Cần có
 
@@ -28,8 +28,8 @@ Trên hệ khác vẫn dùng `apt`, công cụ chạy ở chế độ an toàn: 
 Tải bản phát hành, kiểm tệp, rồi cài trang điều khiển:
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/dhd-voz/izz-immich/main/release/v4.0.0/izz-immich.sh
-curl -fsSLO https://raw.githubusercontent.com/dhd-voz/izz-immich/main/release/v4.0.0/SHA256SUMS
+curl -fsSLO https://raw.githubusercontent.com/dhd-voz/izz-immich/main/release/v4.0.1/izz-immich.sh
+curl -fsSLO https://raw.githubusercontent.com/dhd-voz/izz-immich/main/release/v4.0.1/SHA256SUMS
 sha256sum --ignore-missing -c SHA256SUMS
 sudo bash izz-immich.sh web install
 ```

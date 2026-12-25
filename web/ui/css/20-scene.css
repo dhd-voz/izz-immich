@@ -1,13 +1,15 @@
-/* Scene: the picture in two halves (server, backup disk), one image per state, and the pills that name the parts.
-   The halves fade into each other over the same strip; "plus-lighter" makes their sum exact, also while two states cross. */
+/* Scene: the picture in two halves (server, backup disk), the lights drawn on top of it, and the pills that name the parts.
+   The halves fade into each other over the same strip; "plus-lighter" makes their sum exact. */
 #scene{position:relative;z-index:0;overflow:hidden;min-width:0}
 .cam{position:absolute;left:0;top:0;width:1000px;height:562.222px;transform-origin:0 0;transition:transform .65s var(--ease)}
 .ly{position:absolute;inset:0;isolation:isolate;transition:filter .3s,opacity .3s}
-.im{position:absolute;top:0;height:100%;background-size:100% 100%;background-repeat:no-repeat;opacity:0;mix-blend-mode:plus-lighter;transition:opacity .3s linear}
+.im{position:absolute;top:0;height:100%;background-size:100% 100%;background-repeat:no-repeat;mix-blend-mode:plus-lighter}
 .im.nas{left:0;width:71.5%}.im.copy{left:70%;width:30%}
-.nas[data-k=ok]{background-image:url("@@img/nas-ok.webp@@")}.nas[data-k=disk]{background-image:url("@@img/nas-disk.webp@@")}.nas[data-k=bar]{background-image:url("@@img/nas-bar.webp@@")}.nas[data-k=off]{background-image:url("@@img/nas-off.webp@@")}
-.copy[data-k=ok]{background-image:url("@@img/copy-ok.webp@@")}.copy[data-k=warn]{background-image:url("@@img/copy-warn.webp@@")}.copy[data-k=off]{background-image:url("@@img/copy-off.webp@@")}
-.im[data-on="1"]{opacity:1}
+.nas{background-image:url("@@img/nas.webp@@")}.copy{background-image:url("@@img/copy.webp@@")}
+/* Lights: green works, amber needs a look, red is broken, dark means that there is no disk (or nothing is known). */
+.lamps{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+[data-lamp]{fill:#fff0;transition:fill .3s}[data-lamp][data-on=ok]{fill:var(--lamp-ok)}[data-lamp][data-on=warn]{fill:var(--lamp-warn)}[data-lamp][data-on=bad]{fill:var(--lamp-bad)}
+.gl{opacity:.9}
 #scene[data-tone=lost] .ly{opacity:.55;filter:grayscale(1)}
 
 /* Close up, everything but the chosen part fades out, so no neighbour is cut off at the border of the scene. */

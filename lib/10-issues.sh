@@ -886,6 +886,16 @@ def walk(dev, tops, model, usb):
 for row in disk_rows:
     walk(row, None, "", False)
 
+
+def holds(dev, uuid):
+    return dev.get("uuid") == uuid or any(holds(c, uuid) for c in dev.get("children") or [])
+
+
+# Disks inside the server, for the lights of the bays. The backup disk has its own light. A USB disk counts only when the server runs from it.
+drives = [r for r in disk_rows if r.get("type") == "disk" and int(r.get("size") or 0) > 0 and not str(r.get("name")).startswith(("zram", "nbd"))
+          and not (bk_uuid and holds(r, bk_uuid)) and (r.get("tran") != "usb" or r.get("name") in sysd or r.get("name") in datad)]
+drives = len(drives) if disk_rows else None
+
 if installed and enabled == "no" and bk_uuid == "":
     spare = [d for d in disks if d["use"] == "free" and "backup" in d["ok_for"]]
     issue("BACKUP_OFF", "warning", "backup", T("Chưa bật sao lưu", "Backup is off"), T("Hỏng ổ chính là mất ảnh.", "If the main disk fails, the photos are gone."),
@@ -1269,7 +1279,7 @@ out = {
                "disk_label": next((d["label"] for d in disks if d["uuid"] == bk_uuid), None),
                "sets": [{"id": s["id"], "at": set_time(s), "version": s.get("immich_version") if s.get("immich_version") != "unknown" else None, "assets": num(s.get("assets")),
                          "state": "ok" if s in good else "partial" if s.get("db") == "ok" else "failed"} for s in sets if not (busy and s is sets[0] and "db" not in s)]},
-    "updates": updates, "issues": issues, "links": links, "disks": disks, "telegram": telegram,
+    "updates": updates, "issues": issues, "links": links, "disks": disks, "drives": drives, "telegram": telegram,
     "pending": {"workflow": wf, "needs_reboot": stage == "reboot" or (fact("gpu_type") == "NVIDIA" and fact("gpu_ready") != "true"),
                 **{k: fact("s_" + k) or None for k in ("SETUP_DISK", "SETUP_BACKUP", "SETUP_REMOTE")}} if wf else None,
 }

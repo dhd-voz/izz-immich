@@ -12,13 +12,20 @@ const W = 1000, H = 562.222;
 const GEO = {
   phone:  { at: [11.6, 33.4], box: [5.5, 31, 20, 77] },
   immich: { at: [46.2, 37], box: [24, 33, 70, 79] },
-  disk:   { at: [33.6, 56], out: [28.2, 57], dn: 1, box: [26, 47, 57, 74] },
+  disk:   { at: [33.6, 56], dn: 1, box: [26, 47, 57, 74] },
   backup: { at: [85.4, 51.8], box: [73, 49, 97, 75] },
 };
 /* These have no object of their own: the picture shows where they are at work. */
 const AT = { phone: 'phone', net: 'phone', immich: 'immich', system: 'immich', disk: 'disk', backup: 'backup' };
 const PILLS = Object.keys(GEO), PARTS = ['phone', 'net', 'immich', 'disk', 'backup', 'system'];
-const HOME = [0, 20, 100, 96], CLOSE = [23.6, 27, 71.4, 82], TRAY = [19.6, 27, 71.4, 82];     // whole scene, the server alone, the server with a tray out
+const HOME = [0, 20, 100, 96], CLOSE = [23.6, 27, 71.4, 82];     // whole scene, the server alone
+/* The lights, in pixels of the picture: the strip of the server, one light for each bay, the strip and the light of the backup disk. */
+const LAMPS = {
+  nas: '485.8,484.8 1034.3,535.9 1033.7,542.4 485.2,491.4',
+  bay1: '712.1,544.7 718.8,545.1 716.2,589.3 709.5,588.9', bay2: '980.2,570.7 987,571.1 984,618.3 977.2,617.8',
+  bay3: '707.1,630.8 713.8,631.2 711.2,675.4 704.5,675', bay4: '974.3,661.6 981.1,662.1 978.1,708.4 971.3,708',
+  box: '1360.1,593.9 1666.5,623.6 1665.9,629.7 1359.5,600', copy: '1619.4,648.5 1625.6,649.1 1622.1,692.4 1615.9,691.9',
+};
 const NAME = { phone: ['Điện thoại', 'Phone'], net: ['Truy cập từ xa', 'Remote access'], immich: ['Immich', 'Immich'], disk: ['Ổ chính', 'Main disk'], backup: ['Ổ sao lưu', 'Backup disk'], system: ['Máy chủ', 'Server'] };
 const WORD = { ok: ['đang ổn', 'all good'], warn: ['nên xem', 'needs attention'], bad: ['cần sửa', 'fix now'], off: ['chưa dùng', 'not in use'], unknown: ['không rõ', 'unknown'] };
 
@@ -65,12 +72,26 @@ const Scene = App.scene = {
     const p = S.job && S.job.job.action === 'immich.setup' ? Scene.progress() : null;
     return p == null ? [] : ['immich', 'disk', 'net', 'backup', 'phone'].slice(0, Math.floor(p * 5));
   },
-  /* Which picture of each half tells the present state. */
+  /* Disks inside the server, without the backup disk. The picture has four bays; an older tool does not count them. */
+  drives() { const n = S.status.drives; return Math.max(1, Math.min(4, Number.isInteger(n) ? n : 1)); },
+  /* The colour of every light: ok green, warn amber, bad red, off. A bay without a disk stays dark.
+     The first bay is the main disk. The strip tells the worst of the server itself; the backup disk speaks for itself. */
   look() {
-    const tone = Scene.tone(), lit = Scene.litParts();
-    if (tone !== 'on') return { nas: tone === 'dark' && lit.includes('immich') ? 'ok' : 'off', copy: tone === 'dark' && lit.includes('backup') ? 'ok' : 'off' };
-    const b = Scene.state('backup');
-    return { nas: Scene.state('disk') === 'bad' ? 'disk' : Scene.state('immich') === 'bad' ? 'bar' : 'ok', copy: b === 'bad' || b === 'warn' ? 'warn' : b === 'off' ? 'off' : 'ok' };
+    const tone = Scene.tone(), lit = Scene.litParts(), o = Object.fromEntries(Object.keys(LAMPS).map(k => [k, 'off'])), bays = Array.from({ length: Scene.drives() }, (_, i) => 'bay' + (i + 1));
+    if (tone === 'lost') return o;
+    if (tone === 'dark') {
+      if (lit.includes('immich')) o.nas = 'ok';
+      if (lit.includes('disk')) for (const k of bays) o[k] = 'ok';
+      if (lit.includes('backup')) o.box = o.copy = 'ok';
+      return o;
+    }
+    const lamp = st => ['ok', 'warn', 'bad'].includes(st) ? st : 'off', own = ['disk', 'immich', 'system'].map(Scene.state);
+    for (const k of bays) o[k] = 'ok';
+    o.bay1 = lamp(Scene.state('disk'));
+    o.nas = lamp(['bad', 'warn', 'unknown', 'off'].find(x => own.includes(x)) || 'ok');
+    o.box = lamp(Scene.state('backup'));
+    o.copy = App.issues().some(i => i.code === 'BACKUP_DISK_OFFLINE') ? 'off' : o.box;     // the disk is not there: its strip warns, its own light is dark
+    return o;
   },
 };
 
@@ -78,9 +99,9 @@ const Scene = App.scene = {
 let el = null, cam, bits = {};
 function build(host) {
   el = host;
-  const ims = (half, l) => l.map(k => `<div class="im ${half}" data-k="${k}"></div>`).join('');
   /* A press on the picture is a shortcut for the mouse; the pills and the list carry the names and the keyboard. */
-  el.innerHTML = `<div class="cam" aria-hidden="true"><div class="ly">${ims('nas', ['ok', 'disk', 'bar', 'off'])}${ims('copy', ['ok', 'warn', 'off'])}</div><div class="halo"></div>
+  el.innerHTML = `<div class="cam" aria-hidden="true"><div class="ly"><div class="im nas"></div><div class="im copy"></div>
+<svg class="lamps" viewBox="0 0 1800 1012"><defs><filter id="glow" x="0" y="0" width="1800" height="1012" filterUnits="userSpaceOnUse"><feGaussianBlur stdDeviation="9"/></filter></defs>${Object.entries(LAMPS).map(([k, p]) => `<g data-lamp="${k}"><polygon class="gl" points="${p}" filter="url(#glow)"/><polygon points="${p}"/></g>`).join('')}</svg></div><div class="halo"></div>
 ${PILLS.map(p => `<div class="zone" data-part="${p}" data-a="part:${p}"></div>`).join('')}</div>
 <div class="spots" role="group">${PILLS.map(p => `<button type="button" class="hs ${GEO[p].dn ? 'dn' : ''}" id="hs-${p}" data-part="${p}" data-a="part:${p}"><span><b></b><span></span></span>${App.ic('right', 18)}<i class="run"><u></u></i></button>`).join('')}</div>`;
   cam = el.querySelector('.cam');
@@ -106,14 +127,14 @@ function aim(resized) {
   let part = AT[S.sel] || null;
   if (!part && slim.matches) { const p = doing || (Scene.tone() === 'on' && first ? AT[first.part] : null); if (p === 'backup' || p === 'phone') part = p; }
   if (slim.matches && (part === 'immich' || part === 'disk')) part = null;
-  const box = part ? GEO[part].box : !slim.matches ? HOME : Scene.look().nas === 'disk' ? TRAY : CLOSE;
+  const box = part ? GEO[part].box : !slim.matches ? HOME : CLOSE;
   const home = Math.min(w * .985 / W, h * .9 / ((HOME[3] - HOME[1]) / 100 * H));
   const bw = (box[2] - box[0]) / 100 * W, bh = (box[3] - box[1]) / 100 * H;
   let s = part ? Math.min(w * .72 / bw, h * .78 / bh) : slim.matches ? Math.min(w / bw, h * 1.02 / bh) : home;
   if (part && !slim.matches) s = Math.min(s, home * 1.7);
-  const cx = (box[0] + box[2]) / 200 * W, cy = (box[1] + box[3]) / 200 * H, x = w / 2 - cx * s, y = h / 2 - cy * s, key = [x, y, s, Scene.look().nas === 'disk' ? 1 : 0].map(v => v.toFixed(3)).join();
+  const cx = (box[0] + box[2]) / 200 * W, cy = (box[1] + box[3]) / 200 * H, x = w / 2 - cx * s, y = h / 2 - cy * s, key = [x, y, s].map(v => v.toFixed(3)).join();
   attr(el, 'data-near', part ? '1' : '');
-  if (part || slim.matches) { const l = el.querySelector('.ly'), m = part && !['immich', 'disk'].includes(part) ? GEO[part].box : Scene.look().nas === 'disk' ? TRAY : CLOSE; css(l, '--x0', m[0] + (m === TRAY ? .4 : -.3) + '%'); css(l, '--x1', m[2] - .4 + '%'); }
+  if (part || slim.matches) { const l = el.querySelector('.ly'), m = part && !['immich', 'disk'].includes(part) ? GEO[part].box : CLOSE; css(l, '--x0', m[0] - .3 + '%'); css(l, '--x1', m[2] - .4 + '%'); }
   attr(el, 'data-busy', doing ? '1' : ''); if (doing) { const b = GEO[doing].box, mx = (b[2] - b[0]) * .25, my = (b[3] - b[1]) * .25; place(el.querySelector('.halo'), [b[0] - mx, b[1] - my, b[2] + mx, b[3] + my]); }
   if (key === was) return;
   was = key;
@@ -122,7 +143,7 @@ function aim(resized) {
   if (resized) { void cam.offsetWidth; css(cam, 'transition', ''); }
   if (part || slim.matches) return;
   for (const p of PILLS) {
-    const g = GEO[p], b = bits[p].hs, at = g.out && Scene.look().nas === 'disk' ? g.out : g.at, l = g.dn ? Math.round(s * H * (.88 - at[1] / 100)) : 26, half = b.offsetWidth / 2 + 8;
+    const g = GEO[p], b = bits[p].hs, at = g.at, l = g.dn ? Math.round(s * H * (.88 - at[1] / 100)) : 26, half = b.offsetWidth / 2 + 8;
     const px = x + at[0] / 100 * W * s, py = y + at[1] / 100 * H * s + (g.dn ? l : -l);
     css(b, 'left', Math.max(half, Math.min(w - half, px)).toFixed(1) + 'px'); css(b, 'top', py.toFixed(1) + 'px'); css(b, '--l', l + 'px');
   }
@@ -139,7 +160,7 @@ function update() {
   const tone = Scene.tone(), look = Scene.look();
   attr(el, 'data-tone', tone); attr(el, 'data-sel', PARTS.includes(S.sel) ? S.sel : '');
   attr(el.querySelector('.spots'), 'aria-label', t('Các bộ phận của máy', 'Parts of the server'));
-  for (const half of ['nas', 'copy']) for (const e of el.querySelectorAll('.im.' + half)) attr(e, 'data-on', e.dataset.k === look[half] ? '1' : '0');
+  for (const e of el.querySelectorAll('[data-lamp]')) attr(e, 'data-on', look[e.dataset.lamp]);
   const on = App.busy() && tone !== 'lost' ? AT[Scene.partOf(S.job.job.action)] : null, done = Scene.progress(), rank = ['bad', 'warn', 'unknown', 'off', 'ok'];
   for (const p of PILLS) {
     const b = bits[p]; let st = Scene.state(p), fact = tone === 'dark' ? '' : Scene.fact(p);

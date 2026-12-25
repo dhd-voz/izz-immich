@@ -71,7 +71,7 @@ function measure() {
     if (W.ver === 'v3.3.5' && W.immich) iss.push(ISS.UPDATE_SECURITY());
   }
   const st = (state, vi, en) => ({ state, fact: t2(vi, en) }), up = App.busy() && S.job.job.action === 'immich.update';
-  S.status = { schema: 1, measured_at: n, tool_version: '4.0.0', ...(sc === 'ok' ? { telegram: { enabled: true, state: 'ok', recipients: 2, last_sent_at: at(1, 7, 0) } } : {}), installed: W.installed, overall: iss.some(i => i.severity === 'critical') ? 'bad' : iss.length ? 'warn' : 'ok',
+  S.status = { schema: 1, measured_at: n, tool_version: '4.0.1', ...(sc === 'ok' ? { telegram: { enabled: true, state: 'ok', recipients: 2, last_sent_at: at(1, 7, 0) } } : {}), installed: W.installed, overall: iss.some(i => i.severity === 'critical') ? 'bad' : iss.length ? 'warn' : 'ok',
     host: { name: 'photos', os: 'Ubuntu 24.04', cpus: 8, ram_gb: 32, uptime_s: 23 * D },
     parts: { phone: !W.installed || !W.admin ? st('off', 'chưa nối', 'not connected') : st('ok', '2 máy nối', '2 connected'), net: W.remote ? st('ok', 'đã nối', 'connected') : st('off', 'chưa bật', 'off'),
       immich: !W.installed ? st('off', 'chưa cài', 'not installed') : up ? st('ok', 'đang cập nhật', 'updating') : W.immich ? st(W.ver === 'v3.3.5' ? 'warn' : 'ok', W.ver, W.ver) : st('bad', 'đã dừng', 'stopped'),
@@ -79,9 +79,9 @@ function measure() {
     metrics: { cpu_pct: App.busy() ? 46 : 7, ram_used_gb: 5.1, ram_total_gb: 32, temp_c: 48, disk_free_gb: W.free, disk_total_gb: 480, backup_free_gb: W.backup ? 2900 : null },
     immich: { version: W.installed ? W.ver : null, assets: W.immich && W.installed ? (W.admin ? 48212 : 0) : null, running: W.immich ? 4 : 2, required: 4, port: 2283 },
     backup: { enabled: W.backupOn, last_ok_at: sets()[0] ? sets()[0].at : null, next_at: W.backupOn ? at(-1, 3, 17) : null, disk_label: 'Elements 4 TB', sets: sets() },
-    updates: [{ id: 'immich', current: W.ver, available: W.ver === 'v3.3.5' ? 'v3.4.3' : null, security: true, action: 'immich.update' }, { id: 'ubuntu', current: '24.04', available: sc === 'patch' ? App.t('4 bản vá', '4 patches') : null, security: true, action: null }, { id: 'docker', current: '29.10.2', available: null, security: false, action: null }, { id: 'tailscale', current: '1.104.4', available: null, security: false, action: null }, { id: 'tool', current: '4.0.0', available: null, security: false, action: 'tool.update' }],
+    updates: [{ id: 'immich', current: W.ver, available: W.ver === 'v3.3.5' ? 'v3.4.3' : null, security: true, action: 'immich.update' }, { id: 'ubuntu', current: '24.04', available: sc === 'patch' ? App.t('4 bản vá', '4 patches') : null, security: true, action: null }, { id: 'docker', current: '29.10.2', available: null, security: false, action: null }, { id: 'tailscale', current: '1.104.4', available: null, security: false, action: null }, { id: 'tool', current: '4.0.1', available: null, security: false, action: 'tool.update' }],
     issues: iss, links: W.installed ? [{ id: 'immich', url: 'https://photos.vi-du.ts.net' }, { id: 'tailscale', url: 'https://login.tailscale.com/admin/machines' }, { id: 'beszel', url: 'https://photos.vi-du.ts.net:8443' }, { id: 'dockhand', url: 'https://photos.vi-du.ts.net:9443' }] : [],
-    disks: [{ uuid: 'aaaa-0001', label: 'NVMe 480 GB', size_gb: 480, free_gb: W.free, fstype: 'ext4', use: 'system', ok_for: ['data'] }, { uuid: 'bbbb-0002', label: 'SSD 4 TB', size_gb: 4000, free_gb: 3900, fstype: 'ext4', use: 'free', ok_for: ['data', 'backup'] }, { uuid: '7c1e-a90f', label: 'Elements 4 TB (USB)', size_gb: 4000, free_gb: 2900, fstype: 'ext4', use: W.backupOn ? 'backup' : 'free', ok_for: ['backup'] }], pending: null };
+    disks: [{ uuid: 'aaaa-0001', label: 'NVMe 480 GB', size_gb: 480, free_gb: W.free, fstype: 'ext4', use: 'system', ok_for: ['data'] }, { uuid: 'bbbb-0002', label: 'SSD 4 TB', size_gb: 4000, free_gb: 3900, fstype: 'ext4', use: 'free', ok_for: ['data', 'backup'] }, { uuid: '7c1e-a90f', label: 'Elements 4 TB (USB)', size_gb: 4000, free_gb: 2900, fstype: 'ext4', use: W.backupOn ? 'backup' : 'free', ok_for: ['backup'] }], drives: 2, pending: null };
   S.age = 0; S.stale = false;
 }
 

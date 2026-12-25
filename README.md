@@ -1,6 +1,6 @@
 # izz-immich
 
-**A tool for running an Immich photo server at home, v4.0.0**
+**A tool for running an Immich photo server at home, v4.0.1**
 
 [English](README.md) | [Tiếng Việt](README.vi.md)  
 [Changelog](CHANGELOG.md) | [Technical Specification](TECHNICAL-SPECIFICATION.md) | [Đặc tả kỹ thuật](TECHNICAL-SPECIFICATION.vi.md)
@@ -12,7 +12,7 @@
 
 It runs as root and can destroy data when misused. Have a backup before any big step.
 
-> **v4.0.0 is experimental.** It passed the automated tests, including real Immich servers on GitHub's machines. Not yet tried: a full reboot of a home server, a real Telegram bot, Tailscale access to the page, and real phones. Try it on a spare machine first, or stay on the terminal-only [v3.4.1](https://github.com/dhd-voz/izz-immich/tree/404fd3f575fcba7daf89e8e6de704c76e433f3f9).
+> **v4.0.1 is experimental.** It passed the automated tests, including real Immich servers on GitHub's machines. Not yet tried: a full reboot of a home server, a real Telegram bot, Tailscale access to the page, and real phones. Try it on a spare machine first, or stay on the terminal-only [v3.4.1](https://github.com/dhd-voz/izz-immich/tree/404fd3f575fcba7daf89e8e6de704c76e433f3f9).
 
 ## You need
 
@@ -28,8 +28,8 @@ On other `apt` systems the tool runs in Safe Mode: it installs and removes no pa
 Download the release, check the file, then install the control panel:
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/dhd-voz/izz-immich/main/release/v4.0.0/izz-immich.sh
-curl -fsSLO https://raw.githubusercontent.com/dhd-voz/izz-immich/main/release/v4.0.0/SHA256SUMS
+curl -fsSLO https://raw.githubusercontent.com/dhd-voz/izz-immich/main/release/v4.0.1/izz-immich.sh
+curl -fsSLO https://raw.githubusercontent.com/dhd-voz/izz-immich/main/release/v4.0.1/SHA256SUMS
 sha256sum --ignore-missing -c SHA256SUMS
 sudo bash izz-immich.sh web install
 ```
