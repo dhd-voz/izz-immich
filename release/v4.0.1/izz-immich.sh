@@ -16589,7 +16589,7 @@ tele_menu_notify() {
     done
 }
 # ---- web files, embedded by build/build.sh ------------------------------------
-WEB_PAYLOAD_ID="e61363231d29"
+WEB_PAYLOAD_ID="d79e87d36c6d"
 WEB_PAYLOAD_LIST='9080fed1a38bc8d0a6b0438625e74d842e1740dcf03fb22589448fe54494398b  units/izz-immich-collector.service
 019defe10b2cb23d7ca05c3d0b422a3411e5a5917cb1b783468640d15f4d4a2a  units/izz-immich-helper.service
 8524d9b606c227882b2280e437321af6e719a2281266aa483955190f5b9dac1a  units/izz-immich-job@.service
@@ -16605,7 +16605,7 @@ f289cbf387684eed94f5528fe3ae8e5928aa333baec512a88cbea71df1fedc9e  units/izz-immi
 451f4750c3a402372dc0b48ffb8c4de7f21a1bea6e5b8d13feeeb101cca094a2  web/server.py
 3000febbce572875771ebadba6f36aac004f512ac3a1c861b25037dab1e764dc  web/telegram_bot.py
 0bd4db1cda123af9d91794b0f98324b7d7d81aef0fcaf78c433160153f2c6f25  web/ui/OFL.txt
-c6605db86f77998e1d14df7ba6c238ebb1e7542d1d75e364bc91da4262332e34  web/ui/index.html'
+6ad1a5625b538f30f18ef841fb6f289739c1f03ff0767e050114428cddbd4af3  web/ui/index.html'
 web_payload_cat() {
     case "$1" in
     'units/izz-immich-collector.service') cat <<'IZZ_FILE_9080fed1a38bc8d0a6b04386'
@@ -21182,7 +21182,7 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 IZZ_FILE_0bd4db1cda123af9d91794b0
     ;;
-    'web/ui/index.html') cat <<'IZZ_FILE_c6605db86f77998e1d14df7b'
+    'web/ui/index.html') cat <<'IZZ_FILE_6ad1a5625b538f30f18ef841'
 <!DOCTYPE html>
 <html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="dark"><meta name="theme-color" content="#0B0A09"><title>izz-immich</title>
@@ -22022,7 +22022,7 @@ const Scene = App.scene = {
     return p == null ? [] : ['immich', 'disk', 'net', 'backup', 'phone'].slice(0, Math.floor(p * 5));
   },
   /* Disks inside the server, without the backup disk. The picture has four bays; an older tool does not count them. */
-  drives() { const n = S.status.drives; return Math.max(1, Math.min(4, Number.isInteger(n) ? n : 1)); },
+  drives() { const n = S.status ? S.status.drives : null; return Math.max(1, Math.min(4, Number.isInteger(n) ? n : 1)); },
   /* The colour of every light: ok green, warn amber, bad red, off. A bay without a disk stays dark.
      The first bay is the main disk. The strip tells the worst of the server itself; the backup disk speaks for itself. */
   look() {
@@ -23533,7 +23533,7 @@ App.region('head', () => { const v = App.views[K.shown()]; if (!v || !v.head || 
 })();
 
 </script></body></html>
-IZZ_FILE_c6605db86f77998e1d14df7b
+IZZ_FILE_6ad1a5625b538f30f18ef841
     ;;
     *) return 1 ;;
     esac

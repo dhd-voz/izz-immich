@@ -175,6 +175,10 @@ class Overview(unittest.TestCase):
             with self.subTest(n): self.set_status(p, f"s.drives = {n}"); self.assertEqual(self.lamps(p)[1:5], ["ok"] * lit + ["off"] * (4 - lit))
         self.set_status(p, "s.drives = 2; s.parts.disk.state = 'warn'"); self.assertEqual(self.lamps(p)[:5], ["warn", "warn", "ok", "off", "off"])
 
+    def test_no_measurement_yet_is_dark_and_not_an_error(self):
+        p = self.open("ok")
+        self.assertEqual(p.evaluate("(() => { const s = App.s.status; App.s.status = null; try { return Object.values(App.scene.look()); } finally { App.s.status = s; } })()"), ["off"] * 7)
+
     def test_backup_light_speaks_for_itself(self):
         p = self.open("ok")
         for st, want in (("ok", "ok"), ("warn", "warn"), ("bad", "bad"), ("off", "off"), ("unknown", "off")):
