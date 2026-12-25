@@ -54,6 +54,7 @@ Text shown to people is always `{"vi": "...", "en": "..."}` (written **T** below
  "updates":[{"id":"immich|ubuntu|docker|tailscale|tool","current":"","available":"","checked":true,"security":true,"action":"immich.update"}],
  "issues":[Issue], "links":[{"id":"immich|tailscale|beszel|dockhand","url":""}],
  "disks":[{"uuid":"","label":"","size_gb":0,"free_gb":0,"fstype":"","use":"system|data|backup|free","ok_for":["data","backup"]}],
+ "drives":2,
  "telegram":{"enabled":true,"state":"ok","recipients":2,"last_sent_at":0},
  "pending":null}
 ```
@@ -62,6 +63,7 @@ Text shown to people is always `{"vi": "...", "en": "..."}` (written **T** below
 `updates` always has the five entries. `available:null` means no newer version, but only when `checked` is `true`; `checked:false` means it could not be measured. `current:null` with `checked:true`: not installed. `action:null`: shown, no button (for example an Immich major this tool does not support yet). For `ubuntu`, `available` is a phrase in the tool's language ("4 bản vá").
 `pending`: `null` or `{"workflow":"setup|repair|migrate","needs_reboot":true,"SETUP_DISK":"","SETUP_BACKUP":"","SETUP_REMOTE":""}`; the last three are the saved answers of an unfinished setup, or `null`.
 `disks`: on the system disk only the `/` entry has `ok_for:["data"]` (the choice `system`); its other partitions have none.
+`drives`: number of physical disks inside the server, `null` when it could not be measured. The registered backup disk is not counted, a USB disk only when the system or the data is on it.
 While an update is unverified, `updates[immich].available` is its target and `UPDATE_UNVERIFIED` offers `immich.update` with that version: it only verifies, or updates again when the new version was never started (stage `prepared`). When the running version fits neither, there is a guide to Repair and `updates[immich].action` is `null`; it is also `null` while data is missing.
 `telegram`: `enabled` is `false` without a bot or when it is switched off. `state`: `ok` works, `off` not switched on; every other value means a problem: `waiting` (nobody paired yet), `offline`, `revoked` (token refused), `conflict` (another program uses the token), `stopped` (service not running), `unknown`. `recipients` is the number of paired people, `last_sent_at` an epoch; both are `null` when not known. No names, no ids, no token. The page only names commands (`sudo izz-immich telegram setup|test|status|off`); the bot is set up at the terminal, and `setup` with a working bot adds a person. `revoked`, `conflict`, `stopped` and more than an hour of `offline` also give the issue `TELEGRAM_FAILED`.
 A value that could not be measured is `null`, never 0. `overall` is `unknown` when Docker or Immich state could not be measured.

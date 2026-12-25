@@ -178,6 +178,7 @@ assert (D["u-1"]["use"], D["u-1"]["ok_for"]) == ("backup", ["backup"]), D
 assert (D["f-1"]["use"], D["f-1"]["ok_for"], D["f-1"]["free_gb"]) == ("free", ["data", "backup"], None), D
 assert (D["h-1"]["use"], D["h-1"]["ok_for"]) == ("system", []), D
 assert D["n-1"]["ok_for"] == [] and "ESP" not in D
+assert s["drives"] == 2, s["drives"]        # sda and sdc; not the backup disk, not the USB stick
 assert {"id": "immich", "url": "https://box.tail1.ts.net"} in s["links"] and not [l for l in s["links"] if l["id"] in ("beszel", "dockhand")]
 assert [u["id"] for u in s["updates"]] == ["immich", "ubuntu", "docker", "tailscale", "tool"] and all(type(u["checked"]) is bool for u in s["updates"]), s["updates"]
 assert (b["last_verify_at"], b["last_restoretest_at"]) == (1798000000, None)

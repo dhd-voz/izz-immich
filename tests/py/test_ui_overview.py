@@ -152,13 +152,40 @@ class Overview(unittest.TestCase):
                         self.assertTrue(a[0] >= s[0] and a[1] >= s[1] and a[2] <= s[2] and a[3] <= s[3], (a, s))
                         for b in r[i + 1:]: self.assertTrue(a[2] <= b[0] or b[2] <= a[0] or a[3] <= b[1] or b[3] <= a[1], (a, b))
 
-    def test_picture_follows_the_state(self):
-        def shown(p): return p.evaluate("[...document.querySelectorAll('#scene .im')].filter(e => getComputedStyle(e).opacity === '1').map(e => e.className.slice(3) + '-' + e.dataset.k)")
-        for sc, want in (("ok", ["nas-ok", "copy-ok"]), ("bad", ["nas-disk", "copy-warn"]), ("warn", ["nas-ok", "copy-warn"]), ("offline", ["nas-off", "copy-off"]), ("setup", ["nas-off", "copy-off"])):
-            with self.subTest(sc): p = self.open(sc); p.wait_for_timeout(100); self.assertEqual(shown(p), want)
-        p = self.open("bad"); self.set_status(p, "s.issues = s.issues.filter(i => i.code !== 'DISK_FULL'); s.parts.disk.state = 'ok'"); p.wait_for_timeout(150)
-        self.assertEqual(shown(p), ["nas-bar", "copy-warn"])
+    LAMPS = ["nas", "bay1", "bay2", "bay3", "bay4", "box", "copy"]
+
+    def lamps(self, p):
+        got = p.evaluate("Object.fromEntries([...document.querySelectorAll('#scene [data-lamp]')].map(e => [e.dataset.lamp, e.dataset.on]))")
+        self.assertEqual(sorted(got), sorted(self.LAMPS))
+        return [got[k] for k in self.LAMPS]
+
+    def test_lights_follow_the_state(self):
+        two = ["ok", "ok", "off", "off"]
+        for sc, want in (("ok", ["ok", *two, "ok", "ok"]), ("bad", ["bad", "bad", "ok", "off", "off", "warn", "off"]), ("warn", ["ok", *two, "warn", "off"]),
+                         ("offline", ["off"] * 7), ("setup", ["off"] * 7)):
+            with self.subTest(sc): p = self.open(sc); p.wait_for_timeout(100); self.assertEqual(self.lamps(p), want)
+        # Immich alone is down: the strip is red, the disks are fine
+        p = self.open("bad"); self.set_status(p, "s.issues = s.issues.filter(i => i.code !== 'DISK_FULL'); s.parts.disk.state = 'ok'")
+        self.assertEqual(self.lamps(p), ["bad", *two, "warn", "off"])
         self.assertEqual([p.locator(f".hs[data-part={x}]").get_attribute("data-state") for x in PARTS], ["ok", "bad", "ok", "warn"])
+
+    def test_one_light_for_each_disk(self):
+        p = self.open("ok")
+        for n, lit in ((1, 1), (3, 3), (4, 4), (9, 4), ("null", 1), ("undefined", 1), (0, 1)):
+            with self.subTest(n): self.set_status(p, f"s.drives = {n}"); self.assertEqual(self.lamps(p)[1:5], ["ok"] * lit + ["off"] * (4 - lit))
+        self.set_status(p, "s.drives = 2; s.parts.disk.state = 'warn'"); self.assertEqual(self.lamps(p)[:5], ["warn", "warn", "ok", "off", "off"])
+
+    def test_backup_light_speaks_for_itself(self):
+        p = self.open("ok")
+        for st, want in (("ok", "ok"), ("warn", "warn"), ("bad", "bad"), ("off", "off"), ("unknown", "off")):
+            with self.subTest(st):
+                self.set_status(p, f"s.parts.backup.state = '{st}'"); got = self.lamps(p)
+                self.assertEqual(got[5:], [want, want]); self.assertEqual(got[0], "ok")
+
+    def test_light_colours(self):
+        p = self.open("bad"); p.wait_for_timeout(100)
+        fill = lambda k: p.evaluate("k => getComputedStyle(document.querySelector(`[data-lamp=${k}] polygon`)).fill", k)
+        self.assertEqual([fill("bay2"), fill("box"), fill("nas")], ["rgb(70, 235, 120)", "rgb(255, 200, 60)", "rgb(255, 50, 62)"])
 
     def test_pill_follows_the_job(self):
         p = self.open("ok")
@@ -331,7 +358,7 @@ class Overview(unittest.TestCase):
                 self.assertEqual(self.errors, [])
 
     def test_line_of_the_main_disk_ends_on_the_upper_left_bay(self):
-        for sc, bay in (("ok", (.278, .409, .49, .605)), ("bad", (.20, .315, .50, .62))):      # the bay, in the picture; pulled out when the disk is full
+        for sc, bay in (("ok", (.278, .409, .49, .605)), ("bad", (.278, .409, .49, .605))):      # the bay, in the picture; it never moves
             for size in ((1440, 900), (1100, 800), (820, 1180)):
                 with self.subTest(sc=sc, size=size):
                     p = self.open(sc, size); p.wait_for_timeout(200)

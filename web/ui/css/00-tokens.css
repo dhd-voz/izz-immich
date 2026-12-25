@@ -1,5 +1,5 @@
 :root{--bg:#141517;--bg-2:#141517;--bg-3:#26282c;--deep:#0d0e10;--line:#ffffff14;--line-2:#ffffff33;--ink:#fff;--ink-2:#c9ccd1;--ink-3:#a3a6ac;
---ember:#FF5A1F;--ember-ink:#1A0800;--ember-soft:#FF8A5C;--amber:#F2B24A;--ok:#3FCF7F;--r:14px;--ease:cubic-bezier(.2,.8,.2,1);color-scheme:dark;
+--ember:#FF5A1F;--ember-ink:#1A0800;--ember-soft:#FF8A5C;--amber:#F2B24A;--ok:#3FCF7F;--lamp-ok:#46EB78;--lamp-warn:#FFC83C;--lamp-bad:#FF323E;--r:14px;--ease:cubic-bezier(.2,.8,.2,1);color-scheme:dark;
 --ground:radial-gradient(70% 60% at 52% 58%,#33363b,#1d1e21 70%,#141517)}
 *{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.5 "Be Vietnam Pro","Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
