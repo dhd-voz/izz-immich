@@ -9028,18 +9028,22 @@ iss_smart_disks() {   # name and identity of every disk that can be asked
 }
 iss_refresh_smart() {
     local n id out rc line now old="$STATE_DIR/smart.cache"
+    iss_smart_disks > "$WORK_DIR/smart.disks"
     {
         while IFS=$'\t' read -r n id; do
             out=$(timeout -k 2 20 smartctl --json=c -n standby,3 -i -H -A "/dev/$n" 2>/dev/null); rc=$?; now="$EPOCHSECONDS"
+            line=$(grep -m1 "^$n"$'\t' "$old" 2>/dev/null) || line=""
+            # "Passed", but the values could not be read this time: they may hold the bad news.
+            if [[ "$out" == *'"passed":true'* && "$out" == *'"protocol":"ATA"'* && "$out" != *'"ata_smart_attributes":'* && "$line" == *'"ata_smart_attributes":'* ]]; then out=""; fi
             if [ "$rc" -ne 3 ] && { [[ "$out" == *'"smart_status":'* ]] || [[ "$out" == *'"nvme_smart_health_information_log":'* ]]; }; then
                 printf '%s\t%s\t%s\t%s\n' "$n" "$now" "$id" "${out//[$'\t\r\n']/ }"; continue
             fi
-            line=$(grep -m1 "^$n"$'\t' "$old" 2>/dev/null) || continue
+            [ -n "$line" ] || continue
             # Asleep and still the same disk: its answer is as good as new.
             if [ "$rc" = 3 ] && [ "$(cut -f3 <<< "$line")" = "$id" ]; then printf '%s\t%s\t%s\n' "$n" "$now" "$(cut -f3- <<< "$line")"; else printf '%s\n' "$line"; fi
-        done < <(iss_smart_disks)
+        done < "$WORK_DIR/smart.disks"
     } > "$WORK_DIR/smart"
-    cp "$WORK_DIR/smart" "$old.new" && chmod 600 "$old.new" && mv -f "$old.new" "$old" && iss_smart_disks > "$ISS_RUN_DIR/smart.disks"
+    cp "$WORK_DIR/smart" "$old.new" && chmod 600 "$old.new" && mv -f "$old.new" "$old" && mv -f "$WORK_DIR/smart.disks" "$ISS_RUN_DIR/smart.disks"
 }
 iss_refresh_updates() {
     local m v latest found=false
@@ -9739,7 +9743,7 @@ def ill(part_, prefix, rows):
             title, todo = T(vi + " quá nóng", en + " is too hot"), T("Ổ vẫn chạy.", "It still works.")
             why, fix = T("Nóng lâu ngày làm ổ chậm và mau hỏng.", "Heat slows a disk down and shortens its life."), guide("Kiểm tra quạt và bụi trong máy, và để máy ở chỗ thoáng.", "Check the fans and the dust in the machine, and give it some air.", "")
         issue(f"{prefix}_{code}", sev, part_, title, todo, why, [ev(called(r), called(r), "; ".join(V(f["vi"], f["en"]) for f in found)) for r, found in them], guide_=fix)
-    if not has(f"{prefix}_FAILING", f"{prefix}_WARNING") and any(r["name"] in silent for r in rows):
+    if not has(f"{prefix}_FAILING") and any(r["name"] in silent for r in rows):
         unknown(f"{prefix}_FAILING", part_, "ổ từng báo lỗi nay ra sao", "how the disk that had trouble is doing", "Ổ chưa trả lời từ lần khởi động gần nhất.", "The disk has not answered since the last restart.")
 
 
@@ -16769,7 +16773,7 @@ tele_menu_notify() {
     done
 }
 # ---- web files, embedded by build/build.sh ------------------------------------
-WEB_PAYLOAD_ID="ef405a816906"
+WEB_PAYLOAD_ID="1c5618bdc127"
 WEB_PAYLOAD_LIST='9080fed1a38bc8d0a6b0438625e74d842e1740dcf03fb22589448fe54494398b  units/izz-immich-collector.service
 019defe10b2cb23d7ca05c3d0b422a3411e5a5917cb1b783468640d15f4d4a2a  units/izz-immich-helper.service
 8524d9b606c227882b2280e437321af6e719a2281266aa483955190f5b9dac1a  units/izz-immich-job@.service
@@ -16778,7 +16782,7 @@ f5878be2a4749dc9379430d908546a036df1474db7e8ebc17a3db4d5b69b121c  units/izz-immi
 72f2bc3f714c58bdb6d7c0857c17f72a12d4b2e944ba15224af853e011eaeb22  units/izz-immich-web-taken.service
 fdf787b3608ea09cee9f738826ca72be2b53ae59c8b8c3cbb9ffa29049566bff  units/izz-immich-web.service
 f289cbf387684eed94f5528fe3ae8e5928aa333baec512a88cbea71df1fedc9e  units/izz-immich-web.socket
-e026f406a9cf7c77fb5702f1cf4befc20c9e61009c496cc54e381479debd61dc  web/collector.py
+5bb10df647d8fd40524ae97b1fcf95000f51de432b9fe4bc3b9a62ee8e6a3d27  web/collector.py
 927dff13d234dc94ac9a2db257dddf31e0a7f71ae6a52679d22444621a0d8831  web/helper.py
 20c47369784807358d2beb2769fb6102be1bc27a6f32672aa9e53ca8d485fb58  web/history.py
 177475086338fe77e0a079ef43bcf7b2b36f9dbc7d52bffa917e45da8911d77d  web/job_runner.py
@@ -17150,7 +17154,7 @@ TriggerLimitIntervalSec=0
 WantedBy=sockets.target
 IZZ_FILE_f289cbf387684eed94f5528f
     ;;
-    'web/collector.py') cat <<'IZZ_FILE_e026f406a9cf7c77fb5702f1'
+    'web/collector.py') cat <<'IZZ_FILE_5bb10df647d8fd40524ae97b'
 #!/usr/bin/env python3
 """izz-immich collector (root). Every 30 s: run `izz-immich api status`, check it,
 publish /run/izz-immich/status.json, keep history, send alerts to ntfy.
@@ -17585,6 +17589,8 @@ def not_measured(issues):
             # must not hold back the news that the backup itself works again. Without
             # evidence the disk was not read at all.
             out |= {code} if i.get("evidence") else {code, "BACKUP_SUSPECT"}
+        elif code in ("DISK_FAILING", "BACKUP_DISK_FAILING"):       # one silent disk says nothing about space or backups
+            out |= {code, code.replace("FAILING", "WARNING")}
         else:
             out.add(i["part"])
     return out
@@ -17759,7 +17765,7 @@ def main(argv=None):
 
 if __name__ == "__main__":
     sys.exit(main())
-IZZ_FILE_e026f406a9cf7c77fb5702f1
+IZZ_FILE_5bb10df647d8fd40524ae97b
     ;;
     'web/helper.py') cat <<'IZZ_FILE_927dff13d234dc94ac9a2db2'
 #!/usr/bin/env python3

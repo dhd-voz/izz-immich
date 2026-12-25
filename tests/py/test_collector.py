@@ -318,6 +318,15 @@ class Alerts(Base):
         # Any other unknown still covers its whole part.
         self.assertFalse(self.alerted("BACKUP_STALE", [("BACKUP_FAILED_UNKNOWN", "info")]))
 
+    def test_a_disk_that_falls_silent_is_not_repaired(self):
+        self.enable()
+        silent = [("DISK_FAILING_UNKNOWN", "info")]
+        for code in ("DISK_FAILING", "DISK_WARNING"): self.assertFalse(self.alerted(code, silent), code)
+        self.assertTrue(self.alerted("DISK_FULL", silent))
+        self.assertFalse(self.alerted("DISK_WARNING", [("DISK_FAILING", "critical")]))
+        for other in ("BACKUP_TIMER_OFF", "BACKUP_DISK_OFFLINE"): self.assertFalse(self.alerted("BACKUP_DISK_FAILING", [(other, "warning")]), other)
+        self.assertTrue(self.alerted("DISK_FAILING", []))
+
     def test_three_failed_measurements(self):
         self.enable()
         c = self.make()
