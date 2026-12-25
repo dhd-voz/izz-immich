@@ -6,7 +6,7 @@
 
 <title>izz-immich: set up and run your own Immich photo server</title>
 <meta name="description" content="A free, open-source tool with a web control panel that installs, backs up, updates and repairs an Immich photo server on Ubuntu 24.04. Available in English and Vietnamese.">
-<meta property="og:title" content="izz-immich 4.0.0: your own Immich photo server">
+<meta property="og:title" content="izz-immich 4.0.1: your own Immich photo server">
 <meta property="og:description" content="A free tool to install, back up, update and repair Immich on Ubuntu 24.04.">
 <meta property="og:locale" content="en_US">
 <meta property="og:locale:alternate" content="vi_VN">
@@ -52,7 +52,7 @@
   </div>
   <div class="scene"><img src="/img/ok.webp" width="1800" height="1012" alt="" fetchpriority="high"></div>
   <dl class="strip wrap">
-    <div><dt>Version</dt><dd>4.0.0 (experimental)</dd></div>
+    <div><dt>Version</dt><dd>4.0.1 (experimental)</dd></div>
     <div><dt>Released</dt><dd><time datetime="2026-12-25">December 25, 2026</time></dd></div>
     <div><dt>Runs on</dt><dd>Ubuntu 24.04 LTS</dd></div>
     <div><dt>Interface</dt><dd>Browser and terminal menus</dd></div>
@@ -86,7 +86,7 @@
     <ul class="not">
       <li>You run Immich v4. Support for it is a trial and is off by default.</li>
       <li>Your server runs Windows, macOS or a NAS vendor's own system.</li>
-      <li>You need something proven on many machines. 4.0.0 is experimental; use <a href="https://github.com/dhd-voz/izz-immich/tree/404fd3f575fcba7daf89e8e6de704c76e433f3f9">v3.4.1</a> instead, which has terminal menus only.</li>
+      <li>You need something proven on many machines. 4.0.1 is experimental; use <a href="https://github.com/dhd-voz/izz-immich/tree/404fd3f575fcba7daf89e8e6de704c76e433f3f9">v3.4.1</a> instead, which has terminal menus only.</li>
     </ul>
   </div>
   <dl class="needs">
@@ -103,7 +103,7 @@
   <div class="head">
     <h2>Install in five steps</h2>
     <p>Follow the steps in order. Step 1 is the one nobody else can do for you.</p>
-    <div class="crop"><img src="/img/ok.webp" width="1800" height="1012" alt=""><img src="/img/backup.webp" width="1800" height="1012" alt=""></div>
+    <div class="crop"><img src="/img/backup.webp" width="1800" height="1012" alt=""></div>
   </div>
   <ol class="steps">
     <li id="sao-luu" class="first">
@@ -125,7 +125,7 @@
     </li>
     <li id="doi-chieu">
       <h3>Verify the file, then run it</h3>
-      <div class="cmd"><pre><code id="cmd-run">echo &quot;75e82ebbea88cd21d21ae7f7f232b25dc99d48a7e18080e71095c483d811d0a0  izz-immich.sh&quot; | sha256sum -c - &amp;&amp; sudo bash izz-immich.sh</code></pre><button type="button" class="copy" data-copy="cmd-run" hidden>Copy</button></div>
+      <div class="cmd"><pre><code id="cmd-run">echo &quot;ece400ecbc1b9572f7d481fcb9b80e8dc073967f6c3af6bfaf813416d4f26b52  izz-immich.sh&quot; | sha256sum -c - &amp;&amp; sudo bash izz-immich.sh</code></pre><button type="button" class="copy" data-copy="cmd-run" hidden>Copy</button></div>
       <p>You should see <code>izz-immich.sh: OK</code>, then a prompt for your password. Nothing shows while you type it; just type and press Enter. If the checksum does not match, the tool will not run: go back to step 3 and download it again.</p>
       <p>Choose your language, read the disclaimer, then type <code>accept</code> to continue. Until you do, no packages are installed and your network and Immich data stay untouched.</p>
     </li>
@@ -136,21 +136,21 @@
     </li>
   </ol>
   <div class="hash">
-    <h3>SHA-256 checksum for 4.0.0</h3>
-    <p class="mono">75e82ebbea88cd21d21ae7f7f232b25dc99d48a7e18080e71095c483d811d0a0</p>
-    <p>Compare it with a second source: <a href="https://github.com/dhd-voz/izz-immich/blob/8600ae58951ebb668133643f9d0e361d7432a4a8/release/v4.0.0/SHA256SUMS">SHA256SUMS on GitHub</a> at <a href="https://github.com/dhd-voz/izz-immich/commit/8600ae58951ebb668133643f9d0e361d7432a4a8">commit 8600ae5</a>. A checksum catches a file that was corrupted or altered in transit. This release is not signed yet.</p>
+    <h3>SHA-256 checksum for 4.0.1</h3>
+    <p class="mono">ece400ecbc1b9572f7d481fcb9b80e8dc073967f6c3af6bfaf813416d4f26b52</p>
+    <p>Compare it with a second source: <a href="https://github.com/dhd-voz/izz-immich/blob/84d82c1d4ef24b849436963d20b924332a871945/release/v4.0.1/SHA256SUMS">SHA256SUMS on GitHub</a> at <a href="https://github.com/dhd-voz/izz-immich/commit/84d82c1d4ef24b849436963d20b924332a871945">commit 84d82c1</a>. A checksum catches a file that was corrupted or altered in transit. This release is not signed yet.</p>
   </div>
 </section>
 
 <section class="wrap" id="co-gi-moi">
   <div class="head">
-    <h2>What's new in 4.0.0</h2>
-    <p>Upgrading? Repeat steps 3 and 4, and open the tool once so the fixed backup job takes effect. Your settings are kept. <a href="https://github.com/dhd-voz/izz-immich/blob/8600ae58951ebb668133643f9d0e361d7432a4a8/CHANGELOG.md">See the full changelog</a></p>
+    <h2>What's new in 4.0.1</h2>
+    <p>Upgrading? Repeat steps 3 and 4, and open the tool once so the fixed backup job takes effect. If you use the control panel, also run <code>sudo bash izz-immich.sh web install</code> to update it. Your settings are kept. <a href="https://github.com/dhd-voz/izz-immich/blob/84d82c1d4ef24b849436963d20b924332a871945/CHANGELOG.md">See the full changelog</a></p>
   </div>
   <div class="news-grid">
-<div class="news"><h3>New</h3><ul><li>A control panel in the browser: see the status, and fix, update and back up with buttons.</li><li>A Telegram bot that reports problems and answers questions about status, backups and disks. It can only look.</li><li>Ready-made commands to connect and copy photos from Windows and macOS.</li></ul></div>
-<div class="news"><h3>Backups</h3><ul><li>Keeps old copies of changed photos, and stops cleaning up when changes look unusual.</li><li>Checks for damaged files and runs a restore test every month.</li><li>Copies a set to a drive you can unplug.</li></ul></div>
-<div class="news"><h3>Security</h3><ul><li>The page does not listen on the network and runs without admin rights. Steps that are hard to undo need your PIN.</li><li>Checks the machine for unusual signs. Finding nothing does not prove it is clean.</li></ul></div>
+<div class="news"><h3>Lights on the server</h3><ul><li>Green is fine or nothing bad reported, amber needs a look, red is broken, dark means no disk or that the page could not check the server.</li><li>Every disk inside the server has its own light, four at most. It follows the health of that disk, read from SMART once an hour.</li><li>The backup disk has its own lights. You get a warning when a disk is failing.</li></ul></div>
+<div class="news"><h3>Picture</h3><ul><li>A bay no longer slides out when something is wrong, and the cable to the backup disk is gone.</li></ul></div>
+<div class="news"><h3>From 4.0</h3><ul><li>A control panel in the browser: see the status, and fix, update and back up with buttons.</li><li>A Telegram bot that reports problems and answers questions about status, backups and disks. It can only look.</li><li>Ready-made commands to connect and copy photos from Windows and macOS.</li></ul></div>
   </div>
 </section>
 
@@ -176,8 +176,8 @@
     </div>
     <ul class="links">
       <li><a href="https://github.com/dhd-voz/izz-immich">View on GitHub</a></li>
-      <li><a href="https://github.com/dhd-voz/izz-immich/blob/8600ae58951ebb668133643f9d0e361d7432a4a8/README.md">User guide</a></li>
-      <li><a href="https://github.com/dhd-voz/izz-immich/blob/8600ae58951ebb668133643f9d0e361d7432a4a8/TECHNICAL-SPECIFICATION.md">Technical specification</a></li>
+      <li><a href="https://github.com/dhd-voz/izz-immich/blob/84d82c1d4ef24b849436963d20b924332a871945/README.md">User guide</a></li>
+      <li><a href="https://github.com/dhd-voz/izz-immich/blob/84d82c1d4ef24b849436963d20b924332a871945/TECHNICAL-SPECIFICATION.md">Technical specification</a></li>
       <li><a href="https://github.com/dhd-voz/izz-immich/issues">Report a bug</a></li>
       <li><a href="/SHA256SUMS">Checksums</a></li>
     </ul>

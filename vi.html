@@ -6,7 +6,7 @@
 
 <title>izz-immich: dựng và chăm sóc máy chủ ảnh Immich tại nhà</title>
 <meta name="description" content="Công cụ miễn phí, mã nguồn mở, có trang điều khiển trên trình duyệt. Cài đặt, sao lưu, cập nhật và sửa lỗi máy chủ ảnh Immich trên Ubuntu 24.04. Có tiếng Việt và tiếng Anh.">
-<meta property="og:title" content="izz-immich 4.0.0: máy chủ ảnh Immich tại nhà">
+<meta property="og:title" content="izz-immich 4.0.1: máy chủ ảnh Immich tại nhà">
 <meta property="og:description" content="Công cụ miễn phí để cài đặt, sao lưu, cập nhật và sửa lỗi Immich trên Ubuntu 24.04.">
 <meta property="og:locale" content="vi_VN">
 <meta property="og:locale:alternate" content="en_US">
@@ -52,7 +52,7 @@
   </div>
   <div class="scene"><img src="/img/ok.webp" width="1800" height="1012" alt="" fetchpriority="high"></div>
   <dl class="strip wrap">
-    <div><dt>Phiên bản</dt><dd>4.0.0 (thử nghiệm)</dd></div>
+    <div><dt>Phiên bản</dt><dd>4.0.1 (thử nghiệm)</dd></div>
     <div><dt>Ngày phát hành</dt><dd><time datetime="2026-12-25">25/12/2026</time></dd></div>
     <div><dt>Chạy trên</dt><dd>Ubuntu 24.04 LTS</dd></div>
     <div><dt>Cách dùng</dt><dd>Trình duyệt và menu Terminal</dd></div>
@@ -86,7 +86,7 @@
     <ul class="not">
       <li>Bạn đang dùng Immich v4. Phần hỗ trợ v4 còn thử nghiệm và mặc định tắt.</li>
       <li>Máy chạy Windows, macOS hoặc hệ điều hành riêng của NAS.</li>
-      <li>Bạn cần bản đã dùng lâu trên nhiều máy. Bản 4.0.0 còn thử nghiệm; hãy dùng <a href="https://github.com/dhd-voz/izz-immich/tree/404fd3f575fcba7daf89e8e6de704c76e433f3f9">v3.4.1</a>, chỉ có menu trong Terminal.</li>
+      <li>Bạn cần bản đã dùng lâu trên nhiều máy. Bản 4.0.1 còn thử nghiệm; hãy dùng <a href="https://github.com/dhd-voz/izz-immich/tree/404fd3f575fcba7daf89e8e6de704c76e433f3f9">v3.4.1</a>, chỉ có menu trong Terminal.</li>
     </ul>
   </div>
   <dl class="needs">
@@ -103,7 +103,7 @@
   <div class="head">
     <h2>Cài đặt trong năm bước</h2>
     <p>Làm đúng thứ tự. Bước 1 là bước duy nhất không ai làm thay bạn được.</p>
-    <div class="crop"><img src="/img/ok.webp" width="1800" height="1012" alt=""><img src="/img/backup.webp" width="1800" height="1012" alt=""></div>
+    <div class="crop"><img src="/img/backup.webp" width="1800" height="1012" alt=""></div>
   </div>
   <ol class="steps">
     <li id="sao-luu" class="first">
@@ -125,7 +125,7 @@
     </li>
     <li id="doi-chieu">
       <h3>Đối chiếu mã băm, khớp mới chạy</h3>
-      <div class="cmd"><pre><code id="cmd-run">echo &quot;75e82ebbea88cd21d21ae7f7f232b25dc99d48a7e18080e71095c483d811d0a0  izz-immich.sh&quot; | sha256sum -c - &amp;&amp; sudo bash izz-immich.sh</code></pre><button type="button" class="copy" data-copy="cmd-run" hidden>Chép</button></div>
+      <div class="cmd"><pre><code id="cmd-run">echo &quot;ece400ecbc1b9572f7d481fcb9b80e8dc073967f6c3af6bfaf813416d4f26b52  izz-immich.sh&quot; | sha256sum -c - &amp;&amp; sudo bash izz-immich.sh</code></pre><button type="button" class="copy" data-copy="cmd-run" hidden>Chép</button></div>
       <p>Phải thấy <code>izz-immich.sh: OK</code>, sau đó máy hỏi mật khẩu. Mật khẩu không hiện khi gõ, cứ gõ rồi nhấn Enter. Không khớp thì công cụ không chạy: hãy tải lại ở bước 3.</p>
       <p>Công cụ hiện lời miễn trừ và chờ bạn gõ <code>dongy</code>. Trước đó chưa có gói nào được cài, mạng và dữ liệu Immich chưa bị đổi.</p>
     </li>
@@ -136,21 +136,21 @@
     </li>
   </ol>
   <div class="hash">
-    <h3>Mã băm SHA-256 của bản 4.0.0</h3>
-    <p class="mono">75e82ebbea88cd21d21ae7f7f232b25dc99d48a7e18080e71095c483d811d0a0</p>
-    <p>So với nguồn thứ hai: <a href="https://github.com/dhd-voz/izz-immich/blob/8600ae58951ebb668133643f9d0e361d7432a4a8/release/v4.0.0/SHA256SUMS">SHA256SUMS trên GitHub</a>, <a href="https://github.com/dhd-voz/izz-immich/commit/8600ae58951ebb668133643f9d0e361d7432a4a8">commit 8600ae5</a>. Mã băm phát hiện tệp hỏng hoặc bị đổi trên đường tải. Bản này chưa có chữ ký số.</p>
+    <h3>Mã băm SHA-256 của bản 4.0.1</h3>
+    <p class="mono">ece400ecbc1b9572f7d481fcb9b80e8dc073967f6c3af6bfaf813416d4f26b52</p>
+    <p>So với nguồn thứ hai: <a href="https://github.com/dhd-voz/izz-immich/blob/84d82c1d4ef24b849436963d20b924332a871945/release/v4.0.1/SHA256SUMS">SHA256SUMS trên GitHub</a>, <a href="https://github.com/dhd-voz/izz-immich/commit/84d82c1d4ef24b849436963d20b924332a871945">commit 84d82c1</a>. Mã băm phát hiện tệp hỏng hoặc bị đổi trên đường tải. Bản này chưa có chữ ký số.</p>
   </div>
 </section>
 
 <section class="wrap" id="co-gi-moi">
   <div class="head">
-    <h2>Có gì mới trong 4.0.0</h2>
-    <p>Đang dùng bản cũ? Làm lại bước 3 và bước 4, rồi mở công cụ một lần để tác vụ sao lưu mới có hiệu lực. Thiết lập cũ được giữ. <a href="https://github.com/dhd-voz/izz-immich/blob/8600ae58951ebb668133643f9d0e361d7432a4a8/CHANGELOG.md">Xem mọi thay đổi</a></p>
+    <h2>Có gì mới trong 4.0.1</h2>
+    <p>Đang dùng bản cũ? Làm lại bước 3 và bước 4, rồi mở công cụ một lần để tác vụ sao lưu mới có hiệu lực. Đã cài trang điều khiển thì chạy thêm <code>sudo bash izz-immich.sh web install</code> để trang được cập nhật. Thiết lập cũ được giữ. <a href="https://github.com/dhd-voz/izz-immich/blob/84d82c1d4ef24b849436963d20b924332a871945/CHANGELOG.md">Xem mọi thay đổi</a></p>
   </div>
   <div class="news-grid">
-<div class="news"><h3>Mới</h3><ul><li>Trang điều khiển trên trình duyệt: xem tình trạng, bấm nút để sửa lỗi, cập nhật và sao lưu.</li><li>Bot Telegram báo sự cố và trả lời câu hỏi về tình trạng, sao lưu, ổ đĩa. Chỉ xem.</li><li>Khối lệnh để kết nối và chép ảnh từ Windows và macOS.</li></ul></div>
-<div class="news"><h3>Sao lưu</h3><ul><li>Giữ bản cũ của ảnh bị sửa, và ngừng dọn khi thấy thay đổi bất thường.</li><li>Kiểm tệp hỏng và khôi phục thử hằng tháng.</li><li>Chép thêm một bản ra ổ rút khỏi máy.</li></ul></div>
-<div class="news"><h3>Bảo mật</h3><ul><li>Trang không nghe ra mạng và chạy bằng tài khoản không có quyền quản trị. Việc khó quay lại cần mã PIN.</li><li>Kiểm tra dấu hiệu bất thường trên máy. Không thấy gì không có nghĩa là máy sạch.</li></ul></div>
+<div class="news"><h3>Đèn trên máy</h3><ul><li>Xanh lá là ổn hoặc chưa thấy lỗi, vàng là nên xem, đỏ là lỗi, tắt là không có ổ hoặc trang không đo được máy.</li><li>Mỗi ổ trong máy có một đèn, nhiều nhất bốn. Đèn đổi màu theo sức khoẻ của chính ổ đó, đọc từ SMART mỗi giờ.</li><li>Ổ sao lưu có đèn riêng. Có cảnh báo khi một ổ sắp hỏng.</li></ul></div>
+<div class="news"><h3>Hình ảnh</h3><ul><li>Khay ổ không còn bị kéo ra khi có lỗi, và không còn sợi dây nối ổ sao lưu.</li></ul></div>
+<div class="news"><h3>Từ bản 4.0</h3><ul><li>Trang điều khiển trên trình duyệt: xem tình trạng, bấm nút để sửa lỗi, cập nhật và sao lưu.</li><li>Bot Telegram báo sự cố và trả lời câu hỏi về tình trạng, sao lưu, ổ đĩa. Chỉ xem.</li><li>Khối lệnh để kết nối và chép ảnh từ Windows và macOS.</li></ul></div>
   </div>
 </section>
 
@@ -176,8 +176,8 @@
     </div>
     <ul class="links">
       <li><a href="https://github.com/dhd-voz/izz-immich">Mã nguồn trên GitHub</a></li>
-      <li><a href="https://github.com/dhd-voz/izz-immich/blob/8600ae58951ebb668133643f9d0e361d7432a4a8/README.vi.md">Hướng dẫn sử dụng</a></li>
-      <li><a href="https://github.com/dhd-voz/izz-immich/blob/8600ae58951ebb668133643f9d0e361d7432a4a8/TECHNICAL-SPECIFICATION.vi.md">Đặc tả kỹ thuật</a></li>
+      <li><a href="https://github.com/dhd-voz/izz-immich/blob/84d82c1d4ef24b849436963d20b924332a871945/README.vi.md">Hướng dẫn sử dụng</a></li>
+      <li><a href="https://github.com/dhd-voz/izz-immich/blob/84d82c1d4ef24b849436963d20b924332a871945/TECHNICAL-SPECIFICATION.vi.md">Đặc tả kỹ thuật</a></li>
       <li><a href="https://github.com/dhd-voz/izz-immich/issues">Báo lỗi</a></li>
       <li><a href="/SHA256SUMS">Mã băm mọi tệp</a></li>
     </ul>
