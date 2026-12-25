@@ -891,10 +891,18 @@ def holds(dev, uuid):
     return dev.get("uuid") == uuid or any(holds(c, uuid) for c in dev.get("children") or [])
 
 
-# Disks inside the server, for the lights of the bays. The backup disk has its own light. A USB disk counts only when the server runs from it.
-drives = [r for r in disk_rows if r.get("type") == "disk" and int(r.get("size") or 0) > 0 and not str(r.get("name")).startswith(("zram", "nbd"))
-          and not (bk_uuid and holds(r, bk_uuid)) and (r.get("tran") != "usb" or r.get("name") in sysd or r.get("name") in datad)]
-drives = len(drives) if disk_rows else None
+# Disks inside the server, for the lights of the bays. The backup disk has its own light. USB disks and memory cards count only when the
+# server runs from them. The boot areas of an eMMC (mmcblk0boot0) and virtual disks are no disks.
+def inside(r):
+    name = str(r.get("name"))
+    if r.get("type") != "disk" or int(r.get("size") or 0) <= 0 or re.match(r"(zram|zd|ram|nbd|fd)\d|mmcblk\d+(boot|rpmb)", name):
+        return False
+    return name in sysd or name in datad or not (r.get("tran") == "usb" or name.startswith("mmcblk") or (bk_uuid and holds(r, bk_uuid)))
+
+
+# Without the list of system disks or the backup disk's id the count would be a guess.
+drives = sum(map(inside, disk_rows)) if disk_rows and sysd and bk_uuid is not None else None
+bk_present = any(holds(r, bk_uuid) for r in disk_rows) if disk_rows and bk_uuid else None
 
 if installed and enabled == "no" and bk_uuid == "":
     spare = [d for d in disks if d["use"] == "free" and "backup" in d["ok_for"]]
@@ -1275,7 +1283,7 @@ out = {
                 "temp_c": round(max(temps) / 1000) if temps else None, "disk_free_gb": free, "disk_total_gb": total, "backup_free_gb": bk_free},
     "immich": {"version": version, "assets": assets, "running": (running if listed else 0 if docker == "down" and ping == "no" else None) if installed else None,
                "required": required or None, "port": port, "admin_exists": admin},
-    "backup": {"enabled": bk_on, "last_ok_at": last_ok, "next_at": num(fact("bk_next")) if bk_on else None, "last_verify_at": num(fact("s_BACKUP_LAST_VERIFY")), "last_restoretest_at": num(fact("s_BACKUP_LAST_RESTORETEST")),
+    "backup": {"enabled": bk_on, "disk_present": bk_present, "last_ok_at": last_ok, "next_at": num(fact("bk_next")) if bk_on else None, "last_verify_at": num(fact("s_BACKUP_LAST_VERIFY")), "last_restoretest_at": num(fact("s_BACKUP_LAST_RESTORETEST")),
                "disk_label": next((d["label"] for d in disks if d["uuid"] == bk_uuid), None),
                "sets": [{"id": s["id"], "at": set_time(s), "version": s.get("immich_version") if s.get("immich_version") != "unknown" else None, "assets": num(s.get("assets")),
                          "state": "ok" if s in good else "partial" if s.get("db") == "ok" else "failed"} for s in sets if not (busy and s is sets[0] and "db" not in s)]},

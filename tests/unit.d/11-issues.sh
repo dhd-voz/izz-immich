@@ -96,7 +96,9 @@ case "$*" in
  {"name":"sdb","path":"/dev/sdb","size":4000787030016,"fstype":null,"uuid":null,"label":null,"type":"disk","mountpoints":[null],"fsavail":null,"model":"Elements","tran":"usb","children":[
   {"name":"sdb1","path":"/dev/sdb1","size":4000785104896,"fstype":"ext4","uuid":"u-1","label":"Ổ \"ảnh\" 'nhà'\nhai dòng","type":"part","mountpoints":["/mnt/immich-backup"],"fsavail":"966367641600","model":null,"tran":null}]},
  {"name":"sdc","path":"/dev/sdc","size":2000398934016,"fstype":"xfs","uuid":"f-1","label":"moi","type":"disk","mountpoints":[null],"fsavail":null,"model":"SSD","tran":"sata"},
- {"name":"sdd","path":"/dev/sdd","size":64000000000,"fstype":"ntfs","uuid":"n-1","label":"USB","type":"disk","mountpoints":[null],"fsavail":null,"model":"Stick","tran":"usb"}]}
+ {"name":"sdd","path":"/dev/sdd","size":64000000000,"fstype":"ntfs","uuid":"n-1","label":"USB","type":"disk","mountpoints":[null],"fsavail":null,"model":"Stick","tran":"usb"},
+ {"name":"mmcblk0boot0","path":"/dev/mmcblk0boot0","size":4194304,"fstype":null,"uuid":null,"label":null,"type":"disk","mountpoints":[null],"fsavail":null,"model":null,"tran":"mmc"},
+ {"name":"mmcblk1","path":"/dev/mmcblk1","size":64000000000,"fstype":null,"uuid":null,"label":null,"type":"disk","mountpoints":[null],"fsavail":null,"model":null,"tran":"mmc"}]}
 J
   ;;
   *-P*PATH*) printf 'PATH="/dev/sda2" SIZE="480G" FSTYPE="ext4" UUID="r-1" TYPE="part"\nPATH="/dev/sdb1" SIZE="4T" FSTYPE="ext4" UUID="u-1" TYPE="part"\nPATH="/dev/sdc" SIZE="2T" FSTYPE="xfs" UUID="f-1" TYPE="disk"\n' ;;
@@ -178,7 +180,8 @@ assert (D["u-1"]["use"], D["u-1"]["ok_for"]) == ("backup", ["backup"]), D
 assert (D["f-1"]["use"], D["f-1"]["ok_for"], D["f-1"]["free_gb"]) == ("free", ["data", "backup"], None), D
 assert (D["h-1"]["use"], D["h-1"]["ok_for"]) == ("system", []), D
 assert D["n-1"]["ok_for"] == [] and "ESP" not in D
-assert s["drives"] == 2, s["drives"]        # sda and sdc; not the backup disk, not the USB stick
+assert s["drives"] == 2, s["drives"]        # sda and sdc; not the backup disk, not the USB stick, not the memory card, not the eMMC boot area
+assert b["disk_present"] is True, b
 assert {"id": "immich", "url": "https://box.tail1.ts.net"} in s["links"] and not [l for l in s["links"] if l["id"] in ("beszel", "dockhand")]
 assert [u["id"] for u in s["updates"]] == ["immich", "ubuntu", "docker", "tailscale", "tool"] and all(type(u["checked"]) is bool for u in s["updates"]), s["updates"]
 assert (b["last_verify_at"], b["last_restoretest_at"]) == (1798000000, None)

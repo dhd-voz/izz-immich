@@ -186,6 +186,13 @@ class Overview(unittest.TestCase):
                 self.set_status(p, f"s.parts.backup.state = '{st}'"); got = self.lamps(p)
                 self.assertEqual(got[5:], [want, want]); self.assertEqual(got[0], "ok")
 
+    def test_backup_disk_unplugged_is_dark_whatever_the_issue(self):
+        p = self.open("ok")
+        for there, want in (("false", "off"), ("true", "warn"), ("null", "warn")):
+            with self.subTest(there):
+                self.set_status(p, f"s.parts.backup.state = 'warn'; s.backup.disk_present = {there}")
+                self.assertEqual(self.lamps(p)[5:], ["warn", want])
+
     def test_light_colours(self):
         p = self.open("bad"); p.wait_for_timeout(100)
         fill = lambda k: p.evaluate("k => getComputedStyle(document.querySelector(`[data-lamp=${k}] polygon`)).fill", k)
