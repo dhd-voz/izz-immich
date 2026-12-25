@@ -5,7 +5,7 @@
 'use strict';
 const App = window.App, S = App.s, t = App.t;
 
-/* Geometry in percent of the 1210x832 picture (docs/DESIGN.md; web/ui/img/server.py renders it and prints these numbers).
+/* Geometry in percent of the 1210x832 picture (docs/DESIGN.md; docs/scene/server.py renders it, docs/scene/crop.py prints these numbers).
    box: the part itself, for the camera and for a press on the picture. tag: where its name appears, in percent too; up: the name stands above that point. */
 const W = 1000, H = 687.603;
 const GEO = {
@@ -192,5 +192,5 @@ App.on('part', p => {
   addEventListener('hashchange', go, { once: true }); App.go('home');
 });
 App.onRender(update);
-document.fonts.ready.then(() => { was = ''; aim(true); });
+for (const go of [() => { was = ''; aim(true); }]) { document.fonts.ready.then(go); document.fonts.addEventListener('loadingdone', go); }      // the names have another width in the real font
 })();

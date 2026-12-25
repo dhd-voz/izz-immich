@@ -173,7 +173,7 @@ App.num(x, digits)       App.gb(x)                App.ago(sec)    App.clock(epoc
 App.s                    // {status, age, stale, offline, session, history, job:{job,events}|null, view, sel, tech, lang}
 App.view(name, {title(){}, render(){return html}, mounted(el){}, wide:true|false, part:'backup'|null})
                          // every view is drawn in #page (the column); part selects that part in the scene; back(){return [id, action, label]} gives a view its own way back
-App.region(id, fn)       // html for #head #controls, redrawn only when it changed (#rail and #strip stay empty and hidden)
+App.region(id, fn)       // html for #head #controls #dock, redrawn only when it changed 
 App.onRender(fn)         // for elements that keep their own DOM (#scene)
 App.issueOfPart(name)    App.unknown()            App.busy()
 App.newJob(job)          App.applyEvents(j, events)   // S.job = {job, steps:[{id,title,check,state}], progress:{id:event}, links, measures, log, noReturn, result}
@@ -187,6 +187,6 @@ App.data.{init, refresh, history, plan, run, pinCheck, pair, devices, revoke, ac
 ```
 `App.sel` drives the scene: selecting a part moves the camera to it. Never insert text from the server with innerHTML without `App.esc`.
 
-Page skeleton (made by the core): `#demo`, `#app > nav#rail + main#stage(#head #scene #controls #strip) + section#page`, `#dlg`, `#toast`, `#say`. `<html>` carries `data-view`, `data-wide`, `data-mood` (ok|warn|bad|unknown), `data-sel`. Images in css/js: `@@img/base.webp@@`. Rejected promises carry `.code` and `.text` (T). Build: `python3 web/ui/build_ui.py demo out.html`; situations `?s=ok|patch|warn|bad|update|updatefail|offline|setup|pair&speed=10#home`. Views: `home`, `backup`, `update`, `settings`, `log`, `setup`, `pair`; `home` is registered by 11-overview.js, which shows `setup` when `status.installed` is false and `pair` when `session.paired` is false.
+Page skeleton (made by the core): `#demo`, `#app > main#stage(#head #scene #controls) + section#page + nav#dock`, `#dlg`, `#toast`, `#say`. `<html>` carries `data-view`, `data-wide`, `data-mood` (ok|warn|bad|unknown), `data-sel`. Images in css/js: `@@img/server.webp@@`. `App.dash()` draws the overview and `App.trend(metric)` one curve (js/12-dash.js). Rejected promises carry `.code` and `.text` (T). Build: `python3 web/ui/build_ui.py demo out.html`; situations `?s=ok|patch|warn|bad|update|updatefail|offline|setup|pair&speed=10#home`. Views: `home`, `backup`, `update`, `settings`, `log`, `setup`, `pair`; `home` is registered by 11-overview.js, which shows `setup` when `status.installed` is false and `pair` when `session.paired` is false.
 
 Job records: when a job cannot be recorded before it starts, the helper refuses with `NO_SPACE` (disk or quota full) or `JOB_NOT_RECORDED` (any other write error); nothing has run. `izz-immich web review` shows changes since the security baseline and saves a new one after the owner agrees; `web install` saves the first.
