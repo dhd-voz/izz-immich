@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+
+<title>izz-immich: dựng và chăm sóc máy chủ ảnh Immich tại nhà</title>
+<meta name="description" content="Công cụ miễn phí, mã nguồn mở, có trang điều khiển trên trình duyệt. Cài đặt, sao lưu, cập nhật và sửa lỗi máy chủ ảnh Immich trên Ubuntu 24.04. Có tiếng Việt và tiếng Anh.">
+<meta property="og:title" content="izz-immich 4.0.0: máy chủ ảnh Immich tại nhà">
+<meta property="og:description" content="Công cụ miễn phí để cài đặt, sao lưu, cập nhật và sửa lỗi Immich trên Ubuntu 24.04.">
+<meta property="og:locale" content="vi_VN">
+<meta property="og:locale:alternate" content="en_US">
+<meta property="og:url" content="https://izz-immich.dhd-690.workers.dev/vi">
+<link rel="canonical" href="https://izz-immich.dhd-690.workers.dev/vi">
+
+
+<meta name="theme-color" content="#141517">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://izz-immich.dhd-690.workers.dev/img/share.jpg">
+<link rel="alternate" hreflang="vi" href="https://izz-immich.dhd-690.workers.dev/vi">
+<link rel="alternate" hreflang="en" href="https://izz-immich.dhd-690.workers.dev/en">
+<link rel="alternate" hreflang="x-default" href="https://izz-immich.dhd-690.workers.dev/">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/be-vietnam-pro-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+
+<header class="top wrap">
+  <a class="name" href="#dau-trang">izz-immich</a>
+  <nav>
+    <a class="wide" href="#cong-dung">Công dụng</a>
+    <a class="wide" href="#may-can-gi">Máy cần gì</a>
+    <a class="mid" href="#cai-dat">Cài đặt</a>
+    <a class="wide" href="#co-gi-moi">Có gì mới</a>
+    <a class="lang" href="/en" lang="en" hreflang="en">English</a>
+  </nav>
+</header>
+
+<main id="dau-trang">
+<section class="hero">
+  <div class="wrap hero-text">
+    <h1>Dựng và chăm sóc máy chủ ảnh Immich tại nhà</h1>
+    <div>
+      <p>izz-immich là công cụ miễn phí cho Ubuntu, có tiếng Việt và tiếng Anh. Bạn xem và sửa máy chủ trên trình duyệt, hoặc chọn việc trong menu Terminal. Công cụ dành cho người muốn giữ ảnh gia đình trên máy của mình mà không rành Linux.</p>
+      <p class="actions">
+        <a class="btn" href="#cai-dat">Xem cách cài đặt</a>
+        <a class="btn line" href="https://github.com/dhd-voz/izz-immich">Mã nguồn trên GitHub</a>
+      </p>
+    </div>
+  </div>
+  <div class="scene"><img src="/img/ok.webp" width="1800" height="1012" alt="" fetchpriority="high"></div>
+  <dl class="strip wrap">
+    <div><dt>Phiên bản</dt><dd>4.0.0 (thử nghiệm)</dd></div>
+    <div><dt>Ngày phát hành</dt><dd><time datetime="2026-12-25">25/12/2026</time></dd></div>
+    <div><dt>Chạy trên</dt><dd>Ubuntu 24.04 LTS</dd></div>
+    <div><dt>Cách dùng</dt><dd>Trình duyệt và menu Terminal</dd></div>
+    <div><dt>Quản lý</dt><dd>Immich v3</dd></div>
+  </dl>
+</section>
+
+<section class="wrap" id="cong-dung">
+  <div class="head">
+    <h2>Công cụ làm được gì</h2>
+    <p>Bạn chọn việc trên trang hoặc trong menu. Công cụ kiểm tra trước, làm, rồi đo lại kết quả thật.</p>
+  </div>
+  <dl class="jobs">
+    <div><dt>Trang điều khiển</dt><dd>Thấy ngay máy đang ổn hay hỏng ở đâu, bấm một nút để sửa. Trang chỉ mở qua SSH hoặc Tailscale, không mở ra Internet.</dd></div>
+    <div><dt>Báo qua Telegram</dt><dd>Bot của riêng bạn nhắn khi có sự cố và trả lời khi bạn hỏi tình trạng. Bot chỉ xem, không điều khiển máy.</dd></div>
+    <div><dt>Cài đặt lần đầu</dt><dd>Cài Docker và Immich, tạo mật khẩu database, rồi kiểm tra Immich có trả lời hay không.</dd></div>
+    <div><dt>Đưa ảnh và video vào Immich</dt><dd>Đọc ổ cứng ngoài của Mac, Windows và ổ tháo từ NAS Synology. Ổ nguồn chỉ được đọc, không bị ghi.</dd></div>
+    <div><dt>Sao lưu</dt><dd>Mỗi đêm lúc 03:17, chép database, ảnh và cấu hình sang một ổ riêng. Xoá ảnh trên Immich không xoá ảnh ở ổ đó.</dd></div>
+    <div><dt>Khôi phục</dt><dd>Đưa dữ liệu về từ bản sao lưu. Database đang có được giữ lại để quay về nếu khôi phục hỏng.</dd></div>
+    <div><dt>Cập nhật Immich</dt><dd>Luôn tạo bản sao lưu đầy đủ trước khi nâng cấp. Sao lưu không đạt thì không nâng cấp.</dd></div>
+    <div><dt>Sửa lỗi</dt><dd>Kiểm tra Docker, các container và cấu hình, giữ nguyên phiên bản Immich đang dùng.</dd></div>
+    <div><dt>Truy cập từ xa</dt><dd>Xem ảnh khi ra khỏi nhà qua mạng riêng Tailscale, không cần mở cổng ra Internet.</dd></div>
+    <div><dt>Chuyển sang máy khác</dt><dd>Ghi lại cấu hình máy cũ, rồi kiểm tra từng phần trên máy mới.</dd></div>
+  </dl>
+</section>
+
+<section class="wrap split" id="may-can-gi">
+  <div class="head">
+    <h2>Máy cần có gì</h2>
+    <h3>Chưa phù hợp nếu</h3>
+    <ul class="not">
+      <li>Bạn đang dùng Immich v4. Phần hỗ trợ v4 còn thử nghiệm và mặc định tắt.</li>
+      <li>Máy chạy Windows, macOS hoặc hệ điều hành riêng của NAS.</li>
+      <li>Bạn cần bản đã dùng lâu trên nhiều máy. Bản 4.0.0 còn thử nghiệm; hãy dùng <a href="https://github.com/dhd-voz/izz-immich/tree/404fd3f575fcba7daf89e8e6de704c76e433f3f9">v3.4.1</a>, chỉ có menu trong Terminal.</li>
+    </ul>
+  </div>
+  <dl class="needs">
+    <div><dt>Hệ điều hành</dt><dd>Ubuntu 24.04 LTS. Hệ khác có apt chỉ chạy ở chế độ an toàn, không cài được gói hệ thống.</dd></div>
+    <div><dt>Bộ nhớ và CPU</dt><dd>Ít nhất 6 GB RAM và 2 nhân, nên có 8 GB và 4 nhân, theo <a href="https://docs.immich.app/install/requirements/">yêu cầu của Immich</a>.</dd></div>
+    <div><dt>Chỗ trống</dt><dd>Đủ cho toàn bộ ảnh, cộng thêm 10 đến 20% cho ảnh thu nhỏ và video chuyển đổi.</dd></div>
+    <div><dt>Ổ sao lưu</dt><dd>Một ổ riêng, khác ổ đang chứa ảnh.</dd></div>
+    <div><dt>Quyền và mạng</dt><dd>Tài khoản dùng được sudo, có Internet để tải Docker và Immich.</dd></div>
+    <div><dt>Card đồ hoạ</dt><dd>Không bắt buộc. Có NVIDIA, Intel hoặc AMD thì công cụ cấu hình để xử lý nhanh hơn.</dd></div>
+  </dl>
+</section>
+
+<section class="wrap split install" id="cai-dat">
+  <div class="head">
+    <h2>Cài đặt trong năm bước</h2>
+    <p>Làm đúng thứ tự. Bước 1 là bước duy nhất không ai làm thay bạn được.</p>
+    <div class="crop"><img src="/img/ok.webp" width="1800" height="1012" alt=""><img src="/img/backup.webp" width="1800" height="1012" alt=""></div>
+  </div>
+  <ol class="steps">
+    <li id="sao-luu" class="first">
+      <h3>Sao lưu ảnh trước</h3>
+      <p>Chép ảnh quan trọng sang một ổ khác, mở thử vài tấm, rồi rút ổ đó ra. Công cụ chạy với quyền root, chọn nhầm có thể mất dữ liệu.</p>
+      <p>Đã có Immich thì sao lưu cả database, không chỉ thư mục ảnh.</p>
+    </li>
+    <li id="tmux">
+      <h3>Làm qua SSH thì mở tmux</h3>
+      <p>Ngồi ngay tại máy thì bỏ qua bước này. tmux giữ công cụ chạy tiếp khi rớt mạng. Mục Khôi phục từ chối chạy trong phiên SSH thường.</p>
+      <div class="cmd"><pre><code id="cmd-tmux">sudo apt install -y tmux &amp;&amp; tmux new -s izz</code></pre><button type="button" class="copy" data-copy="cmd-tmux" hidden>Chép</button></div>
+      <p>Rớt mạng thì SSH lại và gõ <code>tmux attach -t izz</code></p>
+    </li>
+    <li id="tai-ve">
+      <h3>Tải công cụ về</h3>
+      <p>Mở Terminal bằng Ctrl + Alt + T, dán lệnh bằng Ctrl + Shift + V, rồi nhấn Enter.</p>
+      <div class="cmd"><pre><code id="cmd-get">curl -fsSLo izz-immich.sh https://izz-immich.dhd-690.workers.dev/izz-immich.sh</code></pre><button type="button" class="copy" data-copy="cmd-get" hidden>Chép</button></div>
+      <p>Máy báo chưa có curl thì gõ <code>sudo apt install curl</code> rồi làm lại. Muốn đọc mã trước, mở <a href="/izz-immich.sh">izz-immich.sh</a>.</p>
+    </li>
+    <li id="doi-chieu">
+      <h3>Đối chiếu mã băm, khớp mới chạy</h3>
+      <div class="cmd"><pre><code id="cmd-run">echo &quot;75e82ebbea88cd21d21ae7f7f232b25dc99d48a7e18080e71095c483d811d0a0  izz-immich.sh&quot; | sha256sum -c - &amp;&amp; sudo bash izz-immich.sh</code></pre><button type="button" class="copy" data-copy="cmd-run" hidden>Chép</button></div>
+      <p>Phải thấy <code>izz-immich.sh: OK</code>, sau đó máy hỏi mật khẩu. Mật khẩu không hiện khi gõ, cứ gõ rồi nhấn Enter. Không khớp thì công cụ không chạy: hãy tải lại ở bước 3.</p>
+      <p>Công cụ hiện lời miễn trừ và chờ bạn gõ <code>dongy</code>. Trước đó chưa có gói nào được cài, mạng và dữ liệu Immich chưa bị đổi.</p>
+    </li>
+    <li id="bat-trang">
+      <h3>Bật trang điều khiển</h3>
+      <div class="cmd"><pre><code id="cmd-web">sudo bash izz-immich.sh web install</code></pre><button type="button" class="copy" data-copy="cmd-web" hidden>Chép</button></div>
+      <p>Bạn đặt mã PIN 6 số, rồi nhận mã ghép thiết bị và dòng lệnh để mở trang từ máy khác. Từ đây gõ <code>sudo izz-immich</code> để mở menu.</p>
+    </li>
+  </ol>
+  <div class="hash">
+    <h3>Mã băm SHA-256 của bản 4.0.0</h3>
+    <p class="mono">75e82ebbea88cd21d21ae7f7f232b25dc99d48a7e18080e71095c483d811d0a0</p>
+    <p>So với nguồn thứ hai: <a href="https://github.com/dhd-voz/izz-immich/blob/8600ae58951ebb668133643f9d0e361d7432a4a8/release/v4.0.0/SHA256SUMS">SHA256SUMS trên GitHub</a>, <a href="https://github.com/dhd-voz/izz-immich/commit/8600ae58951ebb668133643f9d0e361d7432a4a8">commit 8600ae5</a>. Mã băm phát hiện tệp hỏng hoặc bị đổi trên đường tải. Bản này chưa có chữ ký số.</p>
+  </div>
+</section>
+
+<section class="wrap" id="co-gi-moi">
+  <div class="head">
+    <h2>Có gì mới trong 4.0.0</h2>
+    <p>Đang dùng bản cũ? Làm lại bước 3 và bước 4, rồi mở công cụ một lần để tác vụ sao lưu mới có hiệu lực. Thiết lập cũ được giữ. <a href="https://github.com/dhd-voz/izz-immich/blob/8600ae58951ebb668133643f9d0e361d7432a4a8/CHANGELOG.md">Xem mọi thay đổi</a></p>
+  </div>
+  <div class="news-grid">
+<div class="news"><h3>Mới</h3><ul><li>Trang điều khiển trên trình duyệt: xem tình trạng, bấm nút để sửa lỗi, cập nhật và sao lưu.</li><li>Bot Telegram báo sự cố và trả lời câu hỏi về tình trạng, sao lưu, ổ đĩa. Chỉ xem.</li><li>Khối lệnh để kết nối và chép ảnh từ Windows và macOS.</li></ul></div>
+<div class="news"><h3>Sao lưu</h3><ul><li>Giữ bản cũ của ảnh bị sửa, và ngừng dọn khi thấy thay đổi bất thường.</li><li>Kiểm tệp hỏng và khôi phục thử hằng tháng.</li><li>Chép thêm một bản ra ổ rút khỏi máy.</li></ul></div>
+<div class="news"><h3>Bảo mật</h3><ul><li>Trang không nghe ra mạng và chạy bằng tài khoản không có quyền quản trị. Việc khó quay lại cần mã PIN.</li><li>Kiểm tra dấu hiệu bất thường trên máy. Không thấy gì không có nghĩa là máy sạch.</li></ul></div>
+  </div>
+</section>
+
+<section class="wrap split next" id="trang-dieu-khien">
+  <div class="head">
+    <h2>Trang điều khiển trên trình duyệt</h2>
+    <p>Mở trình duyệt và thấy ngay máy đang ổn hay hỏng ở đâu. Bấm vào chỗ hỏng để xem lý do, rồi bấm một nút để sửa.</p>
+    <p>Hình dùng số liệu mẫu. Trang này còn mới: đã qua các bài thử tự động với Immich thật, nhưng chưa thử khởi động lại máy tại nhà, Telegram thật, Tailscale và điện thoại thật.</p>
+    <p class="actions"><a class="btn line" href="https://github.com/dhd-voz/izz-immich/issues">Báo lỗi trên GitHub</a></p>
+  </div>
+  <div class="shots">
+    <img src="/img/ui-desk-vi.webp" width="1800" height="1075" loading="lazy" alt="Trang điều khiển trên máy tính, với số liệu mẫu"><img class="phone" src="/img/ui-phone-vi.webp" width="585" height="1200" loading="lazy" alt="Trang điều khiển trên điện thoại">
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap foot">
+    <div class="terms">
+      <h2>Miễn trừ trách nhiệm</h2>
+      <p>izz-immich miễn phí và không có bảo hành, theo giấy phép MIT. Công cụ chạy với quyền root và có thể đổi tường lửa, gỡ gói, nâng cấp hoặc khôi phục database. Hãy tự sao lưu dữ liệu quan trọng. Tác giả không chịu trách nhiệm về mất dữ liệu hay hỏng hệ thống.</p>
+      <p>Dự án cộng đồng độc lập, không phải sản phẩm của nhóm phát triển Immich.</p>
+    </div>
+    <ul class="links">
+      <li><a href="https://github.com/dhd-voz/izz-immich">Mã nguồn trên GitHub</a></li>
+      <li><a href="https://github.com/dhd-voz/izz-immich/blob/8600ae58951ebb668133643f9d0e361d7432a4a8/README.vi.md">Hướng dẫn sử dụng</a></li>
+      <li><a href="https://github.com/dhd-voz/izz-immich/blob/8600ae58951ebb668133643f9d0e361d7432a4a8/TECHNICAL-SPECIFICATION.vi.md">Đặc tả kỹ thuật</a></li>
+      <li><a href="https://github.com/dhd-voz/izz-immich/issues">Báo lỗi</a></li>
+      <li><a href="/SHA256SUMS">Mã băm mọi tệp</a></li>
+    </ul>
+    <p class="small">Tác giả: DHD@VOZ. Trang này không đặt cookie và không có mã theo dõi. Phông chữ Be Vietnam Pro, <a href="/fonts/LICENSE.txt">giấy phép OFL</a>.</p>
+  </div>
+</footer>
+<p id="said" class="sr" role="status"></p>
+</body>
+</html>
